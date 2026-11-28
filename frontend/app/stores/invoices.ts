@@ -34,7 +34,8 @@ interface InvoicePaginatedResponse {
   total: number
   page: number
   limit: number
-  totals: InvoiceTotals
+  totalCapped?: boolean
+  totals: InvoiceTotals | null
   currency: string
   distinctCurrencies: string[]
 }
@@ -66,6 +67,8 @@ export const useInvoiceStore = defineStore('invoices', () => {
   const page = ref(1)
   const limit = ref(PAGINATION.DEFAULT_LIMIT)
   const total = ref(0)
+  const totalCapped = ref(false)
+  const totalsAvailable = ref(true)
   const sort = ref<string | null>('issueDate')
   const order = ref<'asc' | 'desc' | null>('desc')
   const totals = ref<InvoiceTotals>({ subtotal: '0.00', vatTotal: '0.00', total: '0.00', receivable: '0.00', payable: '0.00' })
@@ -124,6 +127,9 @@ export const useInvoiceStore = defineStore('invoices', () => {
 
       items.value = response.data
       total.value = response.total
+      // A search too common to count in a large company: the count stops at a cap and there are no totals.
+      totalCapped.value = response.totalCapped === true
+      totalsAvailable.value = response.totals != null
       page.value = response.page
       totals.value = response.totals ?? { subtotal: '0.00', vatTotal: '0.00', total: '0.00', receivable: '0.00', payable: '0.00' }
       activeCurrency.value = response.currency ?? 'RON'
@@ -535,6 +541,8 @@ export const useInvoiceStore = defineStore('invoices', () => {
     page,
     limit,
     total,
+    totalCapped,
+    totalsAvailable,
     sort,
     order,
     totals,

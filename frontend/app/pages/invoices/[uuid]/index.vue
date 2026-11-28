@@ -505,6 +505,9 @@
               </div>
 
             </div>
+            <div v-if="invoice?.id" class="mt-4 empty:hidden">
+              <InsightsInvoiceInsights :key="invoice.id" :invoice-id="invoice.id" />
+            </div>
             <SharedRelatedCard v-if="invoice" class="mt-4" type="invoice" :id="invoice.id" />
           </template>
 

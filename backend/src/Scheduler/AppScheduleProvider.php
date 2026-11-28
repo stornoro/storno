@@ -92,6 +92,9 @@ class AppScheduleProvider implements ScheduleProviderInterface
             ->add(RecurringMessage::cron('0 * * * *', new RunCommandMessage('app:lifecycle:first-company-created-email')))
             ->add(RecurringMessage::cron('0 * * * *', new RunCommandMessage('app:lifecycle:first-invoice-created-email')))
             ->add(RecurringMessage::cron('0 9 * * *', new RunCommandMessage('app:lifecycle:trial-ended-email')))
-            ->add(RecurringMessage::cron('0 9 * * *', new RunCommandMessage('app:lifecycle:feature-highlight-drip')));
+            ->add(RecurringMessage::cron('0 9 * * *', new RunCommandMessage('app:lifecycle:feature-highlight-drip')))
+            // Insights summaries follow invoice writes through the queue; this rewrites the last two months
+            // every night so a write that bypassed the ORM or a lost message cannot leave them wrong.
+            ->add(RecurringMessage::cron('40 2 * * *', new RunCommandMessage('app:insights:rebuild --months=2')));
     }
 }

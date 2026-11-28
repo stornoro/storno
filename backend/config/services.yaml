@@ -7,6 +7,7 @@ imports:
 # Put parameters here that don't need to change on each machine where the app is deployed
 # https://symfony.com/doc/current/best_practices.html#use-parameters-for-application-configuration
 parameters:
+    env(INVOICE_SEARCH_INDEXED_FROM): '20000'   # companies with at least this many invoices are searched through indexes; 0 = always
     env(GOOGLE_PLAY_SERVICE_ACCOUNT_JSON): ''   # path to a Play Console service-account key; empty = read the public listing
     env(PDFTOTEXT_BIN): ''   # optional path to poppler's pdftotext; auto-detected on PATH when empty
     env(AWS_ACCESS_KEY_ID): ''
@@ -553,3 +554,7 @@ services:
     App\Command\Anaf\UpdateAnafValidatorsCommand:
         arguments:
             $projectDir: '%kernel.project_dir%'
+
+    App\Repository\Search\InvoiceSearch:
+        arguments:
+            $indexedFrom: '%env(int:INVOICE_SEARCH_INDEXED_FROM)%'

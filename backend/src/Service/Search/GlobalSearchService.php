@@ -30,8 +30,10 @@ final class GlobalSearchService
     /** A single character matches most of the company's records and helps nobody. */
     public const MIN_LENGTH = 2;
 
-    public function __construct(private readonly EntityManagerInterface $em)
-    {
+    public function __construct(
+        private readonly EntityManagerInterface $em,
+        private readonly InvoiceRepository $invoices,
+    ) {
     }
 
     /**
@@ -71,7 +73,7 @@ final class GlobalSearchService
             ->orderBy('i.issueDate', 'DESC')
             ->addOrderBy('i.id', 'DESC')
             ->setMaxResults($limit);
-        SearchTerms::applyTo($qb, $query, InvoiceRepository::searchColumns('i'));
+        $this->invoices->applySearch($qb, 'i', $query);
 
         return array_map(function (array $row): array {
             $id = (string) $row['id'];

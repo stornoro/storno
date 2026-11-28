@@ -33,6 +33,7 @@ when@prod:
                 'App\Message\Anaf\SubmitETransportMessage': async
                 'App\Message\Anaf\CheckETransportStatusMessage': async
                 'App\Message\ProcessTrialBalanceMessage': async
+                'App\Message\Insights\RefreshInsightsMessage': async
                 'App\Message\ProcessTelemetryBatchMessage': async
                 'App\Message\ValidateViesMessage': async
                 'App\Message\SendAccountWithoutLoginReminderMessage': async

@@ -52,6 +52,11 @@ class CompanyDataPurger
             );
         }
 
+        // Insights summary tables hold no foreign keys; they go by company id.
+        foreach (['party_month_stats', 'item_month_stats', 'line_item'] as $summaryTable) {
+            $conn->executeStatement("DELETE FROM `$summaryTable` WHERE company_id = ?", [$companyId]);
+        }
+
         // ── 2. Null out FKs referencing invoice ─────────────────────
         $conn->executeStatement(
             'UPDATE invoice SET parent_document_id = NULL WHERE company_id = ?',

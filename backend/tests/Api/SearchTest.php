@@ -99,6 +99,47 @@ class SearchTest extends ApiTestCase
         $this->assertContains($this->clientId, $this->listIds('/api/v1/clients', $this->fill($template)));
     }
 
+    /**
+     * Large companies are searched through indexes (the partner first, then its invoices). The
+     * same texts have to find the same invoice on that path.
+     *
+     * @dataProvider queries
+     */
+    public function testIndexedInvoiceSearchFindsTheSameInvoice(string $template): void
+    {
+        $this->searchThroughIndexes();
+        $this->assertContains($this->invoiceId, $this->listIds('/api/v1/invoices', $this->fill($template)));
+    }
+
+    public function testIndexedInvoiceSearchByStartAndEndOfTheNumber(): void
+    {
+        $number = $this->apiGet('/api/v1/invoices/' . $this->invoiceId, $this->headers())['number'];
+        $this->assertGreaterThan(8, strlen((string) $number));
+        $this->searchThroughIndexes();
+
+        $this->assertContains($this->invoiceId, $this->listIds('/api/v1/invoices', substr($number, 0, -2)), 'start of the number');
+        $this->assertContains($this->invoiceId, $this->listIds('/api/v1/invoices', substr($number, 3)), 'end of the number');
+        $this->assertContains($this->invoiceId, $this->listIds('/api/v1/invoices', substr($number, 3) . ' ' . $this->marker), 'number end and client word');
+        $this->assertNotContains($this->invoiceId, $this->listIds('/api/v1/invoices', $this->marker . ' nupotriveste'));
+        $this->assertSame([], $this->listIds('/api/v1/invoices', 'zzqqxx' . $this->cui));
+        // The limit of the indexed path, and the proof that it ran: the middle of a number is not found.
+        $this->assertNotContains($this->invoiceId, $this->listIds('/api/v1/invoices', substr($number, 2, -2)));
+
+        $global = $this->apiGet('/api/v1/search?types=invoices&q=' . rawurlencode('RO' . $this->cui), $this->headers());
+        $this->assertSame([$this->invoiceId], array_column($global['groups']['invoices'], 'id'));
+    }
+
+    private function searchThroughIndexes(): void
+    {
+        $_SERVER['INVOICE_SEARCH_INDEXED_FROM'] = $_ENV['INVOICE_SEARCH_INDEXED_FROM'] = '0';
+    }
+
+    protected function tearDown(): void
+    {
+        unset($_SERVER['INVOICE_SEARCH_INDEXED_FROM'], $_ENV['INVOICE_SEARCH_INDEXED_FROM']);
+        parent::tearDown();
+    }
+
     public function testEveryWordHasToMatch(): void
     {
         $this->assertNotContains($this->invoiceId, $this->listIds('/api/v1/invoices', $this->marker . ' nupotriveste'));

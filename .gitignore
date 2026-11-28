@@ -53,3 +53,6 @@ docker-compose.local.yml
 # Cloudflare wrangler local state (contains account ids)
 .wrangler/
 design/redesign-2026-09
+
+# Design work and the prompts behind it stay local
+design/

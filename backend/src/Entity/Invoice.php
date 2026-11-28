@@ -28,6 +28,12 @@ use Symfony\Component\Uid\Uuid;
 #[ORM\Index(name: 'idx_invoice_scheduled_email', columns: ['scheduled_email_at', 'status', 'deleted_at'])]
 #[ORM\Index(name: 'idx_invoice_company_sender_cif', columns: ['company_id', 'sender_cif'])]
 #[ORM\Index(name: 'idx_invoice_company_receiver_cif', columns: ['company_id', 'receiver_cif'])]
+#[ORM\Index(name: 'idx_invoice_company_client_issue', columns: ['company_id', 'client_id', 'issue_date'])]
+#[ORM\Index(name: 'idx_invoice_company_supplier_issue', columns: ['company_id', 'supplier_id', 'issue_date'])]
+#[ORM\Index(name: 'idx_invoice_client_open', columns: ['client_id', 'paid_at', 'due_date'])]
+#[ORM\Index(name: 'idx_invoice_supplier_open', columns: ['supplier_id', 'paid_at', 'due_date'])]
+#[ORM\Index(name: 'idx_invoice_company_number', columns: ['company_id', 'number'])]
+#[ORM\Index(name: 'idx_invoice_company_number_reversed', columns: ['company_id', 'number_reversed'])]
 #[ORM\UniqueConstraint(name: 'uniq_invoice_company_idempotency', columns: ['company_id', 'idempotency_key'])]
 class Invoice
 {
@@ -96,6 +102,9 @@ class Invoice
     #[ORM\Column(length: 255)]
     #[Groups(['invoice:list', 'invoice:detail', 'efactura_message:list'])]
     private ?string $number = null;
+
+    #[ORM\Column(length: 40, nullable: true)]
+    private ?string $numberReversed = null;
 
     #[ORM\Column(type: Types::DECIMAL, precision: 12, scale: 2)]
     #[Groups(['invoice:list', 'invoice:detail'])]
@@ -499,8 +508,23 @@ class Invoice
     public function setNumber(string $number): static
     {
         $this->number = $number;
+        $this->numberReversed = self::reversedNumber($number);
 
         return $this;
+    }
+
+    /**
+     * The number written backwards. A search for the end of a number ("0042" for "FACT0042")
+     * becomes a search for the start of this column, which an index can answer.
+     */
+    public static function reversedNumber(?string $number): ?string
+    {
+        return $number === null ? null : mb_substr(implode('', array_reverse(mb_str_split($number))), 0, 40);
+    }
+
+    public function getNumberReversed(): ?string
+    {
+        return $this->numberReversed;
     }
 
     public function getSubtotal(): string
