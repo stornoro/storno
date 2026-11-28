@@ -24,6 +24,7 @@ class InvoiceRepository extends ServiceEntityRepository
     public function __construct(
         ManagerRegistry $registry,
         private readonly CompanyStatsCache $statsCache,
+        private readonly Search\InvoiceSearch $search,
     ) {
         parent::__construct($registry, Invoice::class);
     }
@@ -81,6 +82,8 @@ class InvoiceRepository extends ServiceEntityRepository
     }
 
     private const SORTABLE_COLUMNS = ['number', 'issueDate', 'total', 'status', 'direction', 'createdAt'];
+    /** Where the count stops for a search too common to count in a large company. */
+    public const SEARCH_COUNT_CAP = 1000;
 
     public function findByCompanyPaginated(Company $company, array $filters = [], int $page = 1, int $limit = 20): array
     {
@@ -117,6 +120,30 @@ class InvoiceRepository extends ServiceEntityRepository
         $companyId = $company->getId()?->toRfc4122() ?? '';
         $filterKey = $this->listFilterKey($filters);
 
+        // A text as common as "srl" in a large company matches most of its invoices. Counting and
+        // summing them would read them all, so the count stops at a cap and the totals are left out.
+        if (isset($filters['search']) && is_string($filters['search']) && $this->search->isUnbounded($companyId, $filters['search'])) {
+            $cappedQb = $this->createQueryBuilder('i')
+                ->select('i.id')
+                ->leftJoin('i.client', 'c')
+                ->where('i.company = :company')
+                ->setParameter('company', $company)
+                ->setMaxResults(self::SEARCH_COUNT_CAP + 1);
+            $this->applyFilters($cappedQb, $filters);
+            $found = count($cappedQb->getQuery()->getScalarResult());
+
+            return [
+                'data' => $data,
+                'total' => min($found, self::SEARCH_COUNT_CAP),
+                'totalCapped' => $found > self::SEARCH_COUNT_CAP,
+                'page' => $page,
+                'limit' => $limit,
+                'currency' => $currency,
+                'distinctCurrencies' => $this->distinctCurrencies($company, $companyId),
+                'totals' => null,
+            ];
+        }
+
         $total = $this->statsCache->get($companyId, 'invoice_list_count|' . $filterKey, function () use ($company, $filters): int {
             $countQb = $this->createQueryBuilder('i')
                 ->select('COUNT(i.id)')
@@ -151,18 +178,12 @@ class InvoiceRepository extends ServiceEntityRepository
             return $totalsQb->getQuery()->getSingleResult();
         });
 
-        // Distinct currencies for this company
-        $distinctCurrencies = $this->statsCache->get($companyId, 'invoice_currencies', fn (): array => $this->createQueryBuilder('dc')
-            ->select('DISTINCT dc.currency')
-            ->where('dc.company = :company')
-            ->andWhere('dc.deletedAt IS NULL')
-            ->setParameter('company', $company)
-            ->getQuery()
-            ->getSingleColumnResult());
+        $distinctCurrencies = $this->distinctCurrencies($company, $companyId);
 
         return [
             'data' => $data,
             'total' => $total,
+            'totalCapped' => false,
             'page' => $page,
             'limit' => $limit,
             'currency' => $currency,
@@ -175,6 +196,18 @@ class InvoiceRepository extends ServiceEntityRepository
                 'payable' => $totals['totalPayable'] ?? '0.00',
             ],
         ];
+    }
+
+    /** @return list<string> the currencies the company has invoices in */
+    private function distinctCurrencies(Company $company, string $companyId): array
+    {
+        return $this->statsCache->get($companyId, 'invoice_currencies', fn (): array => $this->createQueryBuilder('dc')
+            ->select('DISTINCT dc.currency')
+            ->where('dc.company = :company')
+            ->andWhere('dc.deletedAt IS NULL')
+            ->setParameter('company', $company)
+            ->getQuery()
+            ->getSingleColumnResult());
     }
 
     /** Cache key part for the filters applyFilters() reads; sort and paging do not change the aggregates. */
@@ -200,6 +233,23 @@ class InvoiceRepository extends ServiceEntityRepository
     public static function searchColumns(string $a): array
     {
         return ["$a.number", "$a.senderName", "$a.receiverName", "$a.senderCif", "$a.receiverCif", 'c.name', 'c.cui', 'c.cnp', 'c.vatCode'];
+    }
+
+    /**
+     * Narrows a query to the invoices matching the search text. The query must carry the company
+     * as parameter `company` and left-join the client as `c`. Large companies are searched
+     * through indexes, see Search\InvoiceSearch.
+     */
+    public function applySearch(\Doctrine\ORM\QueryBuilder $qb, string $alias, ?string $search): void
+    {
+        $company = $qb->getParameter('company')?->getValue();
+        $companyId = $company instanceof Company ? $company->getId()?->toRfc4122() : (is_string($company) ? $company : null);
+        if ($companyId === null) {
+            SearchTerms::applyTo($qb, $search, self::searchColumns($alias));
+
+            return;
+        }
+        $this->search->apply($qb, $alias, $companyId, $search);
     }
 
     private function applyFilters(\Doctrine\ORM\QueryBuilder $qb, array $filters): void
@@ -232,7 +282,7 @@ class InvoiceRepository extends ServiceEntityRepository
         }
 
         if (isset($filters['search']) && is_string($filters['search'])) {
-            SearchTerms::applyTo($qb, $filters['search'], self::searchColumns($a));
+            $this->applySearch($qb, $a, $filters['search']);
         }
 
         if (isset($filters['dateFrom'])) {
@@ -667,7 +717,7 @@ class InvoiceRepository extends ServiceEntityRepository
         }
 
         if (isset($filters['search']) && is_string($filters['search'])) {
-            SearchTerms::applyTo($qb, $filters['search'], self::searchColumns('i'));
+            $this->applySearch($qb, 'i', $filters['search']);
         }
 
         if (isset($filters['dateFrom'])) {

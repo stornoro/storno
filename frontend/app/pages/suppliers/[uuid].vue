@@ -94,6 +94,8 @@
 
         <SharedRelatedCard type="supplier" :id="String(route.params.uuid)" :exclude="['invoices', 'suppliers']" />
 
+        <InsightsSupplierInsights :supplier-id="String(route.params.uuid)" />
+
         <UCard>
           <template #header>
             <div class="flex items-center justify-between">

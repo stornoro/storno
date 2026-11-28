@@ -255,6 +255,8 @@
         </template>
       </UCard>
 
+      <InsightsClientInsights :client-id="String(route.params.uuid)" />
+
       <!-- Documents -->
       <UCard>
         <template #header>
