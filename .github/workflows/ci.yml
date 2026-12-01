@@ -204,10 +204,12 @@ jobs:
         with:
           persist-credentials: false
 
-      # Node 20, as in frontend/Dockerfile.
+      # Node 22. Some locked packages require it, and on Node 20 npm ci
+      # rejects the lock file as out of sync. frontend/Dockerfile still
+      # builds on node:20-alpine.
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
