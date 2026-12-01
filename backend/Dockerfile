@@ -1,5 +1,5 @@
 # ── Stage 1: Composer dependencies ───────────────────────────────
-FROM php:8.2-cli-alpine AS vendor
+FROM php:8.6-cli-alpine AS vendor
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 RUN apk add --no-cache git unzip
 
@@ -15,7 +15,7 @@ RUN composer dump-autoload --optimize
 # alpine:3.19 + apk's openjdk17 package, which is built for amd64 + arm64.
 # Same Alpine family as every other stage, so cross-stage glibc / musl
 # compatibility is preserved. javac/java come from /usr/lib/jvm.
-FROM alpine:3.19 AS java-build
+FROM alpine:3.24 AS java-build
 RUN apk add --no-cache openjdk17 curl
 
 WORKDIR /build
@@ -45,10 +45,10 @@ RUN javac -cp "validator/ROeFacturaValidator.jar:pdf/dist/generareFactura.jar:pd
     JavaServiceServer.java
 
 # ── Stage 3: wkhtmltopdf (pre-built for Alpine) ──────────────────
-FROM surnet/alpine-wkhtmltopdf:3.20.3-0.12.6-small AS wkhtmltopdf
+FROM surnet/alpine-wkhtmltopdf:3.24.3-0.12.6-small AS wkhtmltopdf
 
 # ── Stage 4: Production image ────────────────────────────────────
-FROM php:8.2-fpm-alpine AS runtime
+FROM php:8.6-fpm-alpine AS runtime
 
 # System deps
 RUN apk add --no-cache \
