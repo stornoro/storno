@@ -35,11 +35,14 @@
       <UEmpty v-if="!hasData" icon="i-lucide-bar-chart-3" :title="$t('reports.noData')" class="h-72" />
       <div v-else>
         <div class="h-72">
-          <Line
+          <ChartsTrend
             v-if="activeTab === 'chart'"
-            :key="colorMode.value"
-            :data="lineChartData"
-            :options="chartOptions"
+            :labels="labels"
+            :titles="titles"
+            :series="series"
+            :format="wholeMoney"
+            :compact="compactMoney"
+            :aria-label="$t('reports.salesAnalysis.monthlyRevenue')"
           />
           <div v-else class="overflow-auto h-full">
             <UTable :data="tableData" :columns="tableColumns" />
@@ -49,13 +52,13 @@
         <!-- Summary row below chart -->
         <div v-if="activeTab === 'chart'" class="flex items-center justify-center gap-6 mt-4 pt-3 border-t border-(--ui-border)">
           <div class="flex items-center gap-2">
-            <span class="size-2.5 rounded-full shrink-0" :style="{ backgroundColor: chartColors.primary }" />
+            <span class="size-2.5 rounded-full shrink-0 bg-(--ui-primary)" />
             <span class="text-xs text-(--ui-text-muted)">{{ $t('reports.salesAnalysis.invoiced') }}</span>
             <span class="text-xs font-semibold tabular-nums text-(--ui-text-highlighted)">{{ totalInvoiced }}</span>
           </div>
           <div class="w-px h-4 bg-(--ui-border)" />
           <div class="flex items-center gap-2">
-            <span class="size-2.5 rounded-full shrink-0" :style="{ backgroundColor: chartColors.success }" />
+            <span class="size-2.5 rounded-full shrink-0 bg-(--ui-success)" />
             <span class="text-xs text-(--ui-text-muted)">{{ $t('reports.salesAnalysis.collected') }}</span>
             <span class="text-xs font-semibold tabular-nums text-(--ui-success)">{{ totalCollected }}</span>
           </div>
@@ -66,29 +69,17 @@
 </template>
 
 <script setup lang="ts">
-import {
-  Chart as ChartJS,
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  Filler,
-  Tooltip,
-  Legend,
-} from 'chart.js'
-import { Line } from 'vue-chartjs'
 import type { MonthlyRevenueItem } from '~/types'
-
-ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Filler, Tooltip, Legend)
+import type { TrendSeries } from '~/components/charts/Trend.vue'
 
 const props = defineProps<{
   data: MonthlyRevenueItem[]
+  currency?: string
 }>()
 
 const { t: $t } = useI18n()
 const intlLocale = useIntlLocale()
 const { formatMoney } = useMoney()
-const { colorMode, chartColors, defaultChartOptions } = useChartColors()
 
 const activeTab = ref('chart')
 
@@ -98,101 +89,53 @@ const tabItems = computed(() => [
 ])
 
 const hasData = computed(() => props.data.length > 0)
+const currencyCode = computed(() => props.currency ?? 'RON')
 
-const formattedTotal = computed(() => {
-  const total = props.data.reduce((sum, d) => sum + (parseFloat(d.invoiced) || 0), 0)
-  return new Intl.NumberFormat(intlLocale, { style: 'currency', currency: 'RON', maximumFractionDigits: 0 }).format(total)
-})
+const wholeMoney = (value: number) =>
+  new Intl.NumberFormat(intlLocale, { style: 'currency', currency: currencyCode.value, maximumFractionDigits: 0 }).format(value)
 
-const totalInvoiced = computed(() => {
-  const total = props.data.reduce((sum, d) => sum + (parseFloat(d.invoiced) || 0), 0)
-  return new Intl.NumberFormat(intlLocale, { style: 'currency', currency: 'RON', maximumFractionDigits: 0 }).format(total)
-})
+const compactMoney = (value: number) =>
+  new Intl.NumberFormat(intlLocale, {
+    style: 'currency',
+    currency: currencyCode.value,
+    notation: 'compact',
+    maximumFractionDigits: 1,
+  }).format(value)
 
-const totalCollected = computed(() => {
-  const total = props.data.reduce((sum, d) => sum + (parseFloat(d.collected) || 0), 0)
-  return new Intl.NumberFormat(intlLocale, { style: 'currency', currency: 'RON', maximumFractionDigits: 0 }).format(total)
-})
+const sumOf = (key: 'invoiced' | 'collected') =>
+  props.data.reduce((sum, d) => sum + (parseFloat(d[key]) || 0), 0)
 
-function formatMonth(ym: string): string {
-  const parts = ym.split('-')
-  const year = parts[0] ?? ''
-  const month = parts[1] ?? '1'
-  const date = new Date(Number(year), Number(month) - 1)
-  const short = new Intl.DateTimeFormat(intlLocale, { month: 'short' }).format(date)
-  return `${short} ${year.slice(2)}`
+const formattedTotal = computed(() => wholeMoney(sumOf('invoiced')))
+const totalInvoiced = formattedTotal
+const totalCollected = computed(() => wholeMoney(sumOf('collected')))
+
+function monthDate(ym: string): Date {
+  const [year, month] = ym.split('-').map(Number)
+  return new Date(year ?? 1970, (month ?? 1) - 1)
 }
 
+const formatMonth = (ym: string) =>
+  new Intl.DateTimeFormat(intlLocale, { month: 'short', year: '2-digit' }).format(monthDate(ym))
+
 const labels = computed(() => props.data.map(d => formatMonth(d.month)))
+const titles = computed(() => props.data.map(d =>
+  new Intl.DateTimeFormat(intlLocale, { month: 'long', year: 'numeric' }).format(monthDate(d.month)),
+))
 
-const lineChartData = computed(() => ({
-  labels: labels.value,
-  datasets: [
-    {
-      label: $t('reports.salesAnalysis.invoiced'),
-      data: props.data.map(d => Number(d.invoiced)),
-      borderColor: chartColors.primary,
-      backgroundColor: `color-mix(in srgb, ${chartColors.primary} 15%, transparent)`,
-      fill: true,
-      tension: 0.4,
-      pointRadius: 3,
-      pointHoverRadius: 6,
-      pointBackgroundColor: chartColors.primary,
-      borderWidth: 2,
-    },
-    {
-      label: $t('reports.salesAnalysis.collected'),
-      data: props.data.map(d => Number(d.collected)),
-      borderColor: chartColors.success,
-      backgroundColor: `color-mix(in srgb, ${chartColors.success} 15%, transparent)`,
-      fill: true,
-      tension: 0.4,
-      pointRadius: 3,
-      pointHoverRadius: 6,
-      pointBackgroundColor: chartColors.success,
-      borderWidth: 2,
-    },
-  ],
-}))
-
-const chartOptions = computed(() => ({
-  ...defaultChartOptions.value,
-  interaction: { intersect: false, mode: 'index' as const },
-  plugins: {
-    ...defaultChartOptions.value.plugins,
-    tooltip: {
-      ...defaultChartOptions.value.plugins?.tooltip,
-      callbacks: {
-        label: (ctx: { dataset: { label?: string }; parsed: { y: number } }) => {
-          const label = ctx.dataset.label ?? ''
-          const value = new Intl.NumberFormat(intlLocale, {
-            style: 'currency',
-            currency: 'RON',
-            maximumFractionDigits: 0,
-          }).format(ctx.parsed.y)
-          return `  ${label}: ${value}`
-        },
-      },
-    },
+const series = computed<TrendSeries[]>(() => [
+  {
+    label: $t('reports.salesAnalysis.collected'),
+    values: props.data.map(d => Number(d.collected) || 0),
+    tone: 'success',
   },
-  scales: {
-    ...defaultChartOptions.value.scales,
-    y: {
-      ...defaultChartOptions.value.scales?.y,
-      ticks: {
-        ...defaultChartOptions.value.scales?.y?.ticks,
-        callback: (value: string | number) =>
-          new Intl.NumberFormat(intlLocale, {
-            notation: 'compact',
-            compactDisplay: 'short',
-            currency: 'RON',
-            style: 'currency',
-            maximumFractionDigits: 0,
-          }).format(Number(value)),
-      },
-    },
+  {
+    label: $t('reports.salesAnalysis.invoiced'),
+    values: props.data.map(d => Number(d.invoiced) || 0),
+    tone: 'primary',
+    fill: true,
+    change: true,
   },
-}))
+])
 
 const tableColumns = computed(() => [
   { accessorKey: 'month', header: $t('reports.month') },
@@ -203,8 +146,8 @@ const tableColumns = computed(() => [
 const tableData = computed(() =>
   props.data.map(d => ({
     month: formatMonth(d.month),
-    invoiced: formatMoney(d.invoiced),
-    collected: formatMoney(d.collected),
+    invoiced: formatMoney(d.invoiced, currencyCode.value as 'RON'),
+    collected: formatMoney(d.collected, currencyCode.value as 'RON'),
   })),
 )
 </script>

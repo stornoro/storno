@@ -113,6 +113,8 @@
               />
             </UCard>
 
+            <InsightsVsNormal type="supplier" :month="month" />
+
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <UCard v-if="report.topSuppliers.length">
                 <InsightsBlock

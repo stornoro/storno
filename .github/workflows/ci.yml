@@ -1,0 +1,233 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  # Lets another workflow (the deploy, later) run these jobs as a gate.
+  workflow_call:
+
+permissions:
+  contents: read
+
+# One run per branch or pull request. A new push to a pull request cancels the
+# run it replaces. Runs on main are never cancelled.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend-tests:
+    name: Backend tests
+    # Pinned: the wkhtmltopdf package below exists on Ubuntu 24.04 and newer
+    # releases drop it.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    services:
+      # Production runs MySQL 8.4.
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=6
+
+    env:
+      APP_ENV: test
+      # Same credentials as backend/.env.test, plus the server version so
+      # Doctrine does not have to ask the server. The test environment adds the
+      # "_test" suffix, so the database is efactura_test_test.
+      DATABASE_URL: mysql://root:root@127.0.0.1:3306/efactura_test?serverVersion=8.4.0&charset=utf8mb4
+      # Where apt puts the binaries. .env.test points at /usr/local/bin.
+      WKHTMLTOPDF_PATH: /usr/bin/wkhtmltopdf
+      WKHTMLTOIMAGE_PATH: /usr/bin/wkhtmltoimage
+
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # The extensions backend/Dockerfile installs.
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo_mysql, intl, opcache, zip, gd, mbstring, bcmath, sockets, redis, apcu
+          ini-values: memory_limit=-1
+          coverage: none
+          tools: composer:v2
+
+      # The production image ships both. Without wkhtmltopdf every test that
+      # renders a PDF fails. Without poppler the bank statement tests skip.
+      - name: Install wkhtmltopdf and poppler
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends wkhtmltopdf poppler-utils
+
+      - name: Find the Composer cache
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ runner.os }}-${{ hashFiles('backend/composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
+      # .env is not in git. The image build does the same copy.
+      - name: Create .env
+        run: cp .env.example .env
+
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      # The key pair is not in git. .env.test holds the paths and passphrase.
+      - name: Generate JWT keys
+        run: php bin/console lexik:jwt:generate-keypair --skip-if-exists --env=test
+
+      - name: Create the test schema
+        run: |
+          php bin/console doctrine:database:create --if-not-exists --env=test
+          php bin/console doctrine:schema:update --force --env=test
+          php bin/console doctrine:fixtures:load --no-interaction --env=test
+
+      # On a fresh database the first company has no invoice series, and the
+      # tests that issue invoices run before the test that creates one. Run
+      # that test first. Remove this step once the fixtures create the series.
+      - name: Seed an invoice series
+        run: php -d memory_limit=-1 bin/phpunit -c phpunit.dist.xml --filter 'testCreateDocumentSeries$' tests/Api/DocumentSeriesTest.php
+
+      # bin/phpunit picks phpunit.dist.xml when both config files exist. Name
+      # it so the choice does not depend on PHPUnit's lookup order.
+      - name: Run the test suite
+        run: php -d memory_limit=-1 bin/phpunit -c phpunit.dist.xml
+
+  backend-checks:
+    name: Backend checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      APP_ENV: test
+      # No database runs in this job. The server version keeps Doctrine from
+      # connecting.
+      DATABASE_URL: mysql://root:root@127.0.0.1:3306/efactura_test?serverVersion=8.4.0&charset=utf8mb4
+
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo_mysql, intl, opcache, zip, gd, mbstring, bcmath, sockets, redis, apcu
+          ini-values: memory_limit=-1
+          coverage: none
+          tools: composer:v2
+
+      - name: Find the Composer cache
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ runner.os }}-${{ hashFiles('backend/composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
+      - name: Validate composer.json
+        run: composer validate --no-check-publish
+
+      - name: Create .env
+        run: cp .env.example .env
+
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      # services.yaml uses !tagged_iterator, so the tags must be parsed.
+      - name: Lint YAML config
+        run: php bin/console lint:yaml config --parse-tags
+
+      - name: Lint Twig templates
+        run: php bin/console lint:twig templates
+
+      - name: Validate Doctrine mapping
+        run: php bin/console doctrine:schema:validate --skip-sync
+
+      # Advisory. Fails today: several controllers type a constructor argument
+      # as string while the config passes null when the env var is empty
+      # (ContactController $turnstileSecretKey is the first one reported).
+      # Make it blocking once those are fixed.
+      - name: Lint the service container (advisory)
+        continue-on-error: true
+        run: php bin/console lint:container
+
+      # Advisory. Reports 187 advisories in 41 locked packages today, some
+      # critical. Make it blocking once the lock file is updated.
+      - name: Audit Composer packages (advisory)
+        continue-on-error: true
+        run: composer audit --locked
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # Node 20, as in frontend/Dockerfile.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Advisory. Reports 138 type errors today. Make it blocking once the
+      # count is zero.
+      - name: Typecheck (advisory)
+        continue-on-error: true
+        run: npx nuxi typecheck
+
+      # Same heap limit as frontend/Dockerfile.
+      - name: Build
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: npm run build
+
+      # Advisory. Reports 65 vulnerabilities in production dependencies today
+      # (33 high, 7 critical).
+      - name: Audit npm packages (advisory)
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high

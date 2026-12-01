@@ -9,6 +9,7 @@ use App\Repository\InvoiceRepository;
 use App\Repository\SupplierRepository;
 use App\Security\OrganizationContext;
 use App\Security\Permission;
+use App\Service\Insights\InsightsAggregator;
 use App\Service\Insights\InsightsService;
 use App\Service\LicenseManager;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -19,8 +20,8 @@ use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * Summaries an owner reads on a client, a supplier, one invoice and the month's purchases
- * (see InsightsService). All of them read the monthly summary tables.
+ * Summaries an owner reads on a client, a supplier, one invoice, the month's purchases and the
+ * month of each partner against its normal one (see InsightsService). All of them read the monthly summary tables.
  */
 #[Route('/api/v1')]
 class InsightsController extends AbstractController
@@ -95,5 +96,31 @@ class InsightsController extends AbstractController
         }
 
         return $this->json($this->insights->expenses($company, $month));
+    }
+
+    #[Route('/reports/vs-normal', methods: ['GET'])]
+    public function vsNormal(Request $request): JsonResponse
+    {
+        $company = $this->organizationContext->resolveCompany($request);
+        if (!$company) {
+            return $this->json(['error' => 'Company not found.'], Response::HTTP_NOT_FOUND);
+        }
+        if (!$this->organizationContext->hasPermission(Permission::REPORT_VIEW)) {
+            return $this->json(['error' => 'Permission denied'], Response::HTTP_FORBIDDEN);
+        }
+        if (!$this->licenseManager->canViewReports($company->getOrganization())) {
+            return $this->json(['error' => 'Reports are not available on your plan.', 'code' => 'PLAN_LIMIT'], Response::HTTP_PAYMENT_REQUIRED);
+        }
+
+        $type = (string) $request->query->get('type', InsightsAggregator::SUPPLIER);
+        if (!in_array($type, [InsightsAggregator::SUPPLIER, InsightsAggregator::CLIENT], true)) {
+            return $this->json(['error' => 'type must be supplier or client.', 'code' => 'INVALID_TYPE'], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+        $month = (string) $request->query->get('month', date('Y-m'));
+        if (!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month)) {
+            return $this->json(['error' => 'month must look like 2026-11.', 'code' => 'INVALID_MONTH'], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        return $this->json($this->insights->vsNormal($company, $type, $month));
     }
 }

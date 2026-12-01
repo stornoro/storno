@@ -233,6 +233,31 @@ export interface ExpensesReport {
   }[]
 }
 
+export interface VsNormalParty {
+  id: string | null
+  name: string
+  net: string
+  invoiceCount: number
+  normal: string | null
+  monthsSeen: number
+  difference: string | null
+  changePercent: number | null
+  share: number | null
+  isNew: boolean
+}
+
+export interface VsNormalReport {
+  type: 'supplier' | 'client'
+  month: string
+  currency: string
+  updatedAt: string | null
+  windowMonths: number
+  total: { net: string, normal: string | null, changePercent: number | null, partyCount: number }
+  parties: VsNormalParty[]
+  othersNet: string
+  missing: { id: string | null, name: string, normal: string, monthsSeen: number }[]
+}
+
 export interface RankedItem {
   key: string
   name: string
@@ -257,6 +282,8 @@ export function useInsights() {
     supplier: (uuid: string) => get<SupplierInsights>(`/v1/suppliers/${uuid}/insights`),
     invoice: (uuid: string) => get<InvoiceInsights>(`/v1/invoices/${uuid}/insights`),
     expenses: (month: string) => get<ExpensesReport>('/v1/reports/expenses', { month }),
+    vsNormal: (type: 'supplier' | 'client', month: string) =>
+      get<VsNormalReport>('/v1/reports/vs-normal', { type, month }),
   }
 }
 

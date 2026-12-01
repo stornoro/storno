@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { allocationColor, ALLOCATION_REST, type AllocationSegment } from '~/components/charts/Allocation.vue'
 const props = defineProps<{
   dateFrom?: string
   dateTo?: string
@@ -18,6 +19,7 @@ interface TopClient {
 
 interface TopClientsResponse {
   currency: string
+  totalAmount?: string
   clients: TopClient[]
 }
 
@@ -49,20 +51,31 @@ watch([() => props.dateFrom, () => props.dateTo], () => {
 
 const isLoading = computed(() => props.loading || fetching.value)
 const currency = computed(() => data.value?.currency ?? 'RON')
-const clients = computed(() => data.value?.clients ?? [])
+// Shares are of the whole figure the API reports, not of the rows shown, so
+// five rows do not add up to 100% when there are more clients behind them.
+const listed = computed(() => (data.value?.clients ?? []).reduce((sum, c) => sum + Number(c.amount), 0))
+const total = computed(() => Math.max(Number(data.value?.totalAmount ?? 0), listed.value))
+const restAmount = computed(() => Math.max(0, total.value - listed.value))
+const restShare = computed(() => total.value > 0 ? (restAmount.value / total.value) * 100 : 0)
 
-const maxAmount = computed(() => {
-  if (!clients.value.length) return 1
-  return Math.max(...clients.value.map(c => Number(c.amount)), 1)
-})
+const rows = computed(() => (data.value?.clients ?? []).map((c, i) => ({
+  id: c.id,
+  name: c.name,
+  invoiceCount: c.invoiceCount,
+  amount: Number(c.amount),
+  share: total.value > 0 ? (Number(c.amount) / total.value) * 100 : null,
+  color: allocationColor(i),
+})))
+
+const segments = computed<AllocationSegment[]>(() => [
+  ...rows.value.map(r => ({ key: r.id, label: r.name, value: r.amount, color: r.color })),
+  ...(restAmount.value > 0
+    ? [{ key: 'rest', label: $t('dashboard.cards.otherClients'), value: restAmount.value, color: ALLOCATION_REST }]
+    : []),
+])
 
 function formatMoney(amount: string | number) {
-  const num = Number(amount || 0)
-  return new Intl.NumberFormat(intlLocale, { maximumFractionDigits: 0 }).format(num)
-}
-
-function getPercent(amount: string) {
-  return Math.round((Number(amount) / maxAmount.value) * 100)
+  return new Intl.NumberFormat(intlLocale, { maximumFractionDigits: 0 }).format(Number(amount || 0))
 }
 </script>
 
@@ -82,24 +95,25 @@ function getPercent(amount: string) {
         </div>
       </template>
       <template v-else>
-        <div v-if="clients.length" class="space-y-3 flex-1">
-          <div v-for="client in clients" :key="client.id" class="space-y-1">
-            <div class="flex items-center justify-between text-sm">
-              <div class="min-w-0 flex-1 mr-2">
-                <span class="text-(--ui-text-muted) truncate block">{{ client.name }}</span>
-                <span class="text-xs text-(--ui-text-muted)">{{ client.invoiceCount }} {{ $t('common.invoices').toLowerCase() }}</span>
+        <div v-if="rows.length" class="flex-1">
+          <ChartsAllocation :segments="segments" class="mb-3" />
+          <ul class="divide-y divide-(--ui-border)">
+            <li v-for="row in rows" :key="row.id" class="flex items-center gap-3 py-2 text-sm">
+              <span class="size-2 shrink-0 rounded-full" :style="{ backgroundColor: row.color }" />
+              <div class="min-w-0 flex-1">
+                <NuxtLink :to="`/clients/${row.id}`" class="block truncate text-(--ui-text) hover:underline">{{ row.name }}</NuxtLink>
+                <span class="text-xs text-(--ui-text-muted)">{{ $t('dashboard.cards.invoiceCount', row.invoiceCount) }}</span>
               </div>
-              <span class="font-semibold text-(--ui-text) tabular-nums whitespace-nowrap">
-                {{ formatMoney(client.amount) }} {{ currency }}
-              </span>
-            </div>
-            <div class="h-1.5 bg-(--ui-bg-elevated) rounded-full overflow-hidden">
-              <div
-                class="h-full bg-primary rounded-full transition-all"
-                :style="{ width: `${getPercent(client.amount)}%` }"
-              />
-            </div>
-          </div>
+              <ChartsWeight :percent="row.share" :color="row.color" class="hidden sm:inline-flex" />
+              <span class="w-28 text-right font-semibold tabular-nums whitespace-nowrap text-(--ui-text)">{{ formatMoney(row.amount) }} {{ currency }}</span>
+            </li>
+            <li v-if="restAmount > 0" class="flex items-center gap-3 py-2 text-sm">
+              <span class="size-2 shrink-0 rounded-full bg-(--ui-border-accented)" />
+              <span class="min-w-0 flex-1 truncate text-(--ui-text-muted)">{{ $t('dashboard.cards.otherClients') }}</span>
+              <ChartsWeight :percent="restShare" color="var(--ui-text-dimmed)" class="hidden sm:inline-flex" />
+              <span class="w-28 text-right tabular-nums whitespace-nowrap text-(--ui-text-muted)">{{ formatMoney(restAmount) }} {{ currency }}</span>
+            </li>
+          </ul>
         </div>
 
         <div v-else class="flex-1 flex flex-col items-center justify-center text-center py-4">

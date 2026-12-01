@@ -6,10 +6,15 @@ on:
     paths:
       - 'agent/package.json'
 
+# Default for every job. The release job widens it below to create the release.
+permissions:
+  contents: read
+
 jobs:
   check-version:
     name: Check version change
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.current }}
       changed: ${{ steps.version.outputs.changed }}
@@ -35,6 +40,7 @@ jobs:
     needs: check-version
     if: needs.check-version.outputs.changed == 'true'
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       matrix:
         include:
@@ -111,6 +117,7 @@ jobs:
     name: Create release
     needs: [check-version, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
 

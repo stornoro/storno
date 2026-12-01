@@ -8,6 +8,7 @@ const props = defineProps<{
   currency?: string
   loading?: boolean
   delta?: DeltaResult
+  countDelta?: DeltaResult
   dateFrom?: string
   dateTo?: string
 }>()
@@ -139,7 +140,10 @@ const sparklineLabels = computed(() => {
           <div class="flex items-center justify-between text-sm mb-2">
             <div>
               <span class="text-(--ui-text-muted)">{{ $t('dashboard.cards.issued') }}</span>
-              <div class="font-semibold text-(--ui-text) tabular-nums">{{ currentMonthCount }}</div>
+              <div class="flex items-baseline gap-1.5 font-semibold text-(--ui-text) tabular-nums">
+                {{ currentMonthCount }}
+                <DashboardStatDelta v-if="countDelta" :delta="countDelta" bare />
+              </div>
             </div>
             <div class="text-right">
               <span class="text-(--ui-text-muted)">{{ $t('dashboard.cards.avgDaily') }}</span>

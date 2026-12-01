@@ -104,7 +104,7 @@
           <!-- Revenue Chart + Recent Invoices -->
           <div class="grid grid-cols-1 xl:grid-cols-5 gap-6">
             <div class="xl:col-span-3">
-              <ReportsSalesRevenueChart :data="report.monthlyRevenue" />
+              <ReportsSalesRevenueChart :data="report.monthlyRevenue" :currency="report.currency" />
             </div>
             <div class="xl:col-span-2">
               <ReportsSalesRecentInvoices :data="report.recentInvoices" />
@@ -124,6 +124,9 @@
               :color="chartColors.success"
             />
           </div>
+
+          <!-- Clients against their usual month -->
+          <InsightsVsNormal type="client" />
         </div>
       </Transition>
 
