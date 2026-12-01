@@ -207,7 +207,7 @@ jobs:
       # Node 22. Some locked packages require it, and on Node 20 npm ci
       # rejects the lock file as out of sync. frontend/Dockerfile still
       # builds on node:20-alpine.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
