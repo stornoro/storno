@@ -9,6 +9,7 @@ const props = defineProps<{
   currency?: string
   loading?: boolean
   delta?: DeltaResult
+  countDelta?: DeltaResult
 }>()
 
 const { t: $t } = useI18n()
@@ -87,6 +88,14 @@ function getBarColor(status: string): string {
         <!-- Delta vs previous period -->
         <div v-if="delta" class="mb-3">
           <DashboardStatDelta :delta="delta" :invert-semantic="true" />
+        </div>
+
+        <div class="mb-2 text-sm">
+          <span class="text-(--ui-text-muted)">{{ $t('dashboard.cards.received') }}</span>
+          <div class="flex items-baseline gap-1.5 font-semibold text-(--ui-text) tabular-nums">
+            {{ incomingInvoices }}
+            <DashboardStatDelta v-if="countDelta" :delta="countDelta" invert-semantic bare />
+          </div>
         </div>
 
         <!-- Description -->

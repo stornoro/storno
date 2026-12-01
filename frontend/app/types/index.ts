@@ -1147,6 +1147,7 @@ export interface TopProductItem {
 }
 
 export interface SalesAnalysisReport {
+  currency?: string
   period: { dateFrom: string; dateTo: string }
   kpiSummary: SalesKpiSummary
   monthlyRevenue: MonthlyRevenueItem[]

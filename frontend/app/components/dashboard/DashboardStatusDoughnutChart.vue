@@ -4,87 +4,61 @@
       <h3 class="font-semibold text-(--ui-text)">{{ $t('dashboard.charts.statusDistribution') }}</h3>
     </template>
 
-    <ClientOnly>
+    <USkeleton v-if="loading && !hasData" class="w-full h-44" />
+    <UEmpty v-else-if="!hasData" icon="i-lucide-pie-chart" :title="$t('dashboard.noChartData')" class="h-44" />
+    <ClientOnly v-else>
       <template #fallback>
-        <USkeleton class="w-full h-56" />
+        <USkeleton class="w-full h-44" />
       </template>
-      <div v-if="hasData" class="relative h-56 flex items-center justify-center">
-        <Doughnut :key="colorMode.value" :data="chartData" :options="chartOptions" />
-        <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-          <span class="text-2xl font-bold text-(--ui-text)">{{ total }}</span>
-          <span class="text-xs text-(--ui-text-muted)">{{ $t('common.total') }}</span>
-        </div>
-      </div>
-      <UEmpty v-else icon="i-lucide-pie-chart" :title="$t('dashboard.noChartData')" class="h-56" />
+      <ChartsDonut
+        :segments="segments"
+        :total-label="$t('common.total')"
+        :format="formatCount"
+        :aria-label="$t('dashboard.charts.statusDistribution')"
+      />
     </ClientOnly>
   </UCard>
 </template>
 
 <script setup lang="ts">
-import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js'
-import { Doughnut } from 'vue-chartjs'
-
-ChartJS.register(ArcElement, Tooltip, Legend)
+import type { ChartTone } from '~/composables/useChartColors'
+import type { DonutSegment } from '~/components/charts/Donut.vue'
 
 const props = defineProps<{
   data: Record<string, number>
+  loading?: boolean
 }>()
 
 const { t: $t } = useI18n()
-const { colorMode, textColor, bgColor, borderColor, chartColors } = useChartColors()
+const intlLocale = useIntlLocale()
 
-const statusColorMap: Record<string, string> = {
-  synced: chartColors.info,
-  validated: chartColors.success,
-  rejected: chartColors.error,
-  draft: chartColors.neutral,
-  issued: chartColors.info,
-  sent_to_provider: chartColors.warning,
-  paid: chartColors.success,
-  overdue: chartColors.error,
-  cancelled: chartColors.neutral,
-  partially_paid: chartColors.warning,
-  converted: chartColors.primary,
-  refund: chartColors.warning,
-  refunded: chartColors.warning,
+// Statuses that share a tone get a different strength, so they stay apart
+// in the ring. The list beside it names each one.
+const statusTone: Record<string, [ChartTone, number]> = {
+  paid: ['success', 1],
+  validated: ['success', 0.6],
+  issued: ['primary', 1],
+  synced: ['primary', 0.6],
+  converted: ['primary', 0.35],
+  partially_paid: ['warning', 1],
+  sent_to_provider: ['warning', 0.6],
+  refund: ['warning', 0.4],
+  refunded: ['warning', 0.4],
+  overdue: ['error', 1],
+  rejected: ['error', 0.6],
+  draft: ['neutral', 1],
+  cancelled: ['neutral', 0.55],
 }
 
-const entries = computed(() => Object.entries(props.data).filter(([_, v]) => v > 0))
-const hasData = computed(() => entries.value.length > 0)
-const total = computed(() => entries.value.reduce((sum, [_, v]) => sum + v, 0))
+const segments = computed<DonutSegment[]>(() =>
+  Object.entries(props.data)
+    .filter(([, count]) => count > 0)
+    .map(([status, count]) => {
+      const [tone, alpha] = statusTone[status] ?? ['neutral', 0.8]
+      return { key: status, label: $t(`documentStatus.${status}`, status), value: count, tone, alpha }
+    }),
+)
 
-const chartData = computed(() => ({
-  labels: entries.value.map(([status]) => $t(`documentStatus.${status}`, status)),
-  datasets: [{
-    data: entries.value.map(([_, v]) => v),
-    backgroundColor: entries.value.map(([status]) => statusColorMap[status] || chartColors.neutral),
-    borderWidth: 0,
-    hoverOffset: 8,
-  }],
-}))
-
-const chartOptions = computed(() => ({
-  responsive: true,
-  maintainAspectRatio: false,
-  cutout: '65%',
-  plugins: {
-    legend: {
-      position: 'bottom' as const,
-      labels: {
-        color: textColor.value,
-        usePointStyle: true,
-        pointStyle: 'circle' as const,
-        padding: 12,
-        font: { size: 11 },
-      },
-    },
-    tooltip: {
-      backgroundColor: bgColor.value,
-      titleColor: textColor.value,
-      bodyColor: textColor.value,
-      borderColor: borderColor.value,
-      borderWidth: 1,
-    },
-  },
-}))
+const hasData = computed(() => segments.value.length > 0)
+const formatCount = (value: number) => new Intl.NumberFormat(intlLocale).format(value)
 </script>

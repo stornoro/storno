@@ -14,8 +14,8 @@ use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * The insights of a client, a supplier, an invoice and the month's purchases, read from the
- * monthly summary tables that follow every invoice write.
+ * The insights of a client, a supplier, an invoice, the month's purchases and the month against
+ * normal, read from the monthly summary tables that follow every invoice write.
  */
 class InsightsTest extends ApiTestCase
 {
@@ -276,7 +276,7 @@ class InsightsTest extends ApiTestCase
         // A month far in the past that no other test or earlier run has put purchases in.
         $month = null;
         for ($attempt = 0; $attempt < 40 && $month === null; $attempt++) {
-            $candidate = new \DateTimeImmutable(sprintf('%d-%02d-01', random_int(1990, 2015), random_int(1, 12)));
+            $candidate = new \DateTimeImmutable(sprintf('%d-%02d-01', random_int(2000, 2015), random_int(1, 12)));
             $existing = $this->apiGet('/api/v1/reports/expenses?month=' . $candidate->format('Y-m'), $this->headers())['total'];
             if ((float) $existing['net'] === 0.0 && (float) $existing['previousMonthNet'] === 0.0) {
                 $month = $candidate;
@@ -316,6 +316,108 @@ class InsightsTest extends ApiTestCase
 
         $this->apiGet('/api/v1/reports/expenses?month=2026-13', $this->headers());
         $this->assertResponseStatusCodeSame(422);
+    }
+
+    /** A month far in the past with no summary rows of that type in it or in the twelve months before. */
+    private function emptyVsNormalMonth(string $type): \DateTimeImmutable
+    {
+        for ($attempt = 0; $attempt < 40; $attempt++) {
+            $candidate = new \DateTimeImmutable(sprintf('%d-%02d-01', random_int(1950, 1985), random_int(1, 12)));
+            $existing = $this->apiGet('/api/v1/reports/vs-normal?type=' . $type . '&month=' . $candidate->format('Y-m'), $this->headers());
+            if ($existing['parties'] === [] && $existing['missing'] === [] && $existing['total']['normal'] === null) {
+                return $candidate;
+            }
+        }
+        $this->fail('no empty month found for the test');
+    }
+
+    public function testMonthAgainstNormalForSuppliers(): void
+    {
+        $month = $this->emptyVsNormalMonth('supplier');
+        $regular = $this->supplier();
+        $new = $this->supplier();
+        $gone = $this->supplier();
+        $ago = static fn (int $months): \DateTimeImmutable => $month->modify("-$months months")->modify('+4 days');
+
+        // Three earlier months of 1000, 2000 and 3000, so the normal month is 2000.
+        foreach ([3 => '1000.00', 2 => '2000.00', 1 => '3000.00', 0 => '3000.00'] as $monthsAgo => $net) {
+            $this->invoice($regular, $ago($monthsAgo), [['Servicii mentenanta', '1', $net]]);
+        }
+        $this->invoice($new, $ago(0), [['Echipamente', '1', '1000.00']]);
+        // Seen in three months with a gap, then nothing in the month asked for.
+        foreach ([5, 4, 1] as $monthsAgo) {
+            $this->invoice($gone, $ago($monthsAgo), [['Chirie depozit', '1', '500.00']]);
+        }
+
+        $data = $this->apiGet('/api/v1/reports/vs-normal?month=' . $month->format('Y-m'), $this->headers());
+        $this->assertResponseStatusCodeSame(200);
+
+        $this->assertSame('supplier', $data['type'], 'supplier is the default type');
+        $this->assertSame($month->format('Y-m'), $data['month']);
+        $this->assertSame(12, $data['windowMonths']);
+        $this->assertNotNull($data['updatedAt']);
+
+        // Five earlier months have purchases: 500, 500, 1000, 2000 and 3500.
+        $this->assertSame('4000.00', $data['total']['net']);
+        $this->assertSame('1500.00', $data['total']['normal']);
+        $this->assertSame(166.7, (float) $data['total']['changePercent']);
+        $this->assertSame(2, $data['total']['partyCount']);
+
+        $this->assertCount(2, $data['parties']);
+        $first = $data['parties'][0];
+        $this->assertSame($regular->getId()->toRfc4122(), $first['id']);
+        $this->assertSame($regular->getName(), $first['name']);
+        $this->assertSame('3000.00', $first['net']);
+        $this->assertSame(1, $first['invoiceCount']);
+        $this->assertSame('2000.00', $first['normal']);
+        $this->assertSame(3, $first['monthsSeen']);
+        $this->assertSame('1000.00', $first['difference']);
+        $this->assertSame(50.0, (float) $first['changePercent']);
+        $this->assertSame(75.0, (float) $first['share']);
+        $this->assertFalse($first['isNew']);
+
+        $second = $data['parties'][1];
+        $this->assertSame($new->getId()->toRfc4122(), $second['id']);
+        $this->assertNull($second['normal']);
+        $this->assertNull($second['difference']);
+        $this->assertNull($second['changePercent']);
+        $this->assertSame(0, $second['monthsSeen']);
+        $this->assertTrue($second['isNew']);
+
+        $this->assertSame('0.00', $data['othersNet']);
+        $this->assertSame([[
+            'id' => $gone->getId()->toRfc4122(),
+            'name' => $gone->getName(),
+            'normal' => '500.00',
+            'monthsSeen' => 3,
+        ]], $data['missing']);
+    }
+
+    public function testMonthAgainstNormalForClientsAndBadParameters(): void
+    {
+        $month = $this->emptyVsNormalMonth('client');
+        $client = $this->client();
+        $this->invoice($client, $month->modify('-6 months')->modify('+2 days'), [['Abonament', '1', '800.00']]);
+        $this->invoice($client, $month->modify('+2 days'), [['Abonament', '1', '600.00']]);
+
+        $data = $this->apiGet('/api/v1/reports/vs-normal?type=client&month=' . $month->format('Y-m'), $this->headers());
+        $this->assertResponseStatusCodeSame(200);
+        $this->assertSame('client', $data['type']);
+        $this->assertCount(1, $data['parties']);
+        $this->assertSame($client->getId()->toRfc4122(), $data['parties'][0]['id']);
+        $this->assertSame('800.00', $data['parties'][0]['normal'], 'the five months without invoices do not lower the average');
+        $this->assertSame(1, $data['parties'][0]['monthsSeen']);
+        $this->assertSame('-200.00', $data['parties'][0]['difference']);
+        $this->assertSame(-25.0, (float) $data['parties'][0]['changePercent']);
+        $this->assertSame(100.0, (float) $data['parties'][0]['share']);
+        $this->assertSame([], $data['missing']);
+
+        $error = $this->apiGet('/api/v1/reports/vs-normal?type=product', $this->headers());
+        $this->assertResponseStatusCodeSame(422);
+        $this->assertSame('INVALID_TYPE', $error['code']);
+        $error = $this->apiGet('/api/v1/reports/vs-normal?month=2026-13', $this->headers());
+        $this->assertResponseStatusCodeSame(422);
+        $this->assertSame('INVALID_MONTH', $error['code']);
     }
 
     public function testInsightsOfAnotherOrganizationAreNotFound(): void

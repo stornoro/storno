@@ -35,6 +35,8 @@ const {
   lastSyncedAt,
   outgoingAmountDelta,
   incomingAmountDelta,
+  outgoingInvoicesDelta,
+  incomingInvoicesDelta,
 } = storeToRefs(dashboardStore)
 
 const companyStore = useCompanyStore()
@@ -75,6 +77,7 @@ const { isModuleEnabled } = useModules()
       :currency="currency"
       :loading="loading"
       :delta="outgoingAmountDelta"
+      :count-delta="outgoingInvoicesDelta"
       :date-from="dateFrom"
       :date-to="dateTo"
     />
@@ -89,6 +92,7 @@ const { isModuleEnabled } = useModules()
       :currency="currency"
       :loading="loading"
       :delta="incomingAmountDelta"
+      :count-delta="incomingInvoicesDelta"
     />
 
     <!-- Client Balance Card -->
@@ -161,6 +165,7 @@ const { isModuleEnabled } = useModules()
     <DashboardStatusDoughnutChart
       v-else-if="id === 'status-breakdown-chart'"
       :data="invoicesByStatus"
+      :loading="loading"
     />
 
     <!-- Monthly Charts -->
@@ -170,6 +175,8 @@ const { isModuleEnabled } = useModules()
       :currency="currency"
       :delta="outgoingAmountDelta"
       :amount="outgoingAmount"
+      :date-from="dateFrom"
+      :loading="loading"
     />
 
     <!-- Sync Status -->

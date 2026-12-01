@@ -8,21 +8,7 @@
           <div class="size-9 rounded-lg bg-(--ui-primary)/10 flex items-center justify-center shrink-0">
             <UIcon name="i-lucide-calendar" class="size-4.5 text-(--ui-primary)" />
           </div>
-          <div class="flex flex-col items-end gap-1">
-            <UBadge
-              :color="yoyChange >= 0 ? 'success' : 'error'"
-              variant="subtle"
-              size="xs"
-              class="font-semibold"
-            >
-              <UIcon
-                :name="yoyChange >= 0 ? 'i-lucide-trending-up' : 'i-lucide-trending-down'"
-                class="size-3 mr-0.5"
-              />
-              {{ yoyChange >= 0 ? '+' : '' }}{{ yoyChange.toFixed(1) }}%
-            </UBadge>
-            <span class="text-[10px] text-(--ui-text-muted) leading-none">{{ $t('reports.salesAnalysis.yoyChange') }}</span>
-          </div>
+          <DashboardStatDelta :delta="yoyDelta" :label="$t('reports.salesAnalysis.yoyChange')" class="justify-end text-right" />
         </div>
         <div class="text-[11px] font-medium text-(--ui-text-muted) uppercase tracking-wide mb-1">
           {{ $t('reports.salesAnalysis.annualTotal') }} {{ data.annualTotal.year }}
@@ -131,6 +117,7 @@
 </template>
 
 <script setup lang="ts">
+import type { DeltaResult } from '~/stores/dashboard'
 import type { SalesKpiSummary } from '~/types'
 
 const props = defineProps<{
@@ -139,6 +126,15 @@ const props = defineProps<{
 
 const { t: $t } = useI18n()
 const { formatMoney } = useMoney()
+
+// Without a previous year there is nothing to compare with, so no percent is shown.
+const yoyDelta = computed<DeltaResult>(() => {
+  if ((parseFloat(props.data.annualTotal.prevAmount) || 0) === 0) return { value: null, direction: 'flat' }
+  return {
+    value: yoyChange.value,
+    direction: yoyChange.value > 0 ? 'up' : yoyChange.value < 0 ? 'down' : 'flat',
+  }
+})
 
 const yoyChange = computed(() => {
   const prev = parseFloat(props.data.annualTotal.prevAmount) || 0

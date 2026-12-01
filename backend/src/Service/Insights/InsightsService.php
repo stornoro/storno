@@ -38,6 +38,11 @@ final class InsightsService
     private const SIGNAL_TOTAL_RON = 1000.0;
     private const SIGNAL_PRICE_PERCENT = 10.0;
     private const SIGNAL_PRICE_RON = 500.0;
+    /** Sizes of the lists of the month against normal report. */
+    private const VS_NORMAL_PARTIES = 30;
+    private const VS_NORMAL_MISSING = 5;
+    /** A partner seen in fewer months than this is not expected every month, so it is never "missing". */
+    private const MISSING_MIN_MONTHS = 3;
 
     public function __construct(
         private readonly Connection $conn,
@@ -243,7 +248,126 @@ final class InsightsService
         ];
     }
 
+    /**
+     * Each partner's month against its normal month. Normal is the average net of the months in
+     * which the partner had invoices, over the twelve months before the requested one. A month
+     * without invoices is left out of the average, so a partner billed once a quarter is compared
+     * with its usual invoice and not with a third of it.
+     *
+     * @param string $type InsightsAggregator::SUPPLIER or InsightsAggregator::CLIENT
+     *
+     * @return array<string, mixed>
+     */
+    public function vsNormal(Company $company, string $type, string $month): array
+    {
+        $companyId = $company->getId()->toRfc4122();
+        $money = $this->money($company);
+        $monthStart = InsightsAggregator::monthStart($month);
+        $from = (new \DateTimeImmutable($monthStart))->modify('-' . self::MONTHS . ' months')->format('Y-m-d');
+
+        // One grouped read of thirteen months. Both the primary key and the month index start with
+        // (company, type), so it never leaves the company's rows of that type. The company row
+        // ('*') comes back as one more group.
+        $rows = $this->conn->fetchAllAssociative(
+            'SELECT party_id,
+                    SUM(CASE WHEN month = :month THEN net_ron ELSE 0 END) AS net_ron,
+                    SUM(CASE WHEN month = :month THEN invoice_count ELSE 0 END) AS invoice_count,
+                    SUM(CASE WHEN month < :month AND invoice_count > 0 THEN net_ron ELSE 0 END) AS earlier_net,
+                    SUM(CASE WHEN month < :month AND invoice_count > 0 THEN 1 ELSE 0 END) AS months_seen,
+                    MAX(updated_at) AS updated_at
+             FROM party_month_stats
+             WHERE company_id = :c AND party_type = :t AND month >= :from AND month <= :month
+             GROUP BY party_id',
+            ['c' => $companyId, 't' => $type, 'from' => $from, 'month' => $monthStart],
+        );
+
+        $total = ['net_ron' => 0, 'earlier_net' => 0, 'months_seen' => 0];
+        $parties = [];
+        $missing = [];
+        foreach ($rows as $row) {
+            $row['months_seen'] = (int) $row['months_seen'];
+            $row['normal'] = $row['months_seen'] > 0 ? (float) $row['earlier_net'] / $row['months_seen'] : null;
+            if ($row['party_id'] === InsightsAggregator::ALL_PARTIES) {
+                $total = $row;
+            } elseif ((float) $row['net_ron'] > 0) {
+                $parties[] = $row;
+            } elseif ((int) $row['invoice_count'] === 0 && $row['months_seen'] >= self::MISSING_MIN_MONTHS) {
+                $missing[] = $row;
+            }
+        }
+        usort($parties, static fn (array $a, array $b): int => [(float) $b['net_ron'], $a['party_id']] <=> [(float) $a['net_ron'], $b['party_id']]);
+        usort($missing, static fn (array $a, array $b): int => [$b['normal'], $a['party_id']] <=> [$a['normal'], $b['party_id']]);
+        $partyCount = count($parties);
+        $othersNet = array_sum(array_column(array_slice($parties, self::VS_NORMAL_PARTIES), 'net_ron'));
+        $parties = array_slice($parties, 0, self::VS_NORMAL_PARTIES);
+        // A few spare candidates, because a partner deleted since then is not missing.
+        $missing = array_slice($missing, 0, self::VS_NORMAL_MISSING * 4);
+
+        $names = $this->partyNames($type, array_column([...$parties, ...$missing], 'party_id'));
+        $missing = array_slice(array_values(array_filter(
+            $missing,
+            static fn (array $r): bool => $r['party_id'] === InsightsAggregator::NO_PARTY || isset($names[$r['party_id']]),
+        )), 0, self::VS_NORMAL_MISSING);
+
+        $net = (float) $total['net_ron'];
+        $normal = (int) $total['months_seen'] > 0 ? (float) $total['earlier_net'] / (int) $total['months_seen'] : null;
+        $id = static fn (string $partyId): ?string => $partyId === InsightsAggregator::NO_PARTY ? null : $partyId;
+
+        return [
+            'type' => $type,
+            'month' => substr($monthStart, 0, 7),
+            'currency' => $money['currency'],
+            'updatedAt' => $this->updatedAt($rows),
+            'windowMonths' => self::MONTHS,
+            'total' => [
+                'net' => $money['format']($net),
+                'normal' => $normal === null ? null : $money['format']($normal),
+                'changePercent' => $normal === null ? null : $this->change($net, $normal),
+                'partyCount' => $partyCount,
+            ],
+            'parties' => array_map(fn (array $r): array => [
+                'id' => $id($r['party_id']),
+                'name' => $names[$r['party_id']] ?? '',
+                'net' => $money['format']($r['net_ron']),
+                'invoiceCount' => (int) $r['invoice_count'],
+                'normal' => $r['normal'] === null ? null : $money['format']($r['normal']),
+                'monthsSeen' => $r['months_seen'],
+                'difference' => $r['normal'] === null ? null : $money['format']((float) $r['net_ron'] - $r['normal']),
+                'changePercent' => $r['normal'] === null ? null : $this->change((float) $r['net_ron'], $r['normal']),
+                'share' => $this->percentOf((float) $r['net_ron'], $net),
+                'isNew' => $r['months_seen'] === 0,
+            ], $parties),
+            'othersNet' => $money['format']($othersNet),
+            'missing' => array_map(fn (array $r): array => [
+                'id' => $id($r['party_id']),
+                'name' => $names[$r['party_id']] ?? '',
+                'normal' => $money['format']($r['normal']),
+                'monthsSeen' => $r['months_seen'],
+            ], $missing),
+        ];
+    }
+
     // ── Shared reads ────────────────────────────────────────────────────
+
+    /**
+     * @param list<string> $partyIds
+     *
+     * @return array<string, string> name by id, for the partners that still exist
+     */
+    private function partyNames(string $type, array $partyIds): array
+    {
+        $partyIds = array_values(array_diff($partyIds, [InsightsAggregator::NO_PARTY, InsightsAggregator::ALL_PARTIES]));
+        if ($partyIds === []) {
+            return [];
+        }
+        $table = $type === InsightsAggregator::SUPPLIER ? 'supplier' : 'client';
+
+        return $this->conn->fetchAllKeyValue(
+            "SELECT id, COALESCE(name, '') FROM $table WHERE id IN (:ids) AND deleted_at IS NULL",
+            ['ids' => $partyIds],
+            ['ids' => ArrayParameterType::STRING],
+        );
+    }
 
     /** @return list<array<string, mixed>> */
     private function partyRows(string $companyId, string $type, string $partyId, string $from, string $to): array

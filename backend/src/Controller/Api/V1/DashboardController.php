@@ -436,6 +436,24 @@ class DashboardController extends AbstractController
             );
         });
 
+        // The whole period's revenue, so the page can show each client's share of it
+        // and not only its size against the other rows.
+        $totalAmount = $this->cached($companyId, 'topClientsTotal', [$dateFrom, $dateTo, $defaultCurrency, $defaultRate], function () use ($conn, $companyId, $defaultCurrency, $dateFilter, $params): float {
+            $fallbackRateSql = $this->exchangeRateService->buildFallbackRateSql($conn, $companyId, $defaultCurrency, 'i.currency');
+            $convertTotal = "CASE WHEN i.currency = :defaultCurrency THEN i.total ELSE i.total * COALESCE(i.exchange_rate, $fallbackRateSql) / :defaultRate END";
+
+            return (float) $conn->fetchOne(
+                "SELECT COALESCE(SUM($convertTotal), 0)
+                 FROM invoice i
+                 WHERE i.company_id = :companyId
+                   AND i.deleted_at IS NULL
+                   AND i.status != 'cancelled'
+                   AND i.direction = 'outgoing'
+                   $dateFilter",
+                $params
+            );
+        });
+
         $clients = array_map(fn (array $row) => [
             'id' => $row['id'],
             'name' => $row['name'],
@@ -445,6 +463,7 @@ class DashboardController extends AbstractController
 
         $response = $this->json([
             'currency' => $defaultCurrency,
+            'totalAmount' => number_format($totalAmount, 2, '.', ''),
             'clients' => $clients,
         ]);
         $response->setPrivate();
@@ -593,6 +612,32 @@ class DashboardController extends AbstractController
             );
         });
 
+        // Everything clients still owe, so the page can show each client's share of it.
+        $totalAmount = $this->cached($companyId, 'topOutstandingTotal', [$defaultCurrency, $defaultRate], function () use ($conn, $companyId, $defaultCurrency, $defaultRate): float {
+            $fallbackRateSql = $this->exchangeRateService->buildFallbackRateSql($conn, $companyId, $defaultCurrency, 'i.currency');
+            $convertOutstanding = "CASE WHEN i.currency = :defaultCurrency THEN (i.total - i.amount_paid) ELSE (i.total - i.amount_paid) * COALESCE(i.exchange_rate, $fallbackRateSql) / :defaultRate END";
+
+            return (float) $conn->fetchOne(
+                "SELECT COALESCE(SUM(t.amount), 0) FROM (
+                     SELECT COALESCE(SUM($convertOutstanding), 0) AS amount
+                     FROM invoice i
+                     WHERE i.company_id = :companyId
+                       AND i.deleted_at IS NULL
+                       AND i.status NOT IN ('cancelled', 'draft')
+                       AND i.direction = 'outgoing'
+                       AND i.paid_at IS NULL
+                       AND i.client_id IS NOT NULL
+                     GROUP BY i.client_id
+                     HAVING amount > 0
+                 ) t",
+                [
+                    'companyId' => $companyId,
+                    'defaultCurrency' => $defaultCurrency,
+                    'defaultRate' => $defaultRate,
+                ]
+            );
+        });
+
         $clients = array_map(fn (array $row) => [
             'id' => $row['id'],
             'name' => $row['name'],
@@ -602,6 +647,7 @@ class DashboardController extends AbstractController
 
         $response = $this->json([
             'currency' => $defaultCurrency,
+            'totalAmount' => number_format($totalAmount, 2, '.', ''),
             'clients' => $clients,
         ]);
         $response->setPrivate();
