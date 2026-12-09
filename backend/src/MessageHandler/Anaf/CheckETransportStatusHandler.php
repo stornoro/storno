@@ -66,15 +66,21 @@ final class CheckETransportStatusHandler
 
         $statusResponse = $this->eTransportClient->checkStatus($uploadId, $token);
 
+        // ANAF gives the UIT with the upload, not here. Without it the note is not done.
+        $uit = null;
         if ($statusResponse->isOk()) {
-            $note->setEtransportUit($statusResponse->uit);
+            $uit = $statusResponse->uit ?? $message->uit ?? $this->uitFromList($note, $uploadId, $token);
+        }
+
+        if ($uit !== null) {
+            $note->setEtransportUit($uit);
             $note->setEtransportStatus('ok');
             $note->setEtransportErrorMessage(null);
             $this->entityManager->flush();
 
             $this->logger->info('CheckETransportStatusHandler: UIT received.', [
                 'deliveryNoteId' => $message->deliveryNoteId,
-                'uit' => $statusResponse->uit,
+                'uit' => $uit,
             ]);
             return;
         }
@@ -106,8 +112,33 @@ final class CheckETransportStatusHandler
             new CheckETransportStatusMessage(
                 deliveryNoteId: $message->deliveryNoteId,
                 attempt: $nextAttempt,
+                uit: $message->uit,
             ),
             [new DelayStamp($delay)]
         );
+    }
+
+    /**
+     * Finds the UIT of an upload in ANAF's list of notifications, for a status check that
+     * lost the one from the upload answer.
+     */
+    private function uitFromList(DeliveryNote $note, string $uploadId, string $token): ?string
+    {
+        try {
+            $cif = preg_replace('/\D/', '', (string) $note->getCompany()->getCif());
+            $list = $this->eTransportClient->listDeclarations($cif, $token);
+        } catch (\Throwable $e) {
+            $this->logger->warning('CheckETransportStatusHandler: could not list notifications.', ['error' => $e->getMessage()]);
+
+            return null;
+        }
+
+        foreach ($list['mesaje'] ?? [] as $entry) {
+            if ((string) ($entry['id_incarcare'] ?? '') === $uploadId && !empty($entry['uit'])) {
+                return (string) $entry['uit'];
+            }
+        }
+
+        return null;
     }
 }

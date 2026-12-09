@@ -663,4 +663,51 @@ class DeliveryNoteETransportTest extends ApiTestCase
         $this->assertContains('Linia 1: greutatea neta trebuie sa fie mai mare decat 0 (valoare: 0.00).', $messages);
         $this->assertContains('Linia 1: greutatea bruta trebuie sa fie mai mare decat 0 (valoare: 0.00).', $messages);
     }
+
+    /**
+     * ANAF hands the UIT out with the upload and answers the status call with a bare
+     * `stare: ok`. The note used to wait for a UIT in the status answer and ended as a timeout.
+     * The two answers below are the ones ANAF's test environment gave.
+     */
+    public function testAnAcceptedNoteEndsOkWithTheUitFromTheUploadAnswer(): void
+    {
+        $this->login();
+        $companyId = $this->getFirstCompanyId();
+        $client = $this->createPersonClient($companyId);
+        $noteId = $this->createCompleteIssuedNote($companyId, $client['id']);
+
+        $anaf = $this->createMock(\App\Service\Anaf\ETransportClient::class);
+        $anaf->expects($this->once())->method('upload')->willReturn(
+            \App\DTO\Anaf\ETransportUploadResponse::fromResponse([
+                'dateResponse' => '202612091953',
+                'ExecutionStatus' => 0,
+                'index_incarcare' => 5000000001,
+                'UIT' => '1A2B3C4D5E6F7890',
+                'atentie' => 'Verificati starea XML-ului transmis.',
+            ])
+        );
+        $anaf->expects($this->once())->method('checkStatus')->with('5000000001')->willReturn(
+            \App\DTO\Anaf\ETransportStatusResponse::fromResponse([
+                'stare' => 'ok',
+                'dateResponse' => '202612091953',
+                'ExecutionStatus' => 0,
+            ])
+        );
+        $anaf->expects($this->never())->method('listDeclarations');
+
+        $note = $this->withReplacedServices(
+            [\App\Service\Anaf\ETransportClient::class => $anaf],
+            function () use ($noteId, $companyId) {
+                $this->apiPost('/api/v1/delivery-notes/' . $noteId . '/submit-etransport', [], ['X-Company' => $companyId]);
+                $this->assertResponseStatusCodeSame(200);
+
+                return $this->apiGet('/api/v1/delivery-notes/' . $noteId, ['X-Company' => $companyId]);
+            },
+        );
+
+        $note = $note['deliveryNote'] ?? $note;
+        $this->assertSame('ok', $note['etransportStatus']);
+        $this->assertSame('1A2B3C4D5E6F7890', $note['etransportUit']);
+        $this->assertNull($note['etransportErrorMessage']);
+    }
 }

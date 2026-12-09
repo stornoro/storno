@@ -25,13 +25,16 @@ final readonly class ETransportStatusResponse
         return $this->status === 'in prelucrare';
     }
 
+    /**
+     * The status call answers `stare: ok` and nothing else: the UIT was given at upload.
+     */
     public function isOk(): bool
     {
-        return $this->status === 'ok' && $this->uit !== null;
+        return strtolower($this->status) === 'ok';
     }
 
     public function isError(): bool
     {
-        return $this->status === 'nok' || ($this->errorMessage !== null && !$this->isPending());
+        return strtolower($this->status) === 'nok' || ($this->errorMessage !== null && !$this->isPending());
     }
 }
