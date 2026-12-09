@@ -184,6 +184,10 @@ Stored in `~/.storno-agent/config.json`:
 - Another agent instance may be running. Check with `storno-agent status`
 - Change the port with `storno-agent config --port <number>`
 
+### The site says "Agentul de semnare nu ruleaza" while the agent is running
+
+The browser refuses the agent when the `agent.storno.ro` certificate has expired, and the site cannot tell that apart from a stopped agent. Look at the `TLS:` line in the log: `EXPIRED` means the agent is waiting for a new certificate from `get.storno.ro/agent/tls.json`. It checks 5 seconds after start and every 12 hours, so restarting the agent picks up a published renewal at once.
+
 ### Where is the log?
 - The app runs with no terminal; every console line is also appended to `~/.storno-agent/agent.log` (rotated at 5 MB, `agent.log.1` kept). The PIN is redacted.
 - The SPV monitor retries "token not ready" errors (20/40/90 s) and transient network errors such as `Connection reset by peer` or a timeout (5/15/45 s) before a run counts as failed.
@@ -192,3 +196,24 @@ Stored in `~/.storno-agent/config.json`:
 - Ensure `curl` is installed and supports your platform's TLS backend
 - On macOS: the built-in curl uses SecureTransport (supports Keychain)
 - On Linux: curl must be compiled with `--with-engine` for PKCS#11 support
+
+## Maintainers: the agent.storno.ro certificate
+
+The agent serves HTTPS on `agent.storno.ro` (DNS A record to 127.0.0.1) with a Let's Encrypt certificate that lives 90 days. One copy is embedded in the binary (`src/certs.ts`), and every installed agent downloads the current one from `https://get.storno.ro/agent/tls.json`. If that file holds an expired certificate, the agent is unreachable from the browser for every user.
+
+```bash
+scripts/renew-tls.sh                  # issue a new certificate now, publish tls.json, rewrite src/certs.ts
+scripts/renew-tls.sh --if-due         # renew only under 30 days left; otherwise check Cloudflare and ssh
+scripts/renew-tls.sh --publish-only   # do not touch src/certs.ts (what the scheduled run uses)
+scripts/renew-tls.sh --embed-only     # rewrite src/certs.ts from the current certificate, nothing else
+scripts/install-renew-schedule.sh     # install the weekly LaunchAgent (--uninstall removes it)
+```
+
+Setup on the Mac that renews: `~/.acme.sh` with the account for `agent.storno.ro`, Cloudflare credentials in `~/.acme.sh/account.conf` (`SAVED_CF_Key` + `SAVED_CF_Email`, or `CF_Token` scoped to Zone:DNS:Edit on storno.ro), and the ssh alias `server` with write access to `/storage/www/storno/deploy/download/tls.json`.
+
+Schedule:
+
+- Mac: LaunchAgent `ro.carcabot.storno-renew-tls`, Mondays 04:15, runs `~/.storno-agent/bin/renew-tls.sh --if-due --publish-only` and appends to `~/.storno-agent/renew-tls.log`. It runs a copy because launchd and cron may not read a checkout under `~/Desktop` ("Operation not permitted"). Run `install-renew-schedule.sh` again after every change to `renew-tls.sh`.
+- Production host: `/usr/local/bin/storno-agent-tls-watch.sh` (source: `scripts/tls-expiry-watch.sh`), daily at 08:30 from root's crontab. It sends a Telegram message when the published certificate has under 20 days left, has expired, or cannot be read.
+
+Recovery when the certificate has expired: run `scripts/renew-tls.sh` by hand, confirm `published: <date>` at the end, then restart the local agent. Installed agents recover within 12 hours, or at once when the user restarts the agent. Before cutting an agent release, run `scripts/renew-tls.sh --embed-only` and commit `src/certs.ts` so a fresh install starts with a valid certificate.
