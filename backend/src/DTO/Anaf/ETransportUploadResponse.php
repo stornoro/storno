@@ -8,6 +8,8 @@ final readonly class ETransportUploadResponse
         public string $uploadId,
         public bool $success,
         public ?string $errorMessage = null,
+        /** ANAF hands the UIT out with the upload; it becomes valid once the status call says ok. */
+        public ?string $uit = null,
     ) {
     }
 
@@ -19,6 +21,7 @@ final readonly class ETransportUploadResponse
             uploadId: (string) ($data['index_incarcare'] ?? ''),
             success: $success,
             errorMessage: $success ? null : self::errorText($data),
+            uit: $success && !empty($data['UIT'] ?? $data['uit'] ?? null) ? (string) ($data['UIT'] ?? $data['uit']) : null,
         );
     }
 

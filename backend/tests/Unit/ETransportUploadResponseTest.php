@@ -54,4 +54,17 @@ class ETransportUploadResponseTest extends TestCase
             $this->assertStringContainsString('ANAF a refuzat notificarea', $r->errorMessage);
         }
     }
+
+    public function testAcceptedUploadCarriesTheUit(): void
+    {
+        $response = ETransportUploadResponse::fromResponse([
+            'ExecutionStatus' => 0,
+            'index_incarcare' => 5000000001,
+            'UIT' => '1A2B3C4D5E6F7890',
+        ]);
+
+        $this->assertTrue($response->success);
+        $this->assertSame('5000000001', $response->uploadId);
+        $this->assertSame('1A2B3C4D5E6F7890', $response->uit);
+    }
 }

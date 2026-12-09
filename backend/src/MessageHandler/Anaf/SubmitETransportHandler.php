@@ -177,6 +177,7 @@ final class SubmitETransportHandler
             new CheckETransportStatusMessage(
                 deliveryNoteId: $message->deliveryNoteId,
                 attempt: 0,
+                uit: $uploadResponse->uit,
             )
         );
     }
