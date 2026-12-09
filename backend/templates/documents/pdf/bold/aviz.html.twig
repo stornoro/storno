@@ -137,6 +137,35 @@ table.lines tbody tr:last-child td {
     text-align: center;
     font-weight: 600;
 }
+.totals {
+    width: 320px;
+    background: {{ primaryColor|default('#2563eb') }};
+    padding: 18px 22px;
+    margin-left: auto;
+    margin-bottom: 22px;
+}
+.totals-row {
+    overflow: hidden;
+    padding: 5px 0;
+    font-size: 11px;
+    color: rgba(255,255,255,0.85);
+    font-weight: 600;
+}
+.totals-row span:first-child {
+    float: left;
+}
+.totals-row span:last-child {
+    float: right;
+    white-space: nowrap;
+}
+.totals-row.total {
+    font-size: 20px;
+    font-weight: 900;
+    border-top: 3px solid rgba(255,255,255,0.4);
+    padding-top: 10px;
+    margin-top: 8px;
+    color: #fff;
+}
 {% endblock %}
 
 {% block content %}
@@ -158,6 +187,12 @@ table.lines tbody tr:last-child td {
     {% include 'documents/pdf/_parties.html.twig' with {supplierLabel: 'supplier_sender'|trans({}, 'pdf', locale|default('ro')), clientLabel: 'client_receiver'|trans({}, 'pdf', locale|default('ro'))} %}
 
     {% include 'documents/pdf/_lines_table.html.twig' with {showPrices: not (hidePrices|default(false)), hideVat: hideVat|default(false), hasProductCodes: hasProductCodes|default(false), hasLineDiscounts: hasLineDiscounts|default(false)} %}
+
+    {# Values are left out together with the price columns ("fara preturi"). Without VAT the
+       subtotal is the last row: the total would include the VAT the document does not show. #}
+    {% if not (hidePrices|default(false)) %}
+    {% include 'documents/pdf/_totals.html.twig' with {hideGrandTotal: hideVat|default(false)} %}
+    {% endif %}
 
     {% include 'documents/pdf/_details.html.twig' %}
 

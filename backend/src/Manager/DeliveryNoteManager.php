@@ -15,6 +15,9 @@ use App\Repository\ClientRepository;
 use App\Repository\DeliveryNoteRepository;
 use App\Repository\DocumentSeriesRepository;
 use App\Repository\ProformaInvoiceRepository;
+use App\Service\Anaf\AnafTokenResolver;
+use App\Service\Anaf\ETransportValidator;
+use App\Service\Anaf\ETransportXmlGenerator;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -32,6 +35,9 @@ class DeliveryNoteManager
         private readonly InvoiceManager $invoiceManager,
         private readonly ProformaInvoiceRepository $proformaInvoiceRepository,
         private readonly MessageBusInterface $messageBus,
+        private readonly ETransportValidator $eTransportValidator,
+        private readonly ETransportXmlGenerator $eTransportXmlGenerator,
+        private readonly AnafTokenResolver $anafTokenResolver,
     ) {}
 
     public function find(string $uuid): ?DeliveryNote
@@ -558,6 +564,19 @@ class DeliveryNoteManager
             throw new \DomainException('This delivery note has already been submitted to e-Transport.');
         }
 
+        // What can be known now is checked now. A note that cannot leave is answered with its
+        // failure in this request, in the same status and text the worker would store minutes
+        // later, when the user has already been told it was sent.
+        $failure = $this->eTransportPreflight($note);
+        if ($failure !== null) {
+            $note->setEtransportStatus($failure['status']);
+            $note->setEtransportSubmittedAt(new \DateTimeImmutable());
+            $note->setEtransportErrorMessage($failure['message']);
+            $this->entityManager->flush();
+
+            return;
+        }
+
         $note->setEtransportStatus('pending');
         $note->setEtransportSubmittedAt(new \DateTimeImmutable());
         $note->setEtransportErrorMessage(null);
@@ -566,6 +585,55 @@ class DeliveryNoteManager
         $this->messageBus->dispatch(
             new SubmitETransportMessage(deliveryNoteId: (string) $note->getId())
         );
+    }
+
+    /**
+     * The checks SubmitETransportHandler runs before the upload: business rules, XSD, Schematron,
+     * then a usable ANAF token. Returns the status and the text to store, or null when the note
+     * may be queued. The handler runs them again, since the note waits in the queue.
+     *
+     * @return array{status: string, message: string}|null
+     */
+    private function eTransportPreflight(DeliveryNote $note): ?array
+    {
+        $format = static fn (array $errors): string => implode(
+            "\n",
+            array_map(static fn (array $e): string => "[{$e['rule']}] {$e['message']}", $errors),
+        );
+
+        $entityErrors = $this->eTransportValidator->validateEntity($note);
+        if ($entityErrors !== []) {
+            return ['status' => 'validation_failed', 'message' => $format($entityErrors)];
+        }
+
+        try {
+            $xml = $this->eTransportXmlGenerator->generateNotification($note);
+            $xsdErrors = $this->eTransportValidator->validateXml($xml);
+            $schematron = $xsdErrors === [] ? $this->eTransportValidator->validateSchematron($xml) : null;
+        } catch (\Throwable) {
+            // A validator that cannot run decides nothing here: the worker has the last word.
+            return null;
+        }
+
+        if ($xsdErrors !== []) {
+            return ['status' => 'validation_failed', 'message' => $format($xsdErrors)];
+        }
+        if ($schematron !== null && !$schematron->isValid) {
+            return [
+                'status' => 'validation_failed',
+                'message' => implode("\n", array_map(
+                    static fn ($e): string => $e->ruleId ? "[{$e->ruleId}] {$e->message}" : $e->message,
+                    $schematron->errors,
+                )),
+            ];
+        }
+
+        $company = $note->getCompany();
+        if ($company === null || $this->anafTokenResolver->resolve($company) === null) {
+            return ['status' => 'upload_failed', 'message' => 'No valid ANAF token found for this company.'];
+        }
+
+        return null;
     }
 
     private function setETransportFields(DeliveryNote $note, array $data): void

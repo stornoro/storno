@@ -59,4 +59,34 @@ class TrialBalanceRepository extends ServiceEntityRepository
             ->getQuery()
             ->getOneOrNullResult();
     }
+
+    /**
+     * Removes the deleted balances of a month for good and returns their stored file paths.
+     *
+     * A deleted balance stays in the table and still holds the one-per-month unique key, so the
+     * month could never be uploaded again. Plain SQL, because the soft delete filter hides
+     * these rows from the ORM.
+     *
+     * @return string[]
+     */
+    public function purgeDeletedForMonth(Company $company, int $year, int $month): array
+    {
+        $connection = $this->getEntityManager()->getConnection();
+        $rows = $connection->fetchAllAssociative(
+            'SELECT id, storage_path FROM trial_balance
+             WHERE company_id = :company AND year = :year AND month = :month AND deleted_at IS NOT NULL',
+            ['company' => (string) $company->getId(), 'year' => $year, 'month' => $month],
+        );
+
+        $paths = [];
+        foreach ($rows as $row) {
+            $connection->executeStatement('DELETE FROM trial_balance_row WHERE trial_balance_id = :id', ['id' => $row['id']]);
+            $connection->executeStatement('DELETE FROM trial_balance WHERE id = :id', ['id' => $row['id']]);
+            if ($row['storage_path']) {
+                $paths[] = $row['storage_path'];
+            }
+        }
+
+        return $paths;
+    }
 }

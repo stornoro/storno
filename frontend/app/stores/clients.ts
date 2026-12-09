@@ -28,6 +28,8 @@ export const useClientStore = defineStore('clients', () => {
   const items = ref<Client[]>([])
   const loading = ref(true)
   const error = ref<string | null>(null)
+  /** True when the last create call returned a client that already had that CUI, so nothing was created. */
+  const lastCreateExisting = ref(false)
 
   const search = ref('')
   const country = ref<string | null>(null)
@@ -142,7 +144,9 @@ export const useClientStore = defineStore('clients', () => {
   async function createClient(payload: Record<string, any>): Promise<Client | null> {
     const { post } = useApi()
     try {
-      const res = await post<{ client: Client }>('/v1/clients', payload)
+      lastCreateExisting.value = false
+      const res = await post<{ client: Client, existing?: boolean }>('/v1/clients', payload)
+      lastCreateExisting.value = res.existing === true
       upsertItem(res.client)
       return res.client
     }
@@ -182,7 +186,9 @@ export const useClientStore = defineStore('clients', () => {
   async function createClientFromRegistry(cui: string, name: string): Promise<Client | null> {
     const { post } = useApi()
     try {
+      lastCreateExisting.value = false
       const res = await post<{ client: Client, existing?: boolean, anafValidated?: boolean }>('/v1/clients/from-registry', { cui, name })
+      lastCreateExisting.value = res.existing === true
       upsertItem(res.client)
       return res.client
     }
@@ -228,6 +234,7 @@ export const useClientStore = defineStore('clients', () => {
     items,
     loading,
     error,
+    lastCreateExisting,
     search,
     country,
     page,

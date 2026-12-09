@@ -21,10 +21,12 @@
         <span>-{{ invoice.discount|number_format(2, ',', '.') }} {{ invoice.currency }}</span>
     </div>
     {% endif %}
+    {% if not (hideGrandTotal|default(false)) %}
     <div class="totals-row total">
         <span>{{ pdf_label('total', labelOverrides|default(null), locale|default('ro')) }}:</span>
         <span>{{ invoice.total|number_format(2, ',', '.') }} {{ invoice.currency }}</span>
     </div>
+    {% endif %}
     {% if invoice.exchangeRate is defined and invoice.exchangeRate and invoice.currency is defined and invoice.currency != 'RON' %}
     <div class="totals-row" style="font-size: 9px; color: #888; margin-top: 4px;">
         <span>{{ pdf_label('exchange_rate', labelOverrides|default(null), locale|default('ro')) }}:</span>

@@ -21,6 +21,11 @@ table.lines tbody tr:last-child td { border-bottom: 2px solid #e2e8f0; }
 .signature-box { float: left; width: 45%; text-align: center; padding-top: 60px; border-top: 1px solid #ccc; font-size: 10px; color: #666; }
 .signature-box:last-child { float: right; }
 .footer { margin-top: 30px; padding-top: 15px; border-top: 1px solid #e2e8f0; font-size: 9px; color: #999; text-align: center; }
+.totals { margin-left: auto; width: 280px; padding-right: 10px; }
+.totals-row { overflow: hidden; padding: 4px 0; font-size: 11px; }
+.totals-row span:first-child { float: left; }
+.totals-row span:last-child { float: right; white-space: nowrap; }
+.totals-row.total { font-size: 14px; font-weight: bold; border-top: 2px solid {{ primaryColor|default('#2563eb') }}; padding-top: 8px; margin-top: 5px; color: {{ primaryColor|default('#2563eb') }}; }
 {% endblock %}
 
 {% block content %}
@@ -40,6 +45,12 @@ table.lines tbody tr:last-child td { border-bottom: 2px solid #e2e8f0; }
     {% include 'documents/pdf/_parties.html.twig' with {supplierLabel: 'supplier_sender'|trans({}, 'pdf', locale|default('ro')), clientLabel: 'client_receiver'|trans({}, 'pdf', locale|default('ro'))} %}
 
     {% include 'documents/pdf/_lines_table.html.twig' with {showPrices: not (hidePrices|default(false)), hideVat: hideVat|default(false), hasProductCodes: hasProductCodes|default(false), hasLineDiscounts: hasLineDiscounts|default(false)} %}
+
+    {# Values are left out together with the price columns ("fara preturi"). Without VAT the
+       subtotal is the last row: the total would include the VAT the document does not show. #}
+    {% if not (hidePrices|default(false)) %}
+    {% include 'documents/pdf/_totals.html.twig' with {hideGrandTotal: hideVat|default(false)} %}
+    {% endif %}
 
     {% include 'documents/pdf/_details.html.twig' %}
 

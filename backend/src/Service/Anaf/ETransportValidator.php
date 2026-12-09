@@ -440,13 +440,14 @@ class ETransportValidator
                 );
             }
 
-            // --- Numeric constraint: netWeight (>= 0, max 12.2) --------------
+            // --- Numeric constraint: netWeight (> 0, max 12.2)  --------------
             if ($netWeight !== null && $netWeight !== '') {
-                if (bccomp($netWeight, '0', 2) < 0) {
+                // The schema types both weights as strictly positive, at two decimals
+                if (bccomp($netWeight, '0', 2) <= 0) {
                     $errors[] = $this->error(
                         'BR-027',
                         sprintf(
-                            'Linia %d: greutatea neta nu poate fi negativa (valoare: %s).',
+                            'Linia %d: greutatea neta trebuie sa fie mai mare decat 0 (valoare: %s).',
                             $lineNum,
                             $netWeight,
                         ),
@@ -465,13 +466,14 @@ class ETransportValidator
                 }
             }
 
-            // --- Numeric constraint: grossWeight (>= 0, max 12.2) ------------
+            // --- Numeric constraint: grossWeight (> 0, max 12.2)  ------------
             if ($grossWeight !== null && $grossWeight !== '') {
-                if (bccomp($grossWeight, '0', 2) < 0) {
+                // The schema types both weights as strictly positive, at two decimals
+                if (bccomp($grossWeight, '0', 2) <= 0) {
                     $errors[] = $this->error(
                         'BR-027',
                         sprintf(
-                            'Linia %d: greutatea bruta nu poate fi negativa (valoare: %s).',
+                            'Linia %d: greutatea bruta trebuie sa fie mai mare decat 0 (valoare: %s).',
                             $lineNum,
                             $grossWeight,
                         ),

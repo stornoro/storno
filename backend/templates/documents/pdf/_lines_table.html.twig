@@ -12,7 +12,7 @@
             {% if pdf_visible('col_unit', labelOverrides|default(null)) %}
                 <th class="text-center" style="width: 50px;">{{ pdf_label('col_unit', labelOverrides|default(null), locale|default('ro'), 'unit') }}</th>
             {% endif %}
-            {% if showPrices|default(true) %}
+            {% if showPrices ?? true %}
                 {% if pdf_visible('col_unit_price', labelOverrides|default(null)) %}
                     <th class="text-right" style="width: 90px;">{{ pdf_label('col_unit_price', labelOverrides|default(null), locale|default('ro'), 'unit_price') }}</th>
                 {% endif %}
@@ -47,7 +47,7 @@
             {% if pdf_visible('col_unit', labelOverrides|default(null)) %}
                 <td class="text-center">{{ line.unitOfMeasure|unit_label(locale|default('ro')) }}</td>
             {% endif %}
-            {% if showPrices|default(true) %}
+            {% if showPrices ?? true %}
                 {% if pdf_visible('col_unit_price', labelOverrides|default(null)) %}
                     <td class="text-right">{{ line.unitPrice|number_format(2, ',', '.') }}</td>
                 {% endif %}
