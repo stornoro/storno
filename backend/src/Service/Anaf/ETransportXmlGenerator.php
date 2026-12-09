@@ -220,10 +220,12 @@ class ETransportXmlGenerator
         $codTara = $client ? ($client->getCountry() ?: 'RO') : 'RO';
         $el->setAttribute('codTara', $codTara);
 
+        $cod = $this->partnerCode($note);
+        if ($cod !== null) {
+            $el->setAttribute('cod', $cod);
+        }
+
         if ($client !== null) {
-            if ($client->getCui() !== null && $client->getCui() !== '') {
-                $el->setAttribute('cod', $this->normalizeCif($client->getCui()));
-            }
 
             if ($client->getName() !== null && $client->getName() !== '') {
                 $el->setAttribute('denumire', $client->getName());
@@ -231,6 +233,32 @@ class ETransportXmlGenerator
         }
 
         return $el;
+    }
+
+    /**
+     * Fiscal code of the commercial partner (BT-16).
+     *
+     * National transport (operation 30) must always carry a code: the partner's CUI, the CNP of a
+     * person, or 'PF' when no code is known (rule BR-007). A partner saved without a CUI, such as a
+     * person or a delivery point entered as a client of its own, used to produce a notification
+     * with no code at all, which that rule refuses. Other operations keep the code optional.
+     */
+    private function partnerCode(DeliveryNote $note): ?string
+    {
+        $client = $note->getClient();
+
+        $cui = trim((string) $client?->getCui());
+        if ($cui !== '') {
+            return $this->normalizeCif($cui);
+        }
+
+        if ($note->getEtransportOperationType() !== 30) {
+            return null;
+        }
+
+        $cnp = trim((string) $client?->getCnp());
+
+        return preg_match('/^\d{13}$/', $cnp) === 1 ? $cnp : 'PF';
     }
 
     private function buildDateTransport(\DOMDocument $dom, DeliveryNote $note): \DOMElement

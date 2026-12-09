@@ -21,6 +21,8 @@ use App\Repository\ReceiptRepository;
 use App\Repository\RecurringInvoiceRepository;
 use App\Repository\StripeConnectAccountRepository;
 use App\Service\Anaf\AnafTokenResolver;
+use App\Service\Anaf\ETransportXmlGenerator;
+use App\Service\Anaf\ETransportValidator;
 use App\Service\EuVatRateService;
 use App\Service\ExchangeRateService;
 use App\Service\LicenseManager;
@@ -280,6 +282,9 @@ class ManagerCrossTenantGuardTest extends TestCase
             $this->createMock(InvoiceManager::class),
             $this->createMock(ProformaInvoiceRepository::class),
             $this->createMock(MessageBusInterface::class),
+            $this->createMock(ETransportValidator::class),
+            $this->createMock(ETransportXmlGenerator::class),
+            $this->createMock(AnafTokenResolver::class),
         );
 
         $this->expectException(\DomainException::class);

@@ -700,11 +700,36 @@ async function onSubmitETransport() {
   etransportLoading.value = false
   if (result) {
     deliveryNote.value = result
-    toast.add({ title: $t('deliveryNotes.etransportSubmitSuccess'), color: 'success', icon: 'i-lucide-truck' })
+    // The API answers 200 with the note. A note that failed its checks carries the failure in
+    // its status and was not sent, so it must not be announced as sent.
+    if (result.etransportStatus === 'validation_failed' || result.etransportStatus === 'upload_failed') {
+      toast.add({
+        title: $t('deliveryNotes.etransportNotSent'),
+        description: firstLines(result.etransportErrorMessage),
+        color: 'error',
+        icon: 'i-lucide-x',
+        duration: 15000,
+      })
+    }
+    else {
+      toast.add({ title: $t('deliveryNotes.etransportSubmitSuccess'), color: 'success', icon: 'i-lucide-truck' })
+    }
   }
   else {
-    toast.add({ title: $t('deliveryNotes.etransportSubmitError'), color: 'error', icon: 'i-lucide-x' })
+    toast.add({
+      title: $t('deliveryNotes.etransportSubmitError'),
+      description: deliveryNoteStore.error || undefined,
+      color: 'error',
+      icon: 'i-lucide-x',
+    })
   }
+}
+
+/** The first reasons of a stored e-Transport error; the full list is in the banner on the page. */
+function firstLines(message: string | null | undefined, max = 3): string | undefined {
+  if (!message) return undefined
+  const lines = message.split('\n').filter(Boolean)
+  return lines.length > max ? [...lines.slice(0, max), `(+${lines.length - max})`].join('\n') : lines.join('\n')
 }
 
 function etransportStatusColor(status: string | null | undefined): BadgeColor {
@@ -722,6 +747,7 @@ function etransportStatusColor(status: string | null | undefined): BadgeColor {
 
 function etransportStatusLabel(status: string | null | undefined): string {
   if (!status) return '-'
+  if (status === 'pending') return $t('deliveryNotes.etransportStatusPending')
   return ETRANSPORT_STATUS_LABELS[status] || status
 }
 

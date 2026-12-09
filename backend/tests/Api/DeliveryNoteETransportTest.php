@@ -484,4 +484,183 @@ class DeliveryNoteETransportTest extends ApiTestCase
         $this->assertNull($issued['etransportStatus']);
         $this->assertNull($issued['etransportSubmittedAt']);
     }
+
+    // -----------------------------------------------------------------------
+    // Partner without a fiscal code, checks at submit time, refused upload
+    // -----------------------------------------------------------------------
+
+    /** A client that is a person: no CUI, optionally a CNP. */
+    private function createPersonClient(string $companyId, ?string $cnp = null): array
+    {
+        $body = [
+            'type' => 'individual',
+            'name' => 'Persoana Test ' . bin2hex(random_bytes(3)),
+            'address' => 'Str. Exemplu 1',
+            'city' => 'Alba Iulia',
+            'county' => 'AB',
+            'country' => 'RO',
+        ];
+        if ($cnp !== null) {
+            $body['cnp'] = $cnp;
+        }
+        $response = $this->apiPost('/api/v1/clients', $body, ['X-Company' => $companyId]);
+        $this->assertResponseStatusCodeSame(201);
+
+        return $response['client'];
+    }
+
+    /** An issued national-transport note with every field e-Transport asks for. */
+    private function createCompleteIssuedNote(string $companyId, string $clientId): string
+    {
+        $series = $this->createDeliveryNoteSeries($companyId);
+        $response = $this->apiPost('/api/v1/delivery-notes', [
+            'clientId' => $clientId,
+            'documentSeriesId' => $series['id'],
+            'issueDate' => date('Y-m-d'),
+            'currency' => 'RON',
+            'etransportOperationType' => 30,
+            'etransportVehicleNumber' => 'B123ABC',
+            'etransportTransporterCountry' => 'RO',
+            'etransportTransporterCode' => '12345678',
+            'etransportTransporterName' => 'Transportator SRL',
+            'etransportTransportDate' => date('Y-m-d'),
+            'etransportStartCounty' => 40,
+            'etransportStartLocality' => 'Bucuresti',
+            'etransportStartStreet' => 'Calea Victoriei',
+            'etransportStartNumber' => '100',
+            'etransportEndCounty' => 1,
+            'etransportEndLocality' => 'Alba Iulia',
+            'etransportEndStreet' => 'Str. Unirii',
+            'etransportEndNumber' => '1',
+            'lines' => [[
+                'description' => 'Marfa transport',
+                'quantity' => '10.00',
+                'unitOfMeasure' => 'kg',
+                'unitPrice' => '200.00',
+                'vatRate' => '19.00',
+                'vatCategoryCode' => 'S',
+                'discount' => '0.00',
+                'discountPercent' => '0.00',
+                'tariffCode' => '84818099',
+                'purposeCode' => 101,
+                'unitOfMeasureCode' => 'KGM',
+                'netWeight' => '9.50',
+                'grossWeight' => '10.20',
+                'valueWithoutVat' => '2000.00',
+            ]],
+        ], ['X-Company' => $companyId]);
+        $this->assertResponseStatusCodeSame(201);
+        $id = $response['deliveryNote']['id'];
+
+        $this->apiPost('/api/v1/delivery-notes/' . $id . '/issue', [], ['X-Company' => $companyId]);
+        $this->assertResponseStatusCodeSame(200);
+
+        return $id;
+    }
+
+    private function generatedPartnerCode(string $deliveryNoteId): ?string
+    {
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $note = $em->getRepository(DeliveryNote::class)->find(Uuid::fromString($deliveryNoteId));
+        $xml = static::getContainer()->get(\App\Service\Anaf\ETransportXmlGenerator::class)->generateNotification($note);
+
+        $dom = new \DOMDocument();
+        $dom->loadXML($xml);
+        $partner = $dom->getElementsByTagName('partenerComercial')->item(0);
+        $this->assertNotNull($partner);
+
+        return $partner->hasAttribute('cod') ? $partner->getAttribute('cod') : null;
+    }
+
+    public function testPartnerWithoutFiscalCodeIsDeclaredAsPfAndPassesValidation(): void
+    {
+        $this->login();
+        $companyId = $this->getFirstCompanyId();
+        $client = $this->createPersonClient($companyId);
+        $noteId = $this->createCompleteIssuedNote($companyId, $client['id']);
+
+        // National transport always carries a partner code; 'PF' when none is known (BR-007)
+        $this->assertSame('PF', $this->generatedPartnerCode($noteId));
+
+        $result = $this->apiPost('/api/v1/delivery-notes/' . $noteId . '/validate-etransport', [], ['X-Company' => $companyId]);
+        $this->assertResponseStatusCodeSame(200);
+        $this->assertSame([], $result['errors'], json_encode($result['errors']));
+        $this->assertTrue($result['valid']);
+    }
+
+    public function testPartnerWithACnpIsDeclaredWithIt(): void
+    {
+        $this->login();
+        $companyId = $this->getFirstCompanyId();
+        $client = $this->createPersonClient($companyId, '1800101400016');
+        $noteId = $this->createCompleteIssuedNote($companyId, $client['id']);
+
+        $this->assertSame('1800101400016', $this->generatedPartnerCode($noteId));
+    }
+
+    public function testSubmitStoresTheReasonAnafGivesForARefusedUpload(): void
+    {
+        $this->login();
+        $companyId = $this->getFirstCompanyId();
+        $client = $this->createPersonClient($companyId);
+        $noteId = $this->createCompleteIssuedNote($companyId, $client['id']);
+
+        // ANAF answers a refused upload with ExecutionStatus 1 and a list of errors
+        $anaf = $this->createMock(\App\Service\Anaf\ETransportClient::class);
+        $anaf->expects($this->once())->method('upload')->willReturn(
+            \App\DTO\Anaf\ETransportUploadResponse::fromResponse([
+                'ExecutionStatus' => 1,
+                'Errors' => [['errorMessage' => 'Nu exista niciun CIF pentru care sa aveti drept in SPV']],
+            ])
+        );
+
+        $result = $this->withReplacedServices(
+            [\App\Service\Anaf\ETransportClient::class => $anaf],
+            fn () => $this->apiPost('/api/v1/delivery-notes/' . $noteId . '/submit-etransport', [], ['X-Company' => $companyId]),
+        );
+
+        $this->assertResponseStatusCodeSame(200);
+        $this->assertSame('upload_failed', $result['etransportStatus']);
+        $this->assertSame('Nu exista niciun CIF pentru care sa aveti drept in SPV', $result['etransportErrorMessage']);
+        $this->assertNull($result['etransportUit']);
+    }
+
+    /**
+     * The schema wants both weights above zero. The business rules used to let a zero through,
+     * and the note then failed on a raw schema message.
+     */
+    public function testAZeroWeightIsRefusedWithAReadableMessage(): void
+    {
+        $this->login();
+        $companyId = $this->getFirstCompanyId();
+        $series = $this->createDeliveryNoteSeries($companyId);
+
+        $response = $this->apiPost('/api/v1/delivery-notes', [
+            'documentSeriesId' => $series['id'],
+            'issueDate' => date('Y-m-d'),
+            'currency' => 'RON',
+            'etransportOperationType' => 30,
+            'lines' => [[
+                'description' => 'Marfa fara greutate',
+                'quantity' => '1.00',
+                'unitOfMeasure' => 'buc',
+                'unitPrice' => '10.00',
+                'vatRate' => '19.00',
+                'vatCategoryCode' => 'S',
+                'discount' => '0.00',
+                'discountPercent' => '0.00',
+                'netWeight' => '0.00',
+                'grossWeight' => '0.00',
+            ]],
+        ], ['X-Company' => $companyId]);
+        $this->assertResponseStatusCodeSame(201);
+        $id = $response['deliveryNote']['id'];
+        $this->apiPost('/api/v1/delivery-notes/' . $id . '/issue', [], ['X-Company' => $companyId]);
+
+        $result = $this->apiPost('/api/v1/delivery-notes/' . $id . '/validate-etransport', [], ['X-Company' => $companyId]);
+
+        $messages = array_map(static fn (array $e): string => $e['message'], $result['errors']);
+        $this->assertContains('Linia 1: greutatea neta trebuie sa fie mai mare decat 0 (valoare: 0.00).', $messages);
+        $this->assertContains('Linia 1: greutatea bruta trebuie sa fie mai mare decat 0 (valoare: 0.00).', $messages);
+    }
 }

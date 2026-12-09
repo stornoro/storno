@@ -146,6 +146,14 @@ class BalanceController extends AbstractController
                 $this->entityManager->flush();
             }
 
+            // A balance deleted earlier still holds the month's unique key: clear it out
+            foreach ($this->trialBalanceRepository->purgeDeletedForMonth($company, $year, $month) as $stalePath) {
+                try {
+                    $this->defaultStorage->delete($stalePath);
+                } catch (\Throwable) {
+                }
+            }
+
             // Store file
             $storagePath = "balances/{$companyId}/" . Uuid::v7() . '.pdf';
             $this->defaultStorage->write($storagePath, $pdfContent);

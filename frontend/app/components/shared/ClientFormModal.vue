@@ -647,10 +647,13 @@ async function onSave() {
   if (form.type === 'company' && form.country === 'RO' && form.cui) {
     const client = await clientStore.createClientFromRegistry(form.cui, form.name)
     if (client) {
-      // the registry path knows nothing about partner rules — apply them afterwards
-      if (form.status !== 'active' || form.creditLimit !== '' || form.affiliated) {
+      const existing = clientStore.lastCreateExisting
+      // the registry path knows nothing about partner rules — apply them afterwards,
+      // but never onto a client that was already there
+      if (!existing && (form.status !== 'active' || form.creditLimit !== '' || form.affiliated)) {
         await clientStore.updateClient(client.id, rulesPayload())
       }
+      if (existing) notifyExistingClient()
       saving.value = false
       open.value = false
       emit('saved', client)
@@ -681,10 +684,25 @@ async function onSave() {
 
   saving.value = false
   if (client) {
+    if (clientStore.lastCreateExisting) notifyExistingClient()
     open.value = false
     emit('saved', client)
     resetForm()
   }
+}
+
+/**
+ * The API keeps one client per CUI: a second create returns the first client and changes
+ * nothing. Say so, or the form looks like it saved the address that was typed.
+ */
+function notifyExistingClient() {
+  useToast().add({
+    title: $t('clients.existingClientTitle'),
+    description: $t('clients.existingClientDescription'),
+    color: 'warning',
+    icon: 'i-lucide-info',
+    duration: 12000,
+  })
 }
 
 function rulesPayload(): Record<string, any> {
