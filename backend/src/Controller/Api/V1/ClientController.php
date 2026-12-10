@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api\V1;
 
+use App\Http\SafeError;
 use App\Entity\Client;
 use App\Enum\InvoiceDirection;
 use App\Manager\ClientManager;
@@ -457,7 +458,7 @@ class ClientController extends AbstractController
                 $client->softDelete();
                 $deleted++;
             } catch (\Throwable $e) {
-                $errors[] = ['id' => $id, 'error' => $e->getMessage()];
+                $errors[] = ['id' => $id, 'error' => SafeError::message($e)];
             }
         }
 

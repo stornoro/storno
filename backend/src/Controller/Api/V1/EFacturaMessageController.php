@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api\V1;
 
+use App\Http\SafeError;
 use App\Constants\Pagination;
 use App\Entity\DocumentEvent;
 use App\Enum\InvoiceDirection;
@@ -70,7 +71,7 @@ class EFacturaMessageController extends AbstractController
             $result = $this->eFacturaClient->sendMessageToIssuer($uploadIndex, $message, (string) $company->getCif(), $token);
         } catch (\Throwable $e) {
             $this->logger->warning('RASP message failed: {error}', ['error' => $e->getMessage(), 'invoiceId' => (string) $invoice->getId()]);
-            return $this->json(['error' => 'ANAF did not accept the message: ' . $e->getMessage(), 'code' => 'ANAF_ERROR'], Response::HTTP_BAD_GATEWAY);
+            return $this->json(['error' => 'ANAF did not accept the message: ' . SafeError::message($e), 'code' => 'ANAF_ERROR'], Response::HTTP_BAD_GATEWAY);
         }
 
         if (!$result->success) {

@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api\V1;
 
+use App\Http\SafeError;
 use App\Entity\ProformaInvoice;
 use App\Manager\ProformaInvoiceManager;
 use App\Constants\Pagination;
@@ -75,7 +76,7 @@ class ProformaInvoiceController extends AbstractController
                 $this->proformaInvoiceManager->delete($proforma);
                 $deleted++;
             } catch (\Throwable $e) {
-                $errors[] = ['id' => $id, 'error' => $e->getMessage()];
+                $errors[] = ['id' => $id, 'error' => SafeError::message($e)];
             }
         }
 
@@ -136,7 +137,7 @@ class ProformaInvoiceController extends AbstractController
         try {
             $proforma = $this->proformaInvoiceManager->create($company, $data, $user);
         } catch (\Throwable $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST);
+            return $this->json(['error' => SafeError::message($e)], Response::HTTP_BAD_REQUEST);
         }
 
         return $this->json($proforma, Response::HTTP_CREATED, [], ['groups' => ['proforma:detail']]);

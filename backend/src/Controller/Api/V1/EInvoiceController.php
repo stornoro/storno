@@ -235,6 +235,18 @@ class EInvoiceController extends AbstractController
                     ? $this->encryptor->decrypt($config->getEncryptedConfig())
                     : ($config->getConfig() ?? []);
 
+                // The stored API key is sent to whatever endpoint the configuration names, so a new
+                // endpoint has to come with the key typed again.
+                $newEndpoint = $configPayload['apiEndpoint'] ?? null;
+                if (
+                    \is_string($newEndpoint) && trim($newEndpoint) !== ''
+                    && !empty($existing['apiKey'])
+                    && rtrim(strtolower(trim($newEndpoint)), '/') !== rtrim(strtolower(trim((string) ($existing['apiEndpoint'] ?? ''))), '/')
+                    && empty($configPayload['apiKey'])
+                ) {
+                    return $this->json(['error' => 'Enter the API key again when the API endpoint changes.'], Response::HTTP_BAD_REQUEST);
+                }
+
                 foreach ($configPayload as $key => $value) {
                     if ($value !== '' && $value !== null) {
                         $existing[$key] = $value;

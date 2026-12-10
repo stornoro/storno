@@ -8,6 +8,7 @@ use App\Entity\User;
 use App\Enum\OrganizationRole;
 use App\Message\SendEmailConfirmationMessage;
 use App\Message\SendMetaConversionMessage;
+use App\Security\PasswordPolicy;
 use App\Service\LicenseManager;
 use App\Service\LicenseValidationService;
 use App\Service\Marketing\RegistrationAttribution;
@@ -66,6 +67,10 @@ class RegisterController extends AbstractController
 
         if ($email === '' || $password === '') {
             return $this->json(['error' => 'Email and password are required.'], Response::HTTP_BAD_REQUEST);
+        }
+
+        if (($violation = PasswordPolicy::violation($password)) !== null) {
+            return $this->json(['error' => $violation], Response::HTTP_BAD_REQUEST);
         }
 
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {

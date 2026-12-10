@@ -99,7 +99,7 @@ Multi-stage build: PHP 8.2-FPM + Nginx + Supervisor on Alpine. Includes Java 17 
 | `AWS_DEFAULT_REGION` | `us-east-1` | AWS region |
 | `AWS_ACCESS_KEY_ID` | — | AWS access key |
 | `AWS_SECRET_ACCESS_KEY` | — | AWS secret key |
-| `STORAGE_ENCRYPTION_KEY` | — | Encryption key for stored credentials |
+| `STORAGE_ENCRYPTION_KEY` | — | Encryption key for stored credentials, ANAF tokens and TOTP secrets. Do not change it once set |
 
 ### Queue & Cache
 

@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api\V1;
 
+use App\Http\SafeError;
 use App\Entity\Product;
 use App\Manager\ProductManager;
 use App\Repository\CompanyRepository;
@@ -242,7 +243,7 @@ class ProductController extends AbstractController
                 $product->softDelete();
                 $deleted++;
             } catch (\Throwable $e) {
-                $errors[] = ['id' => $id, 'error' => $e->getMessage()];
+                $errors[] = ['id' => $id, 'error' => SafeError::message($e)];
             }
         }
 

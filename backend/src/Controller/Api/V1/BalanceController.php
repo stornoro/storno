@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api\V1;
 
+use App\Http\SafeError;
 use App\Entity\TrialBalance;
 use App\Message\ProcessTrialBalanceMessage;
 use App\Repository\TrialBalanceRepository;
@@ -98,7 +99,7 @@ class BalanceController extends AbstractController
             try {
                 $parsed = $this->pdfParser->parse($pdfContent);
             } catch (\Throwable $e) {
-                $results[] = ['filename' => $filename, 'success' => false, 'error' => 'Failed to parse PDF: ' . $e->getMessage(), 'code' => 'PARSE_ERROR'];
+                $results[] = ['filename' => $filename, 'success' => false, 'error' => 'Failed to parse PDF: ' . SafeError::message($e), 'code' => 'PARSE_ERROR'];
                 continue;
             }
 

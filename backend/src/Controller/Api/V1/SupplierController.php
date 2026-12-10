@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api\V1;
 
+use App\Http\SafeError;
 use App\Entity\Supplier;
 use App\Enum\InvoiceDirection;
 use App\Repository\InvoiceRepository;
@@ -154,7 +155,7 @@ class SupplierController extends AbstractController
                 $supplier->softDelete();
                 $deleted++;
             } catch (\Throwable $e) {
-                $errors[] = ['id' => $id, 'error' => $e->getMessage()];
+                $errors[] = ['id' => $id, 'error' => SafeError::message($e)];
             }
         }
 

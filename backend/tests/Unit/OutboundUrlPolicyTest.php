@@ -167,4 +167,45 @@ class OutboundUrlPolicyTest extends TestCase
         $this->assertFalse(OutboundUrlPolicy::isForbiddenIp('2001:4860:4860::8888'));
         $this->assertTrue(OutboundUrlPolicy::isForbiddenIp('2001:db8::1'));
     }
+
+    public function testSixToFourAddressIsJudgedByItsEmbeddedIpv4(): void
+    {
+        // 2002:7f00:0001:: embeds 127.0.0.1, 2002:0a00:0005:: embeds 10.0.0.5.
+        $this->assertTrue(OutboundUrlPolicy::isForbiddenIp('2002:7f00:1::1'));
+        $this->assertTrue(OutboundUrlPolicy::isForbiddenIp('2002:a00:5::1'));
+        // 2002:5db8:d822:: embeds the public 93.184.216.34.
+        $this->assertFalse(OutboundUrlPolicy::isForbiddenIp('2002:5db8:d822::1'));
+    }
+
+    public function testPinReturnsTheCheckedAddressForTheHttpClient(): void
+    {
+        $pinned = $this->policy()->pin('https://Example.com/hook', ['httpsOnly' => true, 'allowedPorts' => [443]]);
+
+        $this->assertSame('https://Example.com/hook', $pinned['url']);
+        $this->assertSame(['example.com' => '93.184.216.34'], $pinned['resolve']);
+    }
+
+    public function testPinOfAnIpLiteralNeedsNoResolveEntry(): void
+    {
+        $this->assertSame([], $this->policy()->pin('https://93.184.216.34/hook')['resolve']);
+    }
+
+    public function testPinRefusesWhatAssertAllowedRefuses(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->policy()->pin('https://evil-rfc1918.example.com/hook');
+    }
+
+    public function testPinUsesTheAnswerItChecked(): void
+    {
+        // A resolver that answers with a public address first and a private one afterwards (rebinding).
+        // Whatever the pin holds must be an address the policy accepted.
+        $calls = 0;
+        $policy = new OutboundUrlPolicy(static function () use (&$calls): array {
+            return ++$calls === 1 ? ['93.184.216.34'] : ['10.0.0.5'];
+        });
+
+        $this->expectException(\InvalidArgumentException::class);
+        $policy->pin('https://rebind.example.com/hook');
+    }
 }

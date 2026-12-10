@@ -32,6 +32,15 @@ export default defineNuxtConfig({
   },
 
   routeRules: {
+    // Sent by the app itself, so a self-hosted instance has them without a reverse proxy rule.
+    // SAMEORIGIN still lets the app frame its own PDF previews.
+    '/**': {
+      headers: {
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'strict-origin-when-cross-origin',
+        'X-Frame-Options': 'SAMEORIGIN',
+      },
+    },
     '/api/**': {
       proxy: (process.env.API_BACKEND_URL || 'http://api.storno.test:8000') + '/api/**',
     },

@@ -137,6 +137,9 @@ jobs:
           cp artifacts/storno-agent-macos-x64/storno-agent-macos-x64.zip release/
           cp artifacts/storno-agent-win-x64/storno-agent-win-x64.exe release/
           cp artifacts/storno-agent-linux-x64/storno-agent-linux-x64 release/
+          # The agent checks an update against the digest GitHub records for the asset, and falls
+          # back to this file when the API reports none.
+          (cd release && sha256sum storno-agent-* > SHA256SUMS)
 
       - name: Create GitHub release
         env:
@@ -150,6 +153,7 @@ jobs:
             release/storno-agent-macos-x64.zip \
             release/storno-agent-win-x64.exe \
             release/storno-agent-linux-x64 \
+            release/SHA256SUMS \
             --title "Storno ANAF Agent v${VERSION}" \
             --generate-notes \
             --notes-start-tag "$(gh release list --limit 1 --json tagName -q '.[0].tagName // empty' 2>/dev/null || echo '')"

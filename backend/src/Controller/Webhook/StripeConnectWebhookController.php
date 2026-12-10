@@ -2,6 +2,7 @@
 
 namespace App\Controller\Webhook;
 
+use App\Http\SafeError;
 use App\Repository\InvoiceShareTokenRepository;
 use App\Repository\PaymentRepository;
 use App\Repository\StripeConnectAccountRepository;
@@ -39,7 +40,7 @@ class StripeConnectWebhookController extends AbstractController
             $event = $this->connectService->constructWebhookEvent($payload, $sigHeader);
         } catch (\Stripe\Exception\SignatureVerificationException $e) {
             $this->logger->warning('Stripe Connect webhook signature failed', [
-                'error' => $e->getMessage(),
+                'error' => SafeError::message($e),
             ]);
 
             return new JsonResponse(['error' => 'Invalid signature'], Response::HTTP_BAD_REQUEST);
@@ -64,7 +65,7 @@ class StripeConnectWebhookController extends AbstractController
         } catch (\Throwable $e) {
             $this->logger->error('Error processing Connect webhook', [
                 'type' => $event->type,
-                'error' => $e->getMessage(),
+                'error' => SafeError::message($e),
             ]);
 
             return new JsonResponse(['status' => 'error_logged']);
@@ -147,7 +148,7 @@ class StripeConnectWebhookController extends AbstractController
             } catch (\Exception $e) {
                 $this->logger->error('Failed to record Connect payment', [
                     'invoice' => (string) $invoice->getId(),
-                    'error' => $e->getMessage(),
+                    'error' => SafeError::message($e),
                 ]);
             }
         }

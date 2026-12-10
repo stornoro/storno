@@ -16,6 +16,7 @@ use App\Repository\UserBackupCodeRepository;
 use App\Repository\UserRepository;
 use App\Service\Admin\AdminUserDirectory;
 use App\Service\Auth\PasswordResetSender;
+use App\Service\Auth\SessionRevoker;
 use App\Service\Export\CsvCell;
 use App\Service\Export\StreamedExportFactory;
 use App\Service\MfaService;
@@ -47,6 +48,7 @@ class AdminUserController extends AbstractController
         private readonly AdminUserDirectory $directory,
         private readonly MfaService $mfaService,
         private readonly PasswordResetSender $passwordResetSender,
+        private readonly SessionRevoker $sessionRevoker,
         #[Autowire(param: 'lexik_jwt_authentication.token_ttl')]
         private readonly int $jwtTtl,
     ) {}
@@ -206,13 +208,11 @@ class AdminUserController extends AbstractController
             return $target;
         }
 
-        // Refresh tokens are keyed by the user identifier (the email).
-        $deleted = (int) $this->entityManager->getConnection()->executeStatement(
-            'DELETE FROM refresh_token WHERE username = ?',
-            [$target->getUserIdentifier()],
-        );
+        $deleted = $this->sessionRevoker->revoke($target);
+        $this->entityManager->flush();
 
-        // JWTs already issued cannot be cancelled, so the response says until when they live.
+        // A JWT that carries the session version is refused from now on. One issued by a release older
+        // than that claim has none and stays valid until it expires, so the response still names that time.
         $jwtValidUntil = (new \DateTimeImmutable())->modify(sprintf('+%d seconds', $this->jwtTtl));
 
         $this->audit('admin.revoke_sessions', $target, $request, [

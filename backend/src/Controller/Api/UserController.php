@@ -8,7 +8,9 @@ use App\Message\DeleteUserAccountMessage;
 use App\Repository\OrganizationMembershipRepository;
 use App\Repository\UserRepository;
 use App\Security\OrganizationContext;
+use App\Security\PasswordPolicy;
 use App\Security\RolePermissionMap;
+use App\Service\Auth\SessionRevoker;
 use App\Service\LicenseManager;
 use App\Service\MfaService;
 use App\Service\WhiteLabelResolver;
@@ -45,6 +47,7 @@ class UserController extends AbstractController
         private readonly UserRepository $userRepository,
         private readonly MfaService $mfaService,
         private readonly WhiteLabelResolver $whiteLabelResolver,
+        private readonly SessionRevoker $sessionRevoker,
     ) {}
 
     #[Route('/me', name: 'app_api_user', methods: ['GET'])]
@@ -159,12 +162,17 @@ class UserController extends AbstractController
         }
 
         // Password change
+        $passwordReplaced = false;
         if (!empty($data['newPassword'])) {
+            if (($violation = PasswordPolicy::violation($data['newPassword'])) !== null) {
+                return $this->json(['error' => $violation], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
             if ($user->getPassword() !== null) {
                 // User has a password: require currentPassword
                 if (empty($data['currentPassword']) || !$this->passwordHasher->isPasswordValid($user, $data['currentPassword'])) {
                     return $this->json(['error' => 'Parola curenta este incorecta.'], Response::HTTP_UNPROCESSABLE_ENTITY);
                 }
+                $passwordReplaced = true;
             } else {
                 // Social-only user setting password for the first time: require MFA verification
                 $verificationToken = $data['verificationToken'] ?? null;
@@ -175,7 +183,18 @@ class UserController extends AbstractController
             $user->setPassword($this->passwordHasher->hashPassword($user, $data['newPassword']));
         }
 
+        // Replacing a password ends every other session. A first password on a social-only account
+        // replaces nothing, so it leaves the sessions alone.
+        if ($passwordReplaced) {
+            $this->sessionRevoker->revoke($user);
+        }
+
         $this->entityManager->flush();
+
+        if ($passwordReplaced) {
+            // The caller keeps working with this pair; a client that ignores it signs in again.
+            return $this->json(['message' => 'Profile updated.'] + $this->sessionRevoker->issue($user));
+        }
 
         return $this->json(['message' => 'Profile updated.']);
     }

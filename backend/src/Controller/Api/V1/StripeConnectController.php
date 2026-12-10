@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api\V1;
 
+use App\Http\SafeError;
 use App\Entity\Company;
 use App\Repository\PaymentRepository;
 use App\Repository\StripeConnectAccountRepository;
@@ -125,11 +126,11 @@ class StripeConnectController extends AbstractController
 
             return $this->json(['url' => $url]);
         } catch (\RuntimeException $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST);
+            return $this->json(['error' => SafeError::message($e)], Response::HTTP_BAD_REQUEST);
         } catch (\Exception $e) {
             $this->logger->error('Dashboard link failed', ['error' => $e->getMessage()]);
 
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_INTERNAL_SERVER_ERROR);
+            return $this->json(['error' => SafeError::message($e)], Response::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
 

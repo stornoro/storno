@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api\Auth;
 
+use App\Http\SafeError;
 use App\Entity\User;
 use App\Entity\UserPasskey;
 use App\Repository\UserPasskeyRepository;
@@ -153,7 +154,7 @@ class PasskeyController extends AbstractController
 
             $publicKeyCredentialSource = $validator->check($response, $creationOptions, $rpId);
         } catch (\Throwable $e) {
-            return $this->json(['error' => 'Attestation verification failed: ' . $e->getMessage()], Response::HTTP_BAD_REQUEST);
+            return $this->json(['error' => 'Attestation verification failed: ' . SafeError::message($e)], Response::HTTP_BAD_REQUEST);
         }
 
         // Store the passkey
@@ -256,7 +257,7 @@ class PasskeyController extends AbstractController
         $jwt = $this->jwtManager->create($user);
         $refreshToken = $this->refreshTokenGenerator->createForUserWithTtl(
             $user,
-            (new \DateTime())->modify('+30 days')->getTimestamp()
+            30 * 86400 // seconds; the generator takes a lifetime, not a timestamp
         );
         $this->refreshTokenManager->save($refreshToken);
 

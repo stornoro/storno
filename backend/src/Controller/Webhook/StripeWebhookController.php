@@ -2,6 +2,7 @@
 
 namespace App\Controller\Webhook;
 
+use App\Http\SafeError;
 use App\Enum\MessageKey;
 use App\Message\SendDunningEmailMessage;
 use App\Message\SendPlanChangedMessage;
@@ -60,7 +61,7 @@ class StripeWebhookController extends AbstractController
             $event = $this->stripeService->constructWebhookEvent($payload, $sigHeader);
         } catch (\Stripe\Exception\SignatureVerificationException $e) {
             $this->logger->warning('Stripe webhook signature verification failed', [
-                'error' => $e->getMessage(),
+                'error' => SafeError::message($e),
             ]);
 
             return new JsonResponse(['error' => 'Invalid signature'], Response::HTTP_BAD_REQUEST);
@@ -97,7 +98,7 @@ class StripeWebhookController extends AbstractController
         } catch (\Throwable $e) {
             $this->logger->error('Error processing Stripe webhook', [
                 'type' => $event->type,
-                'error' => $e->getMessage(),
+                'error' => SafeError::message($e),
             ]);
 
             // Return 200 to prevent Stripe retries on processing errors
@@ -251,7 +252,7 @@ class StripeWebhookController extends AbstractController
             } catch (\Exception $e) {
                 $this->logger->error('Failed to record Connect payment', [
                     'invoice' => (string) $invoice->getId(),
-                    'error' => $e->getMessage(),
+                    'error' => SafeError::message($e),
                 ]);
             }
         }
@@ -327,7 +328,7 @@ class StripeWebhookController extends AbstractController
             } catch (\Exception $e) {
                 $this->logger->warning('Could not retrieve subscription for billing invoice', [
                     'subscription_id' => $subscriptionId,
-                    'error' => $e->getMessage(),
+                    'error' => SafeError::message($e),
                 ]);
             }
         }

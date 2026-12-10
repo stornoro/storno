@@ -4,6 +4,7 @@ namespace App\Entity;
 
 use App\Doctrine\Type\UuidType;
 use App\Repository\AnafTokenRepository;
+use App\Security\ColumnSecret;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Serializer\Attribute\Ignore;
 use Symfony\Component\Uid\Uuid;
@@ -69,12 +70,12 @@ class AnafToken
 
     public function getToken(): ?string
     {
-        return $this->token;
+        return $this->openSecret($this->token, 'anaf_token.token');
     }
 
     public function setToken(string $token): static
     {
-        $this->token = $token;
+        $this->token = ColumnSecret::seal($token, 'anaf_token.token');
 
         return $this;
     }
@@ -129,12 +130,12 @@ class AnafToken
 
     public function getRefreshToken(): ?string
     {
-        return $this->refreshToken;
+        return $this->openSecret($this->refreshToken, 'anaf_token.refresh_token');
     }
 
     public function setRefreshToken(?string $refreshToken): self
     {
-        $this->refreshToken = $refreshToken;
+        $this->refreshToken = ColumnSecret::seal($refreshToken, 'anaf_token.refresh_token');
 
         return $this;
     }
@@ -206,5 +207,20 @@ class AnafToken
         $this->exclusive = $exclusive;
 
         return $this;
+    }
+
+    /**
+     * A token that cannot be opened (the encryption key changed) reads as missing, so the company is
+     * asked to link ANAF again instead of every page that lists tokens failing.
+     */
+    private function openSecret(?string $stored, string $context): ?string
+    {
+        try {
+            return ColumnSecret::open($stored, $context);
+        } catch (\RuntimeException $e) {
+            error_log('[storno] ' . $e->getMessage());
+
+            return null;
+        }
     }
 }

@@ -13,6 +13,7 @@ import { signPdf, type SignPdfOptions } from './signing/pdf-signer.js';
 import { certificateKind } from './certificates/discovery.js';
 import { isPinlessKind } from './certificates/kinds.js';
 import { checkForUpdate, applyUpdate, type UpdateInfo } from './updater.js';
+import { isOriginAllowed } from './origin.js';
 
 declare const __VERSION__: string;
 const VERSION = typeof __VERSION__ !== 'undefined' ? __VERSION__ : 'dev';
@@ -43,8 +44,7 @@ function setCorsHeaders(res: ServerResponse, origin: string | undefined, config:
     return true; // Non-browser requests (curl, etc.) are fine
   }
 
-  const allowed = config.allowedOrigins.some(o => origin === o || origin.startsWith(o));
-  if (!allowed) {
+  if (!isOriginAllowed(origin, config.allowedOrigins)) {
     return false;
   }
 

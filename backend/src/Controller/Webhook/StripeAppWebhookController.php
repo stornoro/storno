@@ -2,6 +2,7 @@
 
 namespace App\Controller\Webhook;
 
+use App\Http\SafeError;
 use App\Repository\StripeAppTokenRepository;
 use App\Service\StripeAppInvoiceService;
 use Psr\Log\LoggerInterface;
@@ -37,7 +38,7 @@ class StripeAppWebhookController extends AbstractController
             $event = Webhook::constructEvent($payload, $sigHeader, $this->stripeAppWebhookSecret);
         } catch (\Stripe\Exception\SignatureVerificationException $e) {
             $this->logger->warning('Stripe App webhook signature failed', [
-                'error' => $e->getMessage(),
+                'error' => SafeError::message($e),
             ]);
 
             return new JsonResponse(['error' => 'Invalid signature'], Response::HTTP_BAD_REQUEST);
@@ -62,7 +63,7 @@ class StripeAppWebhookController extends AbstractController
         } catch (\Throwable $e) {
             $this->logger->error('Error processing Stripe App webhook', [
                 'type' => $event->type,
-                'error' => $e->getMessage(),
+                'error' => SafeError::message($e),
                 'trace' => $e->getTraceAsString(),
             ]);
 

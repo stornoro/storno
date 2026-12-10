@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api\V1;
 
+use App\Http\SafeError;
 use App\Entity\Dosar;
 use App\Entity\DosarFile;
 use App\Entity\SpvDocument;
@@ -283,7 +284,7 @@ class DosarController extends AbstractController
         try {
             $this->service->apply($dosar, $input);
         } catch (\Throwable $e) {
-            return $this->json(['error' => $e->getMessage(), 'code' => 'VALIDATION_FAILED'], Response::HTTP_UNPROCESSABLE_ENTITY);
+            return $this->json(['error' => SafeError::message($e), 'code' => 'VALIDATION_FAILED'], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
         $this->em->flush();
 

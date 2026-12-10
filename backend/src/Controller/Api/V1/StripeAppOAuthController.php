@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api\V1;
 
+use App\Http\SafeError;
 use App\Entity\StripeAppDeviceCode;
 use App\Enum\MessageKey;
 use App\Entity\StripeAppToken;
@@ -374,12 +375,12 @@ class StripeAppOAuthController extends AbstractController
         } catch (\Exception $e) {
             $this->logger->error('Stripe App: create from stripe failed', [
                 'stripeInvoiceId' => $stripeInvoiceId,
-                'error' => $e->getMessage(),
+                'error' => SafeError::message($e),
             ]);
 
             return $this->json([
                 'error' => 'creation_failed',
-                'message' => $e->getMessage(),
+                'message' => SafeError::message($e),
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
     }
@@ -413,7 +414,7 @@ class StripeAppOAuthController extends AbstractController
         } catch (\Exception $e) {
             return $this->json([
                 'error' => 'retry_failed',
-                'message' => $e->getMessage(),
+                'message' => SafeError::message($e),
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
     }
