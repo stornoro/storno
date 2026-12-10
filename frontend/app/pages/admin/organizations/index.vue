@@ -17,22 +17,69 @@
     </div>
 
     <UDashboardToolbar class="mb-4">
+      <template #left>
+        <USelect v-model="q.plan" :items="planOptions" class="w-40" :aria-label="$t('admin.orgList.filterPlan')" />
+        <USelect v-model="q.status" :items="statusOptions" class="w-48" :aria-label="$t('admin.orgList.filterStatus')" />
+        <USelect v-model="q.active" :items="activeOptions" class="w-40" :aria-label="$t('admin.orgList.filterActive')" />
+        <USelect v-model="q.trial" :items="trialOptions" class="w-40" :aria-label="$t('admin.orgList.filterTrial')" />
+      </template>
       <template #right>
-        <UInput v-model="search" :placeholder="$t('common.search')" icon="i-lucide-search" class="w-64" @update:model-value="onSearchInput" />
+        <UInput v-model="q.search" :placeholder="$t('common.search')" icon="i-lucide-search" class="w-64" />
       </template>
     </UDashboardToolbar>
 
-    <UTable :data="organizations" :columns="columns" :loading="loading">
+    <UTable :data="organizations" :columns="columns" :loading="loading" :ui="{ td: 'align-top' }">
+      <template #name-header>
+        <AdminSortHeader :label="$t('common.name')" field="name" :sort="q.sort" :order="q.order" @sort="setSort" />
+      </template>
+      <template #createdAt-header>
+        <AdminSortHeader :label="$t('common.createdAt')" field="createdAt" :sort="q.sort" :order="q.order" @sort="setSort" />
+      </template>
+
       <template #name-cell="{ row }">
         <NuxtLink :to="`/admin/organizations/${row.original.id}`" class="text-primary hover:underline font-medium">
           {{ row.original.name }}
         </NuxtLink>
+        <div v-if="row.original.trialEndsAt && !D.isPast(row.original.trialEndsAt)" class="text-xs text-info">
+          {{ $t('admin.userFile.trialUntil', { date: D.date(row.original.trialEndsAt) }) }}
+        </div>
+      </template>
+
+      <template #ownerEmail-cell="{ row }">
+        <span class="text-sm text-muted select-text">{{ row.original.ownerEmail || '-' }}</span>
       </template>
 
       <template #plan-cell="{ row }">
-        <UBadge :color="planColor(row.original.plan)" variant="subtle" size="sm">
+        <UBadge :color="adminPlanColor(row.original.plan)" variant="subtle" size="sm">
           {{ row.original.plan }}
         </UBadge>
+        <div
+          v-if="row.original.effectivePlan && row.original.effectivePlan !== row.original.plan"
+          class="text-xs text-warning mt-0.5"
+          :title="$t('admin.orgDetail.effectivePlanHint')"
+        >
+          {{ $t('admin.orgList.effective', { plan: row.original.effectivePlan }) }}
+        </div>
+      </template>
+
+      <template #invoiceUsage-cell="{ row }">
+        <span class="text-sm tabular-nums" :class="usageClass(row.original.invoiceUsage)">
+          {{ row.original.invoiceUsage.used }}
+          <span class="text-muted">/ {{ adminIsUnlimited(row.original.invoiceUsage.limit) ? '∞' : row.original.invoiceUsage.limit }}</span>
+        </span>
+      </template>
+
+      <template #subscriptionStatus-cell="{ row }">
+        <div class="flex flex-wrap items-center gap-1">
+          <UBadge v-if="row.original.subscriptionStatus" :color="adminSubscriptionColor(row.original.subscriptionStatus)" variant="subtle" size="sm">
+            {{ row.original.subscriptionStatus }}
+          </UBadge>
+          <span v-else class="text-sm text-muted">-</span>
+          <UTooltip v-if="row.original.dunningFailedAt" :text="$t('admin.orgList.paymentFailedAt', { date: D.dateTime(row.original.dunningFailedAt) })">
+            <UBadge color="error" variant="subtle" size="xs" icon="i-lucide-credit-card">{{ $t('admin.orgList.paymentFailed') }}</UBadge>
+          </UTooltip>
+          <UBadge v-if="row.original.cancelAtPeriodEnd" color="warning" variant="subtle" size="xs">{{ $t('admin.orgList.canceling') }}</UBadge>
+        </div>
       </template>
 
       <template #isActive-cell="{ row }">
@@ -42,7 +89,7 @@
       </template>
 
       <template #createdAt-cell="{ row }">
-        <span class="text-sm text-muted">{{ formatDate(row.original.createdAt) }}</span>
+        <span class="text-sm text-muted">{{ D.date(row.original.createdAt) }}</span>
       </template>
 
       <template #actions-cell="{ row }">
@@ -53,14 +100,14 @@
     </UTable>
 
     <div v-if="!loading && !organizations.length" class="text-center py-8 text-muted">
-      {{ $t('common.noData') }}
+      {{ loadError || $t('common.noData') }}
     </div>
 
     <div class="flex items-center justify-between gap-3 border-t border-default pt-4 mt-auto">
       <span class="text-sm text-muted">
         {{ $t('common.showing') }} {{ organizations.length }} {{ $t('common.of') }} {{ total }}
       </span>
-      <UPagination v-model:page="page" :total="total" :items-per-page="limit" />
+      <UPagination v-model:page="q.page" :total="total" :items-per-page="limit" />
     </div>
 
     <!-- Suspend / Reactivate confirmation modal -->
@@ -94,25 +141,42 @@
 </template>
 
 <script setup lang="ts">
-definePageMeta({ middleware: 'auth' })
+definePageMeta({ middleware: ['auth', 'admin'] })
 
 const { t: $t } = useI18n()
-const intlLocale = useIntlLocale()
+const D = useAdminDates()
 const toast = useToast()
 
+const SUBSCRIPTION_STATUSES = ['active', 'trialing', 'past_due', 'unpaid', 'canceled', 'incomplete', 'incomplete_expired', 'paused'] as const
+
+const q = useAdminQueryState(
+  { search: '', plan: 'all', status: 'all', active: 'all', trial: 'all', sort: 'createdAt', order: 'desc', page: 1 },
+  {
+    plan: ['all', ...ADMIN_SETTABLE_PLANS],
+    status: ['all', 'none', ...SUBSCRIPTION_STATUSES],
+    active: ['all', '0', '1'],
+    trial: ['all', 'active', 'expired'],
+    sort: ['createdAt', 'name'],
+    order: ['asc', 'desc'],
+  },
+)
+
 const organizations = ref<any[]>([])
-const search = ref('')
 const loading = ref(true)
-const page = ref(1)
+const loadError = ref('')
 const total = ref(0)
-const limit = ref(PAGINATION.DEFAULT_LIMIT)
+const limit = PAGINATION.DEFAULT_LIMIT
 const confirmModalOpen = ref(false)
 const selectedOrg = ref<any>(null)
 const toggling = ref(false)
+let requestId = 0
 
 const columns = [
   { accessorKey: 'name', header: $t('common.name') },
+  { accessorKey: 'ownerEmail', header: $t('admin.orgList.owner') },
   { accessorKey: 'plan', header: 'Plan' },
+  { accessorKey: 'invoiceUsage', header: $t('admin.orgList.invoicesThisMonth') },
+  { accessorKey: 'subscriptionStatus', header: $t('admin.subscriptionStatus') },
   { accessorKey: 'companyCount', header: $t('admin.companies') },
   { accessorKey: 'memberCount', header: $t('admin.members') },
   { accessorKey: 'isActive', header: $t('common.status') },
@@ -120,43 +184,77 @@ const columns = [
   { accessorKey: 'actions', header: $t('common.actions') },
 ]
 
-function planColor(plan: string): string {
-  const colors: Record<string, string> = {
-    free: 'neutral',
-    starter: 'info',
-    professional: 'success',
-    business: 'warning',
-  }
-  return colors[plan] || 'neutral'
-}
+const planOptions = computed(() => [
+  { label: $t('admin.orgList.planAll'), value: 'all' },
+  ...ADMIN_SETTABLE_PLANS.map(p => ({ label: p, value: p })),
+])
 
-function formatDate(iso: string | null): string {
-  if (!iso) return '-'
-  return new Date(iso).toLocaleDateString(intlLocale)
+const statusOptions = computed(() => [
+  { label: $t('admin.orgList.statusAll'), value: 'all' },
+  { label: $t('admin.orgList.statusNone'), value: 'none' },
+  ...SUBSCRIPTION_STATUSES.map(s => ({ label: s, value: s })),
+])
+
+const activeOptions = computed(() => [
+  { label: $t('admin.orgList.activeAll'), value: 'all' },
+  { label: $t('common.active'), value: '1' },
+  { label: $t('admin.suspended'), value: '0' },
+])
+
+const trialOptions = computed(() => [
+  { label: $t('admin.orgList.trialAll'), value: 'all' },
+  { label: $t('admin.orgList.trialActive'), value: 'active' },
+  { label: $t('admin.orgList.trialExpired'), value: 'expired' },
+])
+
+function usageClass(usage: { used: number, limit: number | null }): string {
+  if (adminIsUnlimited(usage.limit)) return ''
+  const ratio = usage.used / (usage.limit as number)
+  if (ratio >= 1) return 'text-error font-medium'
+  if (ratio >= 0.8) return 'text-warning'
+  return ''
 }
 
 async function fetchOrgs() {
+  const id = ++requestId
   loading.value = true
+  loadError.value = ''
   try {
     const { get } = useApi()
-    const params: Record<string, any> = { page: page.value, limit: limit.value }
-    if (search.value) params.search = search.value
+    const params: Record<string, string | number> = { page: q.page, limit, sort: q.sort, order: q.order }
+    if (q.search.trim()) params.search = q.search.trim()
+    if (q.plan !== 'all') params.plan = q.plan
+    if (q.status !== 'all') params.status = q.status
+    if (q.active !== 'all') params.active = q.active
+    if (q.trial !== 'all') params.trial = q.trial
     const data = await get<any>('/v1/admin/organizations', params)
+    if (id !== requestId) return
     organizations.value = data.data || []
     total.value = data.total || 0
-  } catch {
-    // Not authorized or error
+  } catch (e) {
+    if (id !== requestId) return
+    organizations.value = []
+    total.value = 0
+    loadError.value = adminApiError(e, $t('error.generic'))
   } finally {
-    loading.value = false
+    if (id === requestId) loading.value = false
   }
 }
 
-const onSearchInput = useDebounceFn(() => {
-  page.value = 1
-  fetchOrgs()
-}, 300)
+function resetAndFetch() {
+  if (q.page !== 1) q.page = 1
+  else fetchOrgs()
+}
 
-watch(page, () => fetchOrgs())
+const onSearchInput = useDebounceFn(resetAndFetch, 300)
+watch(() => q.search, () => onSearchInput())
+watch(() => [q.plan, q.status, q.active, q.trial, q.sort, q.order], resetAndFetch)
+watch(() => q.page, fetchOrgs)
+
+function setSort(field: string, order: 'asc' | 'desc') {
+  q.sort = field
+  q.order = order
+}
 
 function getActions(org: any) {
   return [[

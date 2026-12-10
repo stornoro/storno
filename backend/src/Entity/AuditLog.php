@@ -17,7 +17,7 @@ class AuditLog
     #[ORM\Column(type: UuidType::NAME, unique: true)]
     private ?Uuid $id = null;
 
-    #[ORM\Column(length: 20)]
+    #[ORM\Column(length: 50)]
     private ?string $action = null;
 
     #[ORM\Column(length: 255)]

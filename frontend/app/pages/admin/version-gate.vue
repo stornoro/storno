@@ -123,7 +123,7 @@
 </template>
 
 <script setup lang="ts">
-definePageMeta({ middleware: 'auth' })
+definePageMeta({ middleware: ['auth', 'admin'] })
 
 const { t: $t } = useI18n()
 const toast = useToast()

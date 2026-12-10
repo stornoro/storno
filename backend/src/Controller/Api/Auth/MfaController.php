@@ -5,6 +5,7 @@ namespace App\Controller\Api\Auth;
 use App\Entity\User;
 use App\Enum\MessageKey;
 use App\Message\SendMfaEmailOtpMessage;
+use App\Service\Auth\LoginRecorder;
 use App\Service\MfaService;
 use App\Service\WebAuthnService;
 use Doctrine\ORM\EntityManagerInterface;
@@ -31,6 +32,7 @@ class MfaController extends AbstractController
     public function __construct(
         private readonly MfaService $mfaService,
         private readonly EntityManagerInterface $em,
+        private readonly LoginRecorder $loginRecorder,
         private readonly JWTTokenManagerInterface $jwtManager,
         private readonly RefreshTokenGeneratorInterface $refreshTokenGenerator,
         private readonly RefreshTokenManagerInterface $refreshTokenManager,
@@ -190,8 +192,7 @@ class MfaController extends AbstractController
         );
         $this->refreshTokenManager->save($refreshToken);
 
-        $user->setLastConnectedAt(new \DateTimeImmutable());
-        $this->em->flush();
+        $this->loginRecorder->record($user, $request);
 
         $response = $this->json([
             'token' => $jwt,

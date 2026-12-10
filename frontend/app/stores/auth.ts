@@ -409,6 +409,24 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function stopImpersonation() {
     if (!originalToken.value) return
+
+    // Records the end of the session in the audit log. Called with the impersonation token
+    // before it is dropped; a failure (expired token, network) must not keep the admin stuck.
+    const impersonationToken = token.value
+    if (impersonationToken) {
+      try {
+        await useRequestFetch()('/v1/admin/impersonation/stop', {
+          baseURL: useApiBase(),
+          method: 'POST',
+          headers: { Authorization: `Bearer ${impersonationToken}` },
+          timeout: 5000,
+        })
+      }
+      catch {
+        // ignored on purpose
+      }
+    }
+
     token.value = originalToken.value
     originalToken.value = null
     await fetchUser()

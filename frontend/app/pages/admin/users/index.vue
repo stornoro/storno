@@ -17,12 +17,46 @@
     </div>
 
     <UDashboardToolbar class="mb-4">
+      <template #left>
+        <USelect v-model="q.active" :items="activeOptions" class="w-40" :aria-label="$t('admin.userList.filterActive')" />
+        <USelect v-model="q.verified" :items="verifiedOptions" class="w-44" :aria-label="$t('admin.userList.filterVerified')" />
+        <USelect v-model="q.role" :items="roleOptions" class="w-44" :aria-label="$t('admin.userList.filterRole')" />
+      </template>
       <template #right>
-        <UInput v-model="search" :placeholder="$t('common.search')" icon="i-lucide-search" class="w-64" @update:model-value="onSearchInput" />
+        <UInput v-model="q.search" :placeholder="$t('common.search')" icon="i-lucide-search" class="w-64" />
+        <UButton icon="i-lucide-download" variant="outline" :loading="exporting" @click="exportCsv">
+          {{ $t('admin.userList.exportCsv') }}
+        </UButton>
       </template>
     </UDashboardToolbar>
 
-    <UTable :data="users" :columns="columns" :loading="loading">
+    <UTable :data="users" :columns="columns" :loading="loading" :ui="{ td: 'align-top' }">
+      <template #email-header>
+        <AdminSortHeader :label="$t('common.email')" field="email" :sort="q.sort" :order="q.order" @sort="setSort" />
+      </template>
+      <template #lastConnectedAt-header>
+        <AdminSortHeader :label="$t('admin.lastLogin')" field="lastConnectedAt" :sort="q.sort" :order="q.order" @sort="setSort" />
+      </template>
+      <template #createdAt-header>
+        <AdminSortHeader :label="$t('common.createdAt')" field="createdAt" :sort="q.sort" :order="q.order" @sort="setSort" />
+      </template>
+
+      <template #email-cell="{ row }">
+        <NuxtLink :to="`/admin/users/${row.original.id}`" class="text-primary hover:underline font-medium">
+          {{ row.original.email }}
+        </NuxtLink>
+      </template>
+
+      <template #organizations-cell="{ row }">
+        <div v-if="row.original.organizations?.length" class="flex flex-col gap-1">
+          <div v-for="o in row.original.organizations" :key="o.id" class="flex items-center gap-1.5">
+            <NuxtLink :to="`/admin/organizations/${o.id}`" class="text-sm hover:underline truncate max-w-48">{{ o.name }}</NuxtLink>
+            <UBadge :color="adminPlanColor(o.plan)" variant="subtle" size="xs">{{ o.plan }}</UBadge>
+          </div>
+        </div>
+        <span v-else class="text-sm text-muted">-</span>
+      </template>
+
       <template #active-cell="{ row }">
         <UBadge :color="row.original.active ? 'success' : 'error'" variant="subtle" size="sm">
           {{ row.original.active ? $t('common.active') : $t('common.inactive') }}
@@ -61,38 +95,50 @@
     </UTable>
 
     <div v-if="!loading && !users.length" class="text-center py-8 text-muted">
-      {{ $t('common.noData') }}
+      {{ loadError || $t('common.noData') }}
     </div>
 
     <div class="flex items-center justify-between gap-3 border-t border-default pt-4 mt-auto">
       <span class="text-sm text-muted">
         {{ $t('common.showing') }} {{ users.length }} {{ $t('common.of') }} {{ total }}
       </span>
-      <UPagination v-model:page="page" :total="total" :items-per-page="limit" />
+      <UPagination v-model:page="q.page" :total="total" :items-per-page="limit" />
     </div>
     </template>
   </UDashboardPanel>
 </template>
 
 <script setup lang="ts">
-definePageMeta({ middleware: 'auth' })
+definePageMeta({ middleware: ['auth', 'admin'] })
 
 const { t: $t } = useI18n()
 const intlLocale = useIntlLocale()
 const toast = useToast()
 const authStore = useAuthStore()
 
+const q = useAdminQueryState(
+  { search: '', active: 'all', verified: 'all', role: 'all', sort: 'createdAt', order: 'desc', page: 1 },
+  {
+    active: ['all', '0', '1'],
+    verified: ['all', '0', '1'],
+    role: ['all', 'super_admin'],
+    sort: ['createdAt', 'lastConnectedAt', 'email'],
+    order: ['asc', 'desc'],
+  },
+)
+
 const users = ref<any[]>([])
-const search = ref('')
 const loading = ref(true)
-const page = ref(1)
+const loadError = ref('')
 const total = ref(0)
-const limit = ref(PAGINATION.DEFAULT_LIMIT)
+const limit = PAGINATION.DEFAULT_LIMIT
+const exporting = ref(false)
+let requestId = 0
 
 const columns = [
   { accessorKey: 'email', header: $t('common.email') },
-  { accessorKey: 'firstName', header: $t('common.firstName') },
-  { accessorKey: 'lastName', header: $t('common.lastName') },
+  { accessorKey: 'fullName', header: $t('common.name') },
+  { accessorKey: 'organizations', header: $t('admin.userList.organizations') },
   { accessorKey: 'roles', header: $t('admin.roles') },
   { accessorKey: 'emailVerified', header: 'Email' },
   { accessorKey: 'active', header: $t('common.status') },
@@ -101,28 +147,84 @@ const columns = [
   { accessorKey: 'actions', header: $t('common.actions') },
 ]
 
+const activeOptions = computed(() => [
+  { label: $t('admin.userList.activeAll'), value: 'all' },
+  { label: $t('common.active'), value: '1' },
+  { label: $t('common.inactive'), value: '0' },
+])
+
+const verifiedOptions = computed(() => [
+  { label: $t('admin.userList.verifiedAll'), value: 'all' },
+  { label: $t('admin.userList.verified'), value: '1' },
+  { label: $t('admin.unverified'), value: '0' },
+])
+
+const roleOptions = computed(() => [
+  { label: $t('admin.userList.roleAll'), value: 'all' },
+  { label: $t('admin.userList.superAdmins'), value: 'super_admin' },
+])
+
+// Filters and sort shared by the list and the CSV export.
+function filterParams(): Record<string, string> {
+  const params: Record<string, string> = { sort: q.sort, order: q.order }
+  if (q.search.trim()) params.search = q.search.trim()
+  if (q.active !== 'all') params.active = q.active
+  if (q.verified !== 'all') params.verified = q.verified
+  if (q.role !== 'all') params.role = q.role
+  return params
+}
+
 async function fetchUsers() {
+  const id = ++requestId
   loading.value = true
+  loadError.value = ''
   try {
     const { get } = useApi()
-    const params: Record<string, any> = { page: page.value, limit: limit.value }
-    if (search.value) params.search = search.value
-    const data = await get<any>('/v1/admin/users', params)
+    const data = await get<any>('/v1/admin/users', { ...filterParams(), page: q.page, limit })
+    if (id !== requestId) return
     users.value = data.data || []
     total.value = data.total || 0
-  } catch {
-    // Not authorized or error
+  } catch (e) {
+    if (id !== requestId) return
+    users.value = []
+    total.value = 0
+    loadError.value = adminApiError(e, $t('error.generic'))
   } finally {
-    loading.value = false
+    if (id === requestId) loading.value = false
   }
 }
 
-const onSearchInput = useDebounceFn(() => {
-  page.value = 1
-  fetchUsers()
-}, 300)
+function resetAndFetch() {
+  if (q.page !== 1) q.page = 1
+  else fetchUsers()
+}
 
-watch(page, () => fetchUsers())
+const onSearchInput = useDebounceFn(resetAndFetch, 300)
+watch(() => q.search, () => onSearchInput())
+watch(() => [q.active, q.verified, q.role, q.sort, q.order], resetAndFetch)
+watch(() => q.page, fetchUsers)
+
+function setSort(field: string, order: 'asc' | 'desc') {
+  q.sort = field
+  q.order = order
+}
+
+async function exportCsv() {
+  exporting.value = true
+  try {
+    const { apiFetch } = useApi()
+    const blob = await apiFetch<Blob>('/v1/admin/users/export', {
+      method: 'GET',
+      params: filterParams(),
+      responseType: 'blob',
+    })
+    adminDownloadBlob(blob, `users-${new Date().toISOString().slice(0, 10)}.csv`)
+  } catch {
+    toast.add({ title: $t('admin.userList.exportFailed'), color: 'error' })
+  } finally {
+    exporting.value = false
+  }
+}
 
 function formatRoles(roles: string[]): string {
   return roles
@@ -158,6 +260,12 @@ function formatLastLogin(iso: string | null): string {
 
 function getActions(user: any) {
   const items: any[] = []
+
+  items.push({
+    label: $t('admin.userFile.open'),
+    icon: 'i-lucide-id-card',
+    onSelect: () => navigateTo(`/admin/users/${user.id}`),
+  })
 
   items.push({
     label: user.active ? $t('admin.deactivateUser') : $t('admin.activateUser'),

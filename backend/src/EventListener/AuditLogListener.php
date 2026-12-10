@@ -20,6 +20,7 @@ use App\Entity\Receipt;
 use App\Entity\RecurringInvoice;
 use App\Entity\Supplier;
 use App\Entity\User;
+use App\Security\ImpersonationContext;
 use Doctrine\Bundle\DoctrineBundle\Attribute\AsDoctrineListener;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Event\OnFlushEventArgs;
@@ -63,9 +64,13 @@ class AuditLogListener
         'lastConnectedAt',
     ];
 
+    /** Key in `changes` naming the admin when the change was made on an impersonation token. */
+    public const IMPERSONATED_BY_KEY = '_impersonatedBy';
+
     public function __construct(
         private readonly Security $security,
         private readonly RequestStack $requestStack,
+        private readonly ImpersonationContext $impersonationContext,
     ) {}
 
     public function onFlush(OnFlushEventArgs $args): void
@@ -124,6 +129,11 @@ class AuditLogListener
         $auditLog->setAction($action);
         $auditLog->setEntityType($this->shortClassName($entity));
         $auditLog->setEntityId($this->resolveEntityId($em, $entity));
+
+        $impersonatorId = $this->impersonationContext->getImpersonatorId();
+        if ($impersonatorId !== null) {
+            $changes[self::IMPERSONATED_BY_KEY] = $impersonatorId;
+        }
         $auditLog->setChanges($changes);
 
         $user = $this->security->getUser();

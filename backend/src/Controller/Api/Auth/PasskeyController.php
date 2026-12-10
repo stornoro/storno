@@ -5,6 +5,7 @@ namespace App\Controller\Api\Auth;
 use App\Entity\User;
 use App\Entity\UserPasskey;
 use App\Repository\UserPasskeyRepository;
+use App\Service\Auth\LoginRecorder;
 use App\Service\WebAuthnService;
 use Doctrine\ORM\EntityManagerInterface;
 use Gesdinet\JWTRefreshTokenBundle\Generator\RefreshTokenGeneratorInterface;
@@ -37,6 +38,7 @@ class PasskeyController extends AbstractController
 
     public function __construct(
         private readonly EntityManagerInterface $em,
+        private readonly LoginRecorder $loginRecorder,
         private readonly JWTTokenManagerInterface $jwtManager,
         private readonly RefreshTokenGeneratorInterface $refreshTokenGenerator,
         private readonly RefreshTokenManagerInterface $refreshTokenManager,
@@ -245,9 +247,7 @@ class PasskeyController extends AbstractController
         }
 
         $user = $passkey->getUser();
-        $user->setLastConnectedAt(new \DateTimeImmutable());
-
-        $this->em->flush();
+        $this->loginRecorder->record($user, $request);
 
         // Clean up challenge
         $this->cache->delete($challengeKey);

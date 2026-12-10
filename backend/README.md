@@ -234,7 +234,8 @@ php bin/console app:backup:system              # Full system backup
 php bin/console app:backup:restore-system      # Full system restore
 
 # User Management
-php bin/console app:user:create                # Create admin user
+php bin/console app:user:create --super-admin  # Create a user with the platform admin area (/admin)
+php bin/console app:user:promote <email>       # Grant ROLE_SUPER_ADMIN to an existing user (--revoke to remove)
 php bin/console app:user:change-password       # Change password
 php bin/console app:user:clear-unconfirmed     # Delete unverified accounts
 
@@ -320,7 +321,7 @@ MAILER_DSN=smtp://user:pass@smtp.example.com:587
 docker compose up -d backend db redis
 docker compose exec backend php bin/console doctrine:migrations:migrate --no-interaction
 docker compose exec backend php bin/console lexik:jwt:generate-keypair
-docker compose exec backend php bin/console app:user:create   # Create admin
+docker compose exec backend php bin/console app:user:create --super-admin   # Create the platform admin
 ```
 
 ### Cron Jobs

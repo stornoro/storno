@@ -26,6 +26,39 @@
       </UCard>
     </div>
 
+    <UCard class="mb-8 shrink-0">
+      <template #header>
+        <div class="flex items-center justify-between">
+          <h3 class="font-semibold">{{ $t('admin.health.card.title') }}</h3>
+          <UButton variant="ghost" size="sm" to="/admin/health">{{ $t('common.viewAll') }}</UButton>
+        </div>
+      </template>
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-2">
+        <AdminHealthCounter
+          :value="health?.anaf.companiesTokenExpired"
+          :label="$t('admin.health.counters.tokenExpired')"
+          @select="navigateTo('/admin/health?problem=token')"
+        />
+        <AdminHealthCounter
+          :value="health?.anaf.companiesSyncStale"
+          :label="$t('admin.health.counters.syncStale', { window: healthLabels.hours(health?.windows.syncStaleHours ?? 48) })"
+          tone="warning"
+          @select="navigateTo('/admin/health?problem=sync')"
+        />
+        <AdminHealthCounter
+          :value="health?.anaf.invoicesRejected"
+          :label="$t('admin.health.counters.invoicesRejected')"
+          :hint="health ? healthLabels.lastDays(health.windows.anafDays) : undefined"
+          @select="navigateTo('/admin/health?problem=invoices')"
+        />
+        <AdminHealthCounter
+          :value="health?.queue.failed"
+          :label="$t('admin.health.counters.queueFailed')"
+          @select="navigateTo('/admin/health?tab=queue')"
+        />
+      </div>
+    </UCard>
+
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
       <UCard>
         <template #header>
@@ -136,7 +169,9 @@
 </template>
 
 <script setup lang="ts">
-definePageMeta({ middleware: 'auth' })
+import type { HealthSummary } from '~/composables/useAdminHealth'
+
+definePageMeta({ middleware: ['auth', 'admin'] })
 
 const { t: $t } = useI18n()
 const intlLocale = useIntlLocale()
@@ -150,6 +185,8 @@ const recentOrgs = ref<any[]>([])
 const orgsLoading = ref(true)
 const activeUsers = ref<any[]>([])
 const activityLoading = ref(true)
+const health = ref<HealthSummary | null>(null)
+const healthLabels = useAdminHealthLabels()
 // Same persisted exclude list as /admin/audit-logs and /admin/activity, so the
 // admin's own account does not drown out real customers on the dashboard either.
 const auditExclude = useAdminAuditExclude()
@@ -201,6 +238,7 @@ onMounted(async () => {
   const exclude = auditExclude.value || undefined
   await Promise.all([
     get<any>('/v1/admin/stats').then((d) => { stats.value = d }).catch(() => {}),
+    get<HealthSummary>('/v1/admin/health/summary').then((d) => { health.value = d }).catch(() => {}),
     get<any>('/v1/admin/audit-logs', { page: 1, limit: 8, exclude })
       .then((d) => { recent.value = d.data || [] })
       .catch(() => {})

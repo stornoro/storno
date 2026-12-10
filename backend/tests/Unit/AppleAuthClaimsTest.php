@@ -22,6 +22,7 @@ class AppleAuthClaimsTest extends TestCase
     {
         return new AppleAuthController(
             $this->createMock(EntityManagerInterface::class),
+            $this->createMock(\App\Service\Auth\LoginRecorder::class),
             $this->createMock(JWTTokenManagerInterface::class),
             $this->createMock(RefreshTokenGeneratorInterface::class),
             $this->createMock(RefreshTokenManagerInterface::class),

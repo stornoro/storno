@@ -264,6 +264,14 @@ class StripeService
         $org->setStripeSubscriptionId($stripeSubscription->id);
         $org->setStripePriceId($stripeSubscription->items->data[0]->price->id ?? null);
 
+        // The admin revenue figures need the interval and the price id alone does not say it.
+        $interval = $stripeSubscription->items->data[0]->price->recurring->interval ?? null;
+        if (\is_string($interval) && ($org->getSettings()[AdminMetricsService::SETTINGS_BILLING_INTERVAL] ?? null) !== $interval) {
+            $settings = $org->getSettings();
+            $settings[AdminMetricsService::SETTINGS_BILLING_INTERVAL] = $interval;
+            $org->setSettings($settings);
+        }
+
         // Clear trial when subscription is active (paid)
         if ($stripeSubscription->status === 'active' && $org->getTrialEndsAt() !== null) {
             $org->setTrialEndsAt(null);
