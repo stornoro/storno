@@ -6,7 +6,7 @@ import type { User } from '~/types'
  * with the registration so the backend can report the sign-up to Meta's
  * Conversions API. Empty on the server and when no ad click preceded the visit.
  */
-function readAttribution(): { fbc?: string; fbp?: string; fbclid?: string; source_url?: string; utm?: Record<string, string> } {
+function readAttribution(): { fbc?: string; fbp?: string; fbclid?: string; source_url?: string; utm?: Record<string, string>; first_touch?: Record<string, string> } {
   if (typeof document === 'undefined') return {}
   const cookies = Object.fromEntries(document.cookie.split('; ').filter(Boolean).map((c) => {
     const i = c.indexOf('=')
@@ -14,6 +14,8 @@ function readAttribution(): { fbc?: string; fbp?: string; fbclid?: string; sourc
   }))
   let utm: Record<string, string> | undefined
   try { utm = cookies.storno_utm ? JSON.parse(cookies.storno_utm) : undefined } catch { utm = undefined }
+  let firstTouch: Record<string, string> | undefined
+  try { firstTouch = cookies.storno_ft ? JSON.parse(cookies.storno_ft) : undefined } catch { firstTouch = undefined }
   const fbclid = new URLSearchParams(window.location.search).get('fbclid') ?? undefined
   return {
     fbc: cookies._fbc,
@@ -21,6 +23,7 @@ function readAttribution(): { fbc?: string; fbp?: string; fbclid?: string; sourc
     fbclid,
     source_url: utm?.landing ?? window.location.href.split('?')[0],
     utm,
+    first_touch: firstTouch,
   }
 }
 

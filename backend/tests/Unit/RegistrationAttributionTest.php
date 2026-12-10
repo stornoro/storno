@@ -40,4 +40,25 @@ final class RegistrationAttributionTest extends TestCase
         $attribution = RegistrationAttribution::fromRequest(Request::create('/api/auth/register', 'POST'), []);
         self::assertNull(RegistrationAttribution::forStorage($attribution));
     }
+
+    public function testFirstTouchIsStoredWithoutQueryStrings(): void
+    {
+        $payload = ['attribution' => ['first_touch' => [
+            'landing' => 'https://storno.ro/ghid/migrare-de-la-alt-program',
+            'referrer' => 'https://www.google.com/',
+            'extra' => 'https://example.com/',
+        ]]];
+        $attribution = RegistrationAttribution::fromRequest(Request::create('/api/auth/register', 'POST'), $payload);
+
+        self::assertSame([
+            'first_landing' => 'https://storno.ro/ghid/migrare-de-la-alt-program',
+            'first_referrer' => 'https://www.google.com/',
+        ], RegistrationAttribution::forStorage($attribution));
+
+        $rejected = RegistrationAttribution::fromRequest(Request::create('/api/auth/register', 'POST'), ['attribution' => ['first_touch' => [
+            'landing' => 'https://storno.ro/?q=secret',
+            'referrer' => 'javascript:alert(1)',
+        ]]]);
+        self::assertSame([], $rejected['first_touch']);
+    }
 }

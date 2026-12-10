@@ -20,7 +20,7 @@ final class RegistrationAttribution
     private const UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
 
     /**
-     * @return array{fbc: ?string, fbp: ?string, source_url: ?string, utm: array<string, string>, referrer: ?string}
+     * @return array{fbc: ?string, fbp: ?string, source_url: ?string, utm: array<string, string>, referrer: ?string, first_touch: array<string, string>}
      */
     public static function fromRequest(Request $request, array $payload): array
     {
@@ -57,14 +57,25 @@ final class RegistrationAttribution
         $referrer = $request->headers->get('Referer');
         $referrer = is_string($referrer) && preg_match('~^https?://[^\s]{1,2000}$~', $referrer) ? $referrer : null;
 
-        return ['fbc' => $fbc, 'fbp' => $fbp, 'source_url' => $sourceUrl, 'utm' => $utm, 'referrer' => $referrer];
+        // First touch from the `storno_ft` cookie: the outside page that sent the
+        // visitor and the first page they opened. URLs without a query string.
+        $firstTouch = [];
+        $rawTouch = is_array($attribution['first_touch'] ?? null) ? $attribution['first_touch'] : [];
+        foreach (['landing', 'referrer'] as $key) {
+            $value = $rawTouch[$key] ?? null;
+            if (is_string($value) && mb_strlen($value) <= 200 && preg_match('~^https?://[^\s?#]+$~', $value)) {
+                $firstTouch[$key] = $value;
+            }
+        }
+
+        return ['fbc' => $fbc, 'fbp' => $fbp, 'source_url' => $sourceUrl, 'utm' => $utm, 'referrer' => $referrer, 'first_touch' => $firstTouch];
     }
 
     /**
      * What gets stored on the account: no raw click ids, only whether an ad
      * click preceded the sign-up, plus the utm parameters and the landing page.
      *
-     * @param array{fbc: ?string, fbp: ?string, source_url: ?string, utm: array<string, string>, referrer: ?string} $attribution
+     * @param array{fbc: ?string, fbp: ?string, source_url: ?string, utm: array<string, string>, referrer: ?string, first_touch?: array<string, string>} $attribution
      * @return array<string, mixed>|null null when nothing is known (organic, direct)
      */
     public static function forStorage(array $attribution): ?array
@@ -78,6 +89,9 @@ final class RegistrationAttribution
         }
         if ($attribution['source_url'] !== null) {
             $stored['source_url'] = $attribution['source_url'];
+        }
+        foreach ($attribution['first_touch'] ?? [] as $key => $value) {
+            $stored['first_' . $key] = $value;
         }
 
         return $stored === [] ? null : $stored;
