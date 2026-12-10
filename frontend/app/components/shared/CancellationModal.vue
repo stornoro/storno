@@ -169,7 +169,7 @@ watch(isOpen, (open) => {
 </script>
 
 <template>
-  <UModal v-model:open="isOpen" :ui="{ width: 'sm:max-w-lg' }">
+  <UModal v-model:open="isOpen">
     <template #content>
       <div class="p-6 space-y-5">
         <!-- Header -->

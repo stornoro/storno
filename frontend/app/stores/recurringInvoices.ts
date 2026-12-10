@@ -111,10 +111,10 @@ export const useRecurringInvoiceStore = defineStore('recurringInvoices', () => {
     }
   }
 
-  async function issueNow(uuid: string): Promise<{ invoiceId: string, invoiceNumber: string } | null> {
+  async function issueNow(uuid: string): Promise<{ invoiceId: string, invoiceNumber: string, documentType: string } | null> {
     const { post } = useApi()
     try {
-      return await post<{ invoiceId: string, invoiceNumber: string }>(`/v1/recurring-invoices/${uuid}/issue-now`)
+      return await post<{ invoiceId: string, invoiceNumber: string, documentType: string }>(`/v1/recurring-invoices/${uuid}/issue-now`)
     }
     catch (err: any) {
       error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-a putut emite factura recurenta.'

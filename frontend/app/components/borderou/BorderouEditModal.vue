@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { SelectOption } from '~/types/ui'
 const { t: $t } = useI18n()
 const intlLocale = useIntlLocale()
 const store = useBordereauStore()
@@ -27,13 +28,13 @@ const form = ref({
   documentType: null as string | null,
 })
 
-const documentTypeOptions = computed(() => [
+const documentTypeOptions = computed<SelectOption[]>(() => [
   { label: $t('borderou.docTypeRamburs'), value: 'ramburs' },
   { label: $t('borderou.docTypeBankTransfer'), value: 'transfer' },
   { label: $t('borderou.docTypeCard'), value: 'card' },
 ])
 
-const typeFilterOptions = computed(() => [
+const typeFilterOptions = computed<SelectOption[]>(() => [
   { label: $t('borderou.typeAll'), value: 'all' },
   { label: $t('borderou.typeInvoice'), value: 'invoice' },
   { label: $t('borderou.typeProforma'), value: 'proforma' },

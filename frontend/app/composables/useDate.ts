@@ -143,7 +143,7 @@ export function useDate() {
     if (!value) return null
     const date = typeof value === 'string' ? new Date(value) : value
     if (isNaN(date.getTime())) return null
-    return date.toISOString().split('T')[0]
+    return date.toISOString().split('T')[0] ?? null
   }
 
   return {

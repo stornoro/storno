@@ -982,7 +982,7 @@ onUnmounted(() => {
           <UDropdownMenu
             v-if="can(P.INVOICE_CREATE)"
             :items="[
-              { label: $t('invoices.newInvoice'), icon: 'i-lucide-file-text', onSelect: openCreateSlideover },
+              { label: $t('invoices.newInvoice'), icon: 'i-lucide-file-text', onSelect: () => openCreateSlideover() },
               { label: $t('invoices.createRecurring'), icon: 'i-lucide-repeat', onSelect: () => router.push('/recurring-invoices?create=true') },
             ]"
           >

@@ -10,7 +10,7 @@ export function useAuth() {
   const { resolve: resolvePostLogin } = usePostLoginRoute()
 
   /** Log in with email + password. Returns true on success. */
-  async function login(email: string, password: string): Promise<boolean> {
+  async function login(email: string, password: string): Promise<boolean | 'mfa_required' | 'captcha_required'> {
     const success = await authStore.login(email, password)
     if (success) {
       navigateTo(await resolvePostLogin())

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { BadgeColor } from '~/types/ui'
 import type { OAuth2Client, OAuth2ClientWithSecret, ApiKeyScope } from '~/types'
 
 definePageMeta({ middleware: ['auth', 'permissions'] })
@@ -32,10 +33,8 @@ const form = ref({
 const scopesByCategory = computed(() => {
   const grouped: Record<string, ApiKeyScope[]> = {}
   for (const scope of store.availableScopes) {
-    if (!grouped[scope.category]) {
-      grouped[scope.category] = []
-    }
-    grouped[scope.category].push(scope)
+    const list = grouped[scope.category] ?? (grouped[scope.category] = [])
+    list.push(scope)
   }
   return grouped
 })
@@ -46,7 +45,7 @@ function getCategoryLabel(category: string): string {
   return translated !== key ? translated : category
 }
 
-function getStatusColor(client: OAuth2Client): string {
+function getStatusColor(client: OAuth2Client): BadgeColor {
   if (client.revokedAt) return 'error'
   if (!client.isActive) return 'warning'
   return 'success'

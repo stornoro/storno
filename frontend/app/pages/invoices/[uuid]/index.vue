@@ -1145,6 +1145,7 @@
 </template>
 
 <script setup lang="ts">
+import type { BadgeColor } from '~/types/ui'
 definePageMeta({ middleware: 'auth' })
 
 const { t: $t, locale } = useI18n()
@@ -1290,7 +1291,7 @@ function localizeValidationMessage(message: string): string {
   const hashIndex = message.indexOf('#')
   if (hashIndex === -1) return message
   const parts = [message.substring(0, hashIndex).trim(), message.substring(hashIndex + 1).trim()]
-  return locale.value === 'en' ? parts[1] : parts[0]
+  return (locale.value === 'en' ? parts[1] : parts[0]) ?? message
 }
 
 const downloadMenuItems = computed(() => {
@@ -1538,9 +1539,9 @@ const timelineItems = computed(() => {
   })
 })
 
-function directionColor(dir: string) { return dir === 'incoming' ? 'blue' : 'green' }
-function statusColor(status: string) {
-  const map: Record<string, string> = { draft: 'neutral', issued: 'info', synced: 'info', validated: 'success', rejected: 'error', sent_to_provider: 'warning', cancelled: 'neutral', refund: 'warning', refunded: 'warning' }
+function directionColor(dir: string): BadgeColor { return dir === 'incoming' ? 'info' : 'success' }
+function statusColor(status: string): BadgeColor {
+  const map: Record<string, BadgeColor> = { draft: 'neutral', issued: 'info', synced: 'info', validated: 'success', rejected: 'error', sent_to_provider: 'warning', cancelled: 'neutral', refund: 'warning', refunded: 'warning' }
   return map[status] || 'neutral'
 }
 

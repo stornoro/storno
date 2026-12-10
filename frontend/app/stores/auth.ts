@@ -55,7 +55,7 @@ export const useAuthStore = defineStore('auth', () => {
     if (!user.value) return ''
     const first = user.value.firstName?.[0] ?? ''
     const last = user.value.lastName?.[0] ?? ''
-    return (first + last).toUpperCase() || user.value.email[0].toUpperCase()
+    return (first + last).toUpperCase() || user.value.email.charAt(0).toUpperCase()
   })
 
   const organization = computed(() => user.value?.organization ?? null)

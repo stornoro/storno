@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { SelectOption } from '~/types/ui'
 definePageMeta({
   middleware: ['auth'],
   layout: 'auth',
@@ -18,7 +19,7 @@ const error = ref<string | null>(null)
 
 const selectedCompanyId = ref<string | null>(companyStore.currentCompanyId)
 
-const companyOptions = computed(() =>
+const companyOptions = computed<SelectOption[]>(() =>
   companyStore.companies.map(c => ({
     label: `${c.name} (${c.isIndividual ? 'CNP' : 'CIF'} ${c.cif})`,
     value: c.id,

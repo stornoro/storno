@@ -237,7 +237,7 @@ onMounted(() => {
         <div class="flex items-center gap-2 rounded-lg bg-(--ui-bg-elevated) px-3 py-2">
           <UAvatar :text="authStore.initials" size="xs" />
           <div class="min-w-0 flex-1">
-            <p class="text-xs font-medium text-(--ui-text-highlighted) truncate">{{ authStore.displayName }}</p>
+            <p class="text-xs font-medium text-(--ui-text-highlighted) truncate">{{ authStore.fullName }}</p>
             <p v-if="authStore.user?.email" class="text-xs text-(--ui-text-muted) truncate">{{ authStore.user.email }}</p>
           </div>
         </div>

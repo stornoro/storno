@@ -18,7 +18,7 @@
             :avatar="{ icon: 'i-lucide-truck' }"
             size="xl"
           />
-          <UBadge v-if="supplier.source" color="blue" variant="subtle">
+          <UBadge v-if="supplier.source" color="info" variant="subtle">
             {{ $t(`common.sources.${supplier.source}`, supplier.source) }}
           </UBadge>
           <SharedPartnerStatusBadges :partner="supplier" size="sm" affiliated vies />
@@ -179,6 +179,7 @@
 
 <script setup lang="ts">
 import type { Supplier } from '~/types'
+import type { BadgeColor } from '~/types/ui'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -220,8 +221,8 @@ function formatMoney(amount: string | number, currency = 'RON') {
   return new Intl.NumberFormat(intlLocale, { style: 'currency', currency, minimumFractionDigits: 2 }).format(Number(amount))
 }
 
-function statusColor(status: string) {
-  const map: Record<string, string> = {
+function statusColor(status: string): BadgeColor {
+  const map: Record<string, BadgeColor> = {
     paid: 'success', validated: 'success', synced: 'info', issued: 'info',
     overdue: 'error', rejected: 'error', cancelled: 'neutral', draft: 'neutral',
     refund: 'warning', refunded: 'warning', sent_to_provider: 'warning',

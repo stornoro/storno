@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { SelectOption } from '~/types/ui'
 const { t: $t } = useI18n()
 const store = useBordereauStore()
 const bankAccountStore = useBankAccountStore()
@@ -66,18 +67,21 @@ const courierLogos: Record<string, string> = {
 }
 
 // ── Options ──
-const providerOptions = computed(() => {
+const providerOptions = computed<(SelectOption & { avatar?: { src: string, alt: string } | undefined })[]>(() => {
   if (!store.providers) return []
   const sourceKey = isMarketplace.value ? 'marketplace' : 'borderou'
   const list = store.providers[sourceKey] || []
-  return list.map(p => ({
-    label: p.label,
-    value: p.key,
-    avatar: courierLogos[p.key] ? { src: courierLogos[p.key], alt: p.label } : undefined,
-  }))
+  return list.map((p) => {
+    const logo = courierLogos[p.key]
+    return {
+      label: p.label,
+      value: p.key,
+      avatar: logo ? { src: logo, alt: p.label } : undefined,
+    }
+  })
 })
 
-const bankAccountOptions = computed(() =>
+const bankAccountOptions = computed<SelectOption[]>(() =>
   bankAccountStore.items.map(ba => ({
     label: `${ba.iban} (${ba.currency})${ba.bankName ? ' - ' + ba.bankName : ''}`,
     value: ba.id,

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { SpvDocument, SpvRequest, SpvRequestType } from '~/types'
+import type { SpvDocument, SpvDocumentCategory, SpvDocumentSeverity, SpvRequest, SpvRequestType } from '~/types'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -211,7 +211,7 @@ const severityColor: Record<string, 'error' | 'warning' | 'primary' | 'neutral'>
   low: 'neutral',
 }
 
-const categoryItems = computed(() => [
+const categoryItems = computed<{ label: string, value: SpvDocumentCategory | null }[]>(() => [
   { label: $t('spv.allCategories'), value: null },
   ...(store.stats?.categories ?? []).map(c => ({
     label: `${c.label}${store.stats?.byCategory[c.value] ? ` (${store.stats.byCategory[c.value]})` : ''}`,
@@ -219,7 +219,7 @@ const categoryItems = computed(() => [
   })),
 ])
 
-const severityItems = computed(() => [
+const severityItems = computed<{ label: string, value: SpvDocumentSeverity | null }[]>(() => [
   { label: $t('spv.allSeverities'), value: null },
   ...(['critical', 'high', 'normal', 'low'] as const).map(s => ({ label: $t(`spv.severity.${s}`), value: s })),
 ])

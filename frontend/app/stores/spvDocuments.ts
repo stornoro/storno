@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import type { SpvRequest, SpvRequestType, SpvDocument, SpvDocumentStats } from '~/types'
+import type { SpvRequest, SpvRequestType, SpvDocument, SpvDocumentCategory, SpvDocumentSeverity, SpvDocumentStats } from '~/types'
 import { PAGINATION } from '~/utils/constants'
 
 interface PaginatedResponse {
@@ -20,8 +20,8 @@ export const useSpvDocumentStore = defineStore('spvDocuments', () => {
   const error = ref<string | null>(null)
 
   const search = ref('')
-  const category = ref<string | null>(null)
-  const severity = ref<string | null>(null)
+  const category = ref<SpvDocumentCategory | null>(null)
+  const severity = ref<SpvDocumentSeverity | null>(null)
   const unreadOnly = ref(false)
   const page = ref(1)
   const limit = ref(PAGINATION.DEFAULT_LIMIT)

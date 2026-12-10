@@ -113,6 +113,7 @@
 </template>
 
 <script setup lang="ts">
+import type { SelectOption } from '~/types/ui'
 import type { DeliveryNote } from '~/types'
 
 const props = defineProps<{
@@ -143,7 +144,7 @@ const subjectInputRef = ref<InstanceType<typeof HTMLInputElement> | null>(null)
 const bodyEditorRef = ref<InstanceType<typeof HTMLElement> | null>(null)
 const activeField = ref<'subject' | 'body'>('body')
 
-const templateItems = computed(() =>
+const templateItems = computed<SelectOption[]>(() =>
   emailTemplateStore.items.map(t => ({
     label: t.name + (t.isDefault ? ` (${$t('emailTemplates.isDefault')})` : ''),
     value: t.id,

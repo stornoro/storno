@@ -32,8 +32,9 @@ function scheduleBatchTokenFetch() {
     if (pending.size === 0 || !fetchTokenRef) return
 
     // Single channel — use simple endpoint for backwards compat
-    if (pending.size === 1) {
-      const [channel, { resolve, reject }] = [...pending.entries()][0]
+    const single = pending.size === 1 ? [...pending.entries()][0] : undefined
+    if (single) {
+      const [channel, { resolve, reject }] = single
       try {
         const res = await fetchTokenRef<{ token: string }>('/v1/centrifugo/subscription-token', { channel })
         resolve(res.token)

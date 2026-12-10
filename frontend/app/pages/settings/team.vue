@@ -244,7 +244,7 @@ onMounted(async () => {
             {{ $t('settings.teamManagement.allCompanies') }}
           </span>
           <span v-else class="text-sm">
-            {{ $t('settings.teamManagement.restrictedCompanies', row.original.allowedCompanies.length, { count: row.original.allowedCompanies.length }) }}
+            {{ $t('settings.teamManagement.restrictedCompanies', { count: row.original.allowedCompanies.length }, row.original.allowedCompanies.length) }}
           </span>
         </template>
         <template #actions-cell="{ row }">

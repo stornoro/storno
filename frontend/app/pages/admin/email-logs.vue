@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { BadgeColor } from '~/types/ui'
 definePageMeta({ middleware: ['auth', 'admin'] })
 
 const { t: $t } = useI18n()
@@ -53,7 +54,7 @@ const statusOptions = computed(() => [
   { label: $t('emailStatus.failed'), value: 'failed' },
 ])
 
-function statusColor(status: string): string {
+function statusColor(status: string): BadgeColor {
   switch (status) {
     case 'sent': return 'info'
     case 'delivered': return 'success'
@@ -63,7 +64,7 @@ function statusColor(status: string): string {
   }
 }
 
-function categoryColor(category: string | null): string {
+function categoryColor(category: string | null): BadgeColor {
   if (!category) return 'neutral'
   switch (category) {
     case 'invoice':
@@ -115,7 +116,7 @@ function formatDate(iso: string | null): string {
   return new Date(iso).toLocaleString(intlLocale, { dateStyle: 'short', timeStyle: 'short' })
 }
 
-function eventTypeColor(type: string): string {
+function eventTypeColor(type: string): BadgeColor {
   switch (type) {
     case 'send': return 'info'
     case 'delivery': return 'success'

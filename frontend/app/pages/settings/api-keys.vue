@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { BadgeColor } from '~/types/ui'
 import type { ApiKey, ApiKeyScope } from '~/types'
 
 definePageMeta({ middleware: ['auth', 'permissions'] })
@@ -34,10 +35,8 @@ const form = ref({
 const scopesByCategory = computed(() => {
   const grouped: Record<string, ApiKeyScope[]> = {}
   for (const scope of store.availableScopes) {
-    if (!grouped[scope.category]) {
-      grouped[scope.category] = []
-    }
-    grouped[scope.category].push(scope)
+    const list = grouped[scope.category] ?? (grouped[scope.category] = [])
+    list.push(scope)
   }
   return grouped
 })
@@ -64,7 +63,7 @@ function getExpiresAtFromOption(option: string, customDate: string): string | nu
   }
 }
 
-function getStatusColor(key: ApiKey): string {
+function getStatusColor(key: ApiKey): BadgeColor {
   if (key.revokedAt) return 'error'
   if (key.expireAt && new Date(key.expireAt) < new Date()) return 'warning'
   return 'success'

@@ -240,7 +240,7 @@
                     {{ entry.number }}
                   </NuxtLink>
                   <UBadge
-                    :color="entry.direction === 'incoming' ? 'blue' : 'green'"
+                    :color="entry.direction === 'incoming' ? 'info' : 'success'"
                     variant="subtle"
                     size="xs"
                   >
@@ -323,6 +323,7 @@
 </template>
 
 <script setup lang="ts">
+import type { BadgeColor } from '~/types/ui'
 import { storeToRefs } from 'pinia'
 
 definePageMeta({ middleware: 'auth' })
@@ -376,8 +377,8 @@ function formatMoney(amount: string | number, currency = 'RON'): string {
   return new Intl.NumberFormat(intlLocale, { style: 'currency', currency }).format(num)
 }
 
-function statusColor(status: string): string {
-  const colors: Record<string, string> = {
+function statusColor(status: string): BadgeColor {
+  const colors: Record<string, BadgeColor> = {
     synced: 'info',
     validated: 'success',
     rejected: 'error',
@@ -443,7 +444,7 @@ async function activateSync() {
             label: $t('companies.connectAnaf'),
             color: 'error',
             variant: 'solid',
-            onClick: () => navigateTo(`/companies/${companyId}/anaf`),
+            onClick: async () => { await navigateTo(`/companies/${companyId}/anaf`) },
           },
         ],
       })

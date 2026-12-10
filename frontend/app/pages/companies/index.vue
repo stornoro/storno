@@ -100,7 +100,7 @@
                 <div class="text-sm text-muted">{{ company.isIndividual ? $t('companies.cnpLabel') : $t('companies.cif') }}: {{ company.cif }}</div>
               </div>
               <div class="text-sm text-warning-600 dark:text-warning-400 font-medium">
-                {{ $t('companies.daysRemaining', getDaysRemaining(company.hardDeleteAt), { count: getDaysRemaining(company.hardDeleteAt) }) }}
+                {{ $t('companies.daysRemaining', { count: getDaysRemaining(company.hardDeleteAt) }, getDaysRemaining(company.hardDeleteAt)) }}
               </div>
               <UButton
                 icon="i-lucide-undo-2"

@@ -11,13 +11,13 @@ const passkeyComposable = usePasskey()
 const mfa = useMfa()
 const toast = useToast()
 
-const languageOptions = [
+const languageOptions: { label: string, value: 'ro' | 'en' }[] = [
   { label: 'Romana', value: 'ro' },
   { label: 'English', value: 'en' },
 ]
 const selectedLanguage = ref(locale.value)
 
-async function onLanguageChange(value: string) {
+async function onLanguageChange(value: 'ro' | 'en') {
   selectedLanguage.value = value
   await setLocale(value)
 }

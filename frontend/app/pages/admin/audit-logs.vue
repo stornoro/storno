@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { BadgeColor } from '~/types/ui'
 definePageMeta({ middleware: ['auth', 'admin'] })
 
 const { t: $t } = useI18n()
@@ -47,7 +48,7 @@ const entityTypeOptions = computed(() => [
     .map(v => ({ label: v, value: v })),
 ])
 
-function actionColor(action: string): string {
+function actionColor(action: string): BadgeColor {
   switch (action) {
     case 'create': return 'success'
     case 'update': return 'info'

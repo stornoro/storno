@@ -38,10 +38,11 @@ export const useCompanyStore = defineStore('company', () => {
       companies.value = response.data
 
       // Auto-select first company if none selected or selected no longer exists
-      if (companies.value.length > 0) {
+      const firstCompany = companies.value[0]
+      if (firstCompany) {
         const stillExists = companies.value.some(c => c.id === currentCompanyId.value)
         if (!currentCompanyId.value || !stillExists) {
-          selectCompany(companies.value[0].id)
+          selectCompany(firstCompany.id)
         }
       }
       else {
@@ -205,8 +206,9 @@ export const useCompanyStore = defineStore('company', () => {
 
       // Re-select if deleted company was the current one
       if (currentCompanyId.value === companyId) {
-        if (companies.value.length > 0) {
-          selectCompany(companies.value[0].id)
+        const firstCompany = companies.value[0]
+        if (firstCompany) {
+          selectCompany(firstCompany.id)
         }
         else {
           currentCompanyId.value = null

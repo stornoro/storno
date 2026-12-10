@@ -169,6 +169,7 @@
 </template>
 
 <script setup lang="ts">
+import type { BadgeColor } from '~/types/ui'
 import type { HealthSummary } from '~/composables/useAdminHealth'
 
 definePageMeta({ middleware: ['auth', 'admin'] })
@@ -191,7 +192,7 @@ const healthLabels = useAdminHealthLabels()
 // admin's own account does not drown out real customers on the dashboard either.
 const auditExclude = useAdminAuditExclude()
 
-function actionColor(action: string): string {
+function actionColor(action: string): BadgeColor {
   switch (action) {
     case 'create': return 'success'
     case 'update': return 'info'
@@ -201,8 +202,8 @@ function actionColor(action: string): string {
   }
 }
 
-function planColor(plan: string): string {
-  const colors: Record<string, string> = {
+function planColor(plan: string): BadgeColor {
+  const colors: Record<string, BadgeColor> = {
     freemium: 'neutral',
     free: 'neutral',
     starter: 'info',

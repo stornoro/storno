@@ -384,6 +384,7 @@
 </template>
 
 <script setup lang="ts">
+import type { SelectOption } from '~/types/ui'
 import type { Client, Receipt, CreateReceiptPayload, UpdateReceiptPayload, InvoiceLinePayload, Product } from '~/types'
 
 const props = defineProps<{
@@ -414,7 +415,7 @@ const seriesStore = useDocumentSeriesStore()
 const { loadSeries, autoSelectFirst } = useSeriesSelection('receipt')
 
 const sourceOrder: Record<string, number> = { efactura: 0, default: 1, manual: 2 }
-const seriesOptions = computed(() =>
+const seriesOptions = computed<SelectOption[]>(() =>
   seriesStore.items
     .filter(s => s.active && s.type === 'receipt')
     .sort((a, b) => (sourceOrder[a.source] ?? 2) - (sourceOrder[b.source] ?? 2))
@@ -495,7 +496,7 @@ async function onQuickCreateSeries() {
     quickSeriesStartNumber.value = 0
     await nextTick()
     if (seriesOptions.value.length > 0) {
-      form.documentSeriesId = seriesOptions.value[0]?.value
+      form.documentSeriesId = seriesOptions.value[0]?.value ?? null
     }
   }
   else if (seriesStore.error) {
@@ -505,9 +506,9 @@ async function onQuickCreateSeries() {
 const clientPrefill = ref<Record<string, any> | null>(null)
 const clients = ref<Client[]>([])
 
-const today = new Date().toISOString().split('T')[0]
+const today = new Date().toISOString().split('T')[0] ?? ''
 
-const paymentMethodOptions = computed(() => [
+const paymentMethodOptions = computed<SelectOption[]>(() => [
   { label: $t('receipts.paymentMethodCash'), value: 'cash' },
   { label: $t('receipts.paymentMethodCard'), value: 'card' },
   { label: $t('receipts.paymentMethodMealTicket'), value: 'meal_ticket' },
@@ -585,7 +586,7 @@ if (props.receipt) {
   {
     const raw = props.receipt.customerCif || ''
     const m = raw.match(/^RO(\d+)$/i)
-    form.customerCif = m ? m[1] : raw
+    form.customerCif = m?.[1] ?? raw
     form.customerIsVatPayer = !!m
   }
   form.vatIncluded = props.receipt.lines.some(l => l.vatIncluded)
@@ -803,7 +804,7 @@ onMounted(async () => {
       {
         const raw = (source.customerCif || '') as string
         const m = raw.match(/^RO(\d+)$/i)
-        form.customerCif = m ? m[1] : raw
+        form.customerCif = m?.[1] ?? raw
         form.customerIsVatPayer = !!m
       }
       if (source.notes || source.mentions || source.projectReference) {
@@ -829,8 +830,9 @@ onMounted(async () => {
             vatIncluded: l.vatIncluded || false,
           }))
         : [emptyLine()]
-      if (source.client && !clients.value.find(c => c.id === source.client.id)) {
-        clients.value = [source.client, ...clients.value]
+      const sourceClient = source.client
+      if (sourceClient && !clients.value.find(c => c.id === sourceClient.id)) {
+        clients.value = [sourceClient, ...clients.value]
       }
     }
   }

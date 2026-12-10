@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { SelectOption } from '~/types/ui'
 definePageMeta({ middleware: 'auth' })
 
 const { t: $t } = useI18n()
@@ -59,7 +60,7 @@ const providerFields: Record<string, { key: string, label: string, type: string 
   ],
 }
 
-const providerOptions = computed(() =>
+const providerOptions = computed<SelectOption[]>(() =>
   providers.value.map(p => ({
     label: p.label,
     value: p.value,
