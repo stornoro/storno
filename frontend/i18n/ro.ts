@@ -2910,6 +2910,8 @@ export default defineI18nLocale(async () => {
       modules: {
         title: 'Module',
         description: 'Alege ce module sa fie vizibile in meniul lateral. Modulele dezactivate nu vor aparea in navigare, dar raman accesibile prin URL.',
+        pos: 'Punct de vanzare (POS)',
+        posDescription: 'Vanzare la tejghea din aplicatia mobila. Dezactivat pana il activezi.',
       },
       language: 'Limba',
       timezone: 'Fus orar',

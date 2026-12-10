@@ -18,6 +18,7 @@ const allModules = [
   { key: MODULE_KEYS.CASH_REGISTER, label: $t('reports.cashRegister.title'), icon: 'i-lucide-coins' },
   { key: MODULE_KEYS.EFACTURA, label: $t('nav.efactura'), icon: 'i-lucide-cloud-download' },
   { key: MODULE_KEYS.SPV_MESSAGES, label: $t('nav.spvMessages'), icon: 'i-lucide-mail' },
+  { key: MODULE_KEYS.POS, label: $t('settings.modules.pos'), icon: 'i-lucide-shopping-cart', description: $t('settings.modules.posDescription') },
 ]
 
 const toggles = ref<Record<string, boolean>>({})
@@ -25,7 +26,7 @@ const toggles = ref<Record<string, boolean>>({})
 function loadToggles() {
   const enabled = companyStore.currentCompany?.enabledModules
   for (const mod of allModules) {
-    toggles.value[mod.key] = enabled == null ? true : enabled.includes(mod.key)
+    toggles.value[mod.key] = isModuleEnabledIn(enabled, mod.key)
   }
 }
 
@@ -35,17 +36,15 @@ watch(() => companyStore.currentCompany?.enabledModules, () => {
   loadToggles()
 })
 
-const allEnabled = computed(() => allModules.every(m => toggles.value[m.key]))
-
 async function onSave() {
   const companyId = companyStore.currentCompanyId
   if (!companyId) return
 
   saving.value = true
 
-  const enabledModules = allEnabled.value
-    ? null
-    : allModules.filter(m => toggles.value[m.key]).map(m => m.key)
+  // Always send the full effective list. The server stores null when it equals
+  // the default set, so turning a module on or off never drops the others.
+  const enabledModules = allModules.filter(m => toggles.value[m.key]).map(m => m.key)
 
   const result = await companyStore.updateCompany(companyId, { enabledModules } as any)
   if (result) {
@@ -78,7 +77,12 @@ async function onSave() {
         >
           <div class="flex items-center gap-3">
             <UIcon :name="mod.icon" class="size-5 text-(--ui-text-muted)" />
-            <span class="text-sm font-medium">{{ mod.label }}</span>
+            <div>
+              <span class="text-sm font-medium">{{ mod.label }}</span>
+              <p v-if="mod.description" class="text-xs text-(--ui-text-muted)">
+                {{ mod.description }}
+              </p>
+            </div>
           </div>
           <USwitch v-model="toggles[mod.key]" size="sm" />
         </div>

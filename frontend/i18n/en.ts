@@ -2911,6 +2911,8 @@ export default defineI18nLocale(async () => {
     modules: {
       title: 'Modules',
       description: 'Choose which modules are visible in the sidebar. Disabled modules will not appear in navigation, but remain accessible via URL.',
+      pos: 'Point of sale',
+      posDescription: 'Sell at the counter from the mobile app. Off until you turn it on.',
     },
     language: 'Language',
     timezone: 'Timezone',
