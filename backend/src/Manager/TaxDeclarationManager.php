@@ -20,7 +20,7 @@ use App\Service\Declaration\DeclarationValidator;
 use App\Service\Declaration\DukIntegratorService;
 use App\Service\Declaration\DukUnavailableException;
 use Doctrine\ORM\EntityManagerInterface;
-use Symfony\Component\DependencyInjection\Attribute\TaggedIterator;
+use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Uid\Uuid;
@@ -43,9 +43,9 @@ class TaxDeclarationManager
         private readonly DeclarationValidator $validator,
         private readonly DeclarationNamespaceResolver $namespaces,
         private readonly \League\Flysystem\FilesystemOperator $defaultStorage,
-        #[TaggedIterator('app.declaration_data_populator')]
+        #[AutowireIterator('app.declaration_data_populator')]
         iterable $dataPopulators,
-        #[TaggedIterator('app.declaration_xml_generator')]
+        #[AutowireIterator('app.declaration_xml_generator')]
         iterable $xmlGenerators,
     ) {
         foreach ($dataPopulators as $populator) {

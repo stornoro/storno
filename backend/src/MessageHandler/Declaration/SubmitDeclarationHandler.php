@@ -14,7 +14,7 @@ use App\Service\Declaration\DeclarationXmlGeneratorInterface;
 use Doctrine\ORM\EntityManagerInterface;
 use League\Flysystem\FilesystemOperator;
 use Psr\Log\LoggerInterface;
-use Symfony\Component\DependencyInjection\Attribute\TaggedIterator;
+use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Uid\Uuid;
@@ -34,7 +34,7 @@ final class SubmitDeclarationHandler
         private readonly EventDispatcherInterface $eventDispatcher,
         private readonly FilesystemOperator $defaultStorage,
         private readonly LoggerInterface $logger,
-        #[TaggedIterator('app.declaration_xml_generator')]
+        #[AutowireIterator('app.declaration_xml_generator')]
         iterable $xmlGenerators,
     ) {
         foreach ($xmlGenerators as $generator) {
