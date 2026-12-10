@@ -19,7 +19,7 @@ class ContactController extends AbstractController
         private readonly MailerInterface $mailer,
         private readonly HttpClientInterface $httpClient,
         private readonly LoggerInterface $logger,
-        private readonly string $turnstileSecretKey,
+        private readonly ?string $turnstileSecretKey,
         private readonly string $mailFrom,
         private readonly string $contactEmail,
     ) {}

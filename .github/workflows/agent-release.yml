@@ -19,7 +19,7 @@ jobs:
       version: ${{ steps.version.outputs.current }}
       changed: ${{ steps.version.outputs.changed }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 2
 
@@ -58,9 +58,9 @@ jobs:
             pkg-target: node20-linux-x64
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 20
           cache: npm
@@ -92,7 +92,7 @@ jobs:
 
       - name: Upload artifact (macOS)
         if: startsWith(matrix.target, 'macos-')
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: storno-agent-${{ matrix.target }}
           path: |
@@ -101,14 +101,14 @@ jobs:
 
       - name: Upload artifact (Windows)
         if: matrix.target == 'win-x64'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: storno-agent-${{ matrix.target }}
           path: agent/build/storno-agent-win-x64.exe
 
       - name: Upload artifact (Linux)
         if: matrix.target == 'linux-x64'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: storno-agent-${{ matrix.target }}
           path: agent/build/storno-agent-linux-x64
@@ -122,9 +122,9 @@ jobs:
       contents: write
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
 
