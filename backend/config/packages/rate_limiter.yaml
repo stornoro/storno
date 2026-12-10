@@ -68,6 +68,14 @@ framework:
             policy: 'sliding_window'
             limit: 999999
             interval: '1 minute'
+        telemetry_instance:
+            policy: 'sliding_window'
+            limit: 999999
+            interval: '1 minute'
+        telemetry_new_instance:
+            policy: 'sliding_window'
+            limit: 999999
+            interval: '1 minute'
         document_email_free:
             policy: 'sliding_window'
             limit: 999999
@@ -197,6 +205,14 @@ when@prod:
                 policy: 'sliding_window'
                 limit: 10
                 interval: '1 hour'
+            telemetry_instance:
+                policy: 'sliding_window'
+                limit: 30
+                interval: '1 hour'
+            telemetry_new_instance:
+                policy: 'sliding_window'
+                limit: !php/const App\Service\Telemetry\NewInstanceGate::MAX_NEW_PER_IP_PER_DAY
+                interval: '24 hours'
             document_email_free:
                 policy: 'sliding_window'
                 limit: 10

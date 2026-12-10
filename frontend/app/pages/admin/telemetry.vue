@@ -152,6 +152,166 @@
         </template>
       </UCard>
     </div>
+
+    <!-- Self-hosted instances. Loads on its own, so a failure here never blanks the page above. -->
+    <div class="shrink-0 space-y-4 mt-6">
+      <div>
+        <h2 class="text-lg font-semibold">{{ $t('admin.telemetryInstances') }}</h2>
+        <p class="text-sm text-muted">{{ $t('admin.telemetryInstancesDescription') }}</p>
+        <p class="text-sm text-muted">{{ $t('admin.telemetryInstancesNote') }}</p>
+      </div>
+
+      <div v-if="instancesLoading" class="flex justify-center py-8">
+        <UIcon name="i-lucide-loader-2" class="animate-spin text-2xl" />
+      </div>
+
+      <UCard v-else-if="instancesFailed" class="shrink-0">
+        <div class="flex items-center justify-between gap-4 flex-wrap">
+          <p class="text-sm text-error">{{ $t('admin.telemetryInstancesLoadFailed') }}</p>
+          <UButton
+            icon="i-lucide-refresh-cw"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            :label="$t('admin.telemetryInstancesRetry')"
+            @click="loadInstances"
+          />
+        </div>
+      </UCard>
+
+      <UCard v-else-if="!instances || !instances.instances.length" class="shrink-0">
+        <div class="flex flex-col items-center text-center gap-2 py-6">
+          <UIcon name="i-lucide-server-off" class="text-3xl text-muted" />
+          <p class="font-medium">{{ $t('admin.telemetryInstancesEmpty') }}</p>
+          <p class="text-sm text-muted max-w-xl">{{ $t('admin.telemetryInstancesEmptyHint') }}</p>
+        </div>
+      </UCard>
+
+      <template v-else>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <UCard class="shrink-0">
+            <div class="text-sm text-muted">{{ $t('admin.telemetryInstancesTotal') }}</div>
+            <div class="text-3xl font-bold mt-1">{{ instances.summary.total.toLocaleString(intlLocale) }}</div>
+          </UCard>
+          <UCard class="shrink-0">
+            <div class="text-sm text-muted">{{ $t('admin.telemetryInstancesEstablished') }}</div>
+            <div class="text-3xl font-bold mt-1">{{ instances.summary.established.toLocaleString(intlLocale) }}</div>
+          </UCard>
+          <UCard class="shrink-0">
+            <div class="text-sm text-muted">{{ $t('admin.telemetryInstancesVerified') }}</div>
+            <div class="text-3xl font-bold mt-1">{{ instances.summary.verified.toLocaleString(intlLocale) }}</div>
+          </UCard>
+          <UCard class="shrink-0">
+            <div class="text-sm text-muted">{{ $t('admin.telemetryInstancesNew') }}</div>
+            <div class="text-3xl font-bold mt-1">{{ instances.summary.new.toLocaleString(intlLocale) }}</div>
+          </UCard>
+          <UCard class="shrink-0">
+            <div class="text-sm text-muted">{{ $t('admin.telemetryInstancesActive7d') }}</div>
+            <div class="text-3xl font-bold mt-1">{{ instances.summary.active7d.toLocaleString(intlLocale) }}</div>
+          </UCard>
+          <UCard class="shrink-0">
+            <div class="text-sm text-muted">{{ $t('admin.telemetryInstancesActive30d') }}</div>
+            <div class="text-3xl font-bold mt-1">{{ instances.summary.active30d.toLocaleString(intlLocale) }}</div>
+          </UCard>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <UCard class="shrink-0">
+            <template #header>
+              <h3 class="font-semibold">{{ $t('admin.telemetryInstancesByVersion') }}</h3>
+            </template>
+            <div class="flex flex-wrap gap-3">
+              <div
+                v-for="v in instances.summary.byVersion"
+                :key="v.version"
+                class="flex items-center gap-2 px-3 py-2 rounded-lg bg-elevated"
+              >
+                <UBadge color="neutral" variant="subtle">{{ v.version }}</UBadge>
+                <span class="text-lg font-semibold tabular-nums">{{ v.count.toLocaleString(intlLocale) }}</span>
+              </div>
+            </div>
+          </UCard>
+
+          <UCard class="shrink-0">
+            <template #header>
+              <h3 class="font-semibold">{{ $t('admin.telemetryInstancesByEdition') }}</h3>
+            </template>
+            <div class="flex flex-wrap gap-3">
+              <div
+                v-for="e in instances.summary.byEdition"
+                :key="e.edition"
+                class="flex items-center gap-2 px-3 py-2 rounded-lg bg-elevated"
+              >
+                <UBadge :color="editionColor(e.edition)" variant="subtle">{{ e.edition }}</UBadge>
+                <span class="text-lg font-semibold tabular-nums">{{ e.count.toLocaleString(intlLocale) }}</span>
+              </div>
+            </div>
+          </UCard>
+        </div>
+
+        <UCard class="shrink-0">
+          <template #header>
+            <h3 class="font-semibold">{{ $t('admin.telemetryInstancesTable') }}</h3>
+          </template>
+          <UTable :data="instances.instances" :columns="instanceColumns">
+            <template #instanceId-cell="{ row }">
+              <span class="text-xs font-mono" :title="row.original.instanceId">{{ row.original.instanceId.slice(0, 8) }}</span>
+            </template>
+            <template #edition-cell="{ row }">
+              <UBadge :color="editionColor(row.original.edition)" variant="subtle">{{ row.original.edition }}</UBadge>
+            </template>
+            <template #status-cell="{ row }">
+              <div class="flex flex-wrap gap-1">
+                <UBadge
+                  :color="row.original.established ? 'info' : 'warning'"
+                  variant="subtle"
+                >
+                  {{ row.original.established ? $t('admin.telemetryInstancesEstablished') : $t('admin.telemetryInstancesNew') }}
+                </UBadge>
+                <UBadge v-if="row.original.verified" color="success" variant="subtle">
+                  {{ $t('admin.telemetryInstancesVerified') }}
+                </UBadge>
+              </div>
+            </template>
+            <template #daysReported-cell="{ row }">
+              <span class="tabular-nums">{{ row.original.daysReported.toLocaleString(intlLocale) }}</span>
+            </template>
+            <template #firstSeenAt-cell="{ row }">
+              <span class="text-sm text-muted">{{ formatDate(row.original.firstSeenAt) }}</span>
+            </template>
+            <template #lastSeenAt-cell="{ row }">
+              <span class="text-sm text-muted">{{ formatDate(row.original.lastSeenAt) }}</span>
+            </template>
+            <template #organizations-cell="{ row }">
+              <span class="tabular-nums">{{ row.original.counts.organizations.toLocaleString(intlLocale) }}</span>
+            </template>
+            <template #users-cell="{ row }">
+              <span class="tabular-nums">{{ row.original.counts.users.toLocaleString(intlLocale) }}</span>
+            </template>
+            <template #companies-cell="{ row }">
+              <span class="tabular-nums">{{ row.original.counts.companies.toLocaleString(intlLocale) }}</span>
+            </template>
+            <template #invoicesThisMonth-cell="{ row }">
+              <span class="tabular-nums">{{ row.original.counts.invoicesThisMonth.toLocaleString(intlLocale) }}</span>
+            </template>
+          </UTable>
+        </UCard>
+
+        <UCard class="shrink-0">
+          <template #header>
+            <h3 class="font-semibold">{{ $t('admin.telemetryInstancesEvents30d') }}</h3>
+          </template>
+          <UTable :data="instances.events30d" :columns="topEventsColumns">
+            <template #count-cell="{ row }">
+              <span class="font-semibold tabular-nums">{{ row.original.count.toLocaleString(intlLocale) }}</span>
+            </template>
+          </UTable>
+          <div v-if="!instances.events30d.length" class="text-muted text-center py-4">
+            {{ $t('common.noData') }}
+          </div>
+        </UCard>
+      </template>
+    </div>
     </template>
   </UDashboardPanel>
 </template>
@@ -298,6 +458,74 @@ async function loadEvents() {
     // Not authorized or error
   }
 }
+
+interface TelemetryInstancesResponse {
+  summary: {
+    total: number
+    established: number
+    verified: number
+    new: number
+    active7d: number
+    active30d: number
+    byVersion: { version: string; count: number }[]
+    byEdition: { edition: string; count: number }[]
+  }
+  instances: {
+    instanceId: string
+    edition: string
+    version: string
+    phpVersion: string
+    firstSeenAt: string
+    lastSeenAt: string
+    verified: boolean
+    daysReported: number
+    established: boolean
+    counts: {
+      organizations: number
+      users: number
+      companies: number
+      invoicesThisMonth: number
+    }
+  }[]
+  events30d: { event: string; count: number }[]
+}
+
+const instances = ref<TelemetryInstancesResponse | null>(null)
+const instancesLoading = ref(true)
+const instancesFailed = ref(false)
+
+const instanceColumns = [
+  { accessorKey: 'instanceId', header: $t('admin.telemetryInstanceId') },
+  { accessorKey: 'edition', header: $t('admin.telemetryInstanceEdition') },
+  { id: 'status', header: $t('admin.telemetryInstanceStatus') },
+  { id: 'daysReported', header: $t('admin.telemetryInstanceDaysReported') },
+  { accessorKey: 'version', header: $t('admin.telemetryInstanceVersion') },
+  { accessorKey: 'phpVersion', header: $t('admin.telemetryInstancePhp') },
+  { accessorKey: 'firstSeenAt', header: $t('admin.telemetryInstanceFirstSeen') },
+  { accessorKey: 'lastSeenAt', header: $t('admin.telemetryInstanceLastSeen') },
+  { id: 'organizations', header: $t('admin.telemetryInstanceOrganizations') },
+  { id: 'users', header: $t('admin.telemetryInstanceUsers') },
+  { id: 'companies', header: $t('admin.telemetryInstanceCompanies') },
+  { id: 'invoicesThisMonth', header: $t('admin.telemetryInstanceInvoicesThisMonth') },
+]
+
+function editionColor(edition: string): BadgeColor {
+  return edition === 'licensed' ? 'success' : 'neutral'
+}
+
+async function loadInstances() {
+  instancesLoading.value = true
+  instancesFailed.value = false
+  try {
+    instances.value = await get<TelemetryInstancesResponse>('/v1/admin/telemetry/instances')
+  } catch {
+    instancesFailed.value = true
+  } finally {
+    instancesLoading.value = false
+  }
+}
+
+onMounted(loadInstances)
 
 watch(eventsPage, () => loadEvents())
 watch([filterEvent, filterPlatform], () => {
