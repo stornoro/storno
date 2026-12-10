@@ -70,7 +70,7 @@ jobs:
 
       # Pushed by digest only, with no tag. The manifest job below puts both platforms under
       # the release tags, so `latest` never points at a half-built release.
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         id: build
         with:
           context: ./${{ matrix.service }}
