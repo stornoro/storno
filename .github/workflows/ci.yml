@@ -63,7 +63,7 @@ jobs:
         working-directory: backend
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -85,7 +85,7 @@ jobs:
         id: composer-cache
         run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ${{ steps.composer-cache.outputs.dir }}
           key: composer-${{ runner.os }}-${{ hashFiles('backend/composer.lock') }}
@@ -135,7 +135,7 @@ jobs:
         working-directory: backend
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -151,7 +151,7 @@ jobs:
         id: composer-cache
         run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ${{ steps.composer-cache.outputs.dir }}
           key: composer-${{ runner.os }}-${{ hashFiles('backend/composer.lock') }}
@@ -176,13 +176,10 @@ jobs:
       - name: Validate Doctrine mapping
         run: php bin/console doctrine:schema:validate --skip-sync
 
-      # Advisory. Fails today: several controllers type a constructor argument
-      # as string while the config passes null when the env var is empty
-      # (ContactController $turnstileSecretKey is the first one reported).
-      # Make it blocking once those are fixed.
-      - name: Lint the service container (advisory)
-        continue-on-error: true
-        run: php bin/console lint:container
+      # Blocking. Catches a constructor argument typed string that gets null
+      # when its optional env var is empty.
+      - name: Lint the service container
+        run: php -d memory_limit=-1 bin/console lint:container
 
       # Blocking, and through workflow_call it also holds back a deploy. Two
       # api-platform/core advisories that only 4.x fixes are ignored by id in
@@ -201,14 +198,14 @@ jobs:
         working-directory: frontend
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       # Node 22. Some locked packages require it, and on Node 20 npm ci
       # rejects the lock file as out of sync. frontend/Dockerfile still
       # builds on node:20-alpine.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -217,10 +214,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Advisory. Reports 138 type errors today. Make it blocking once the
-      # count is zero.
-      - name: Typecheck (advisory)
-        continue-on-error: true
+      # Blocking. The count reached zero in December 2026.
+      - name: Typecheck
         run: npx nuxi typecheck
 
       # Same heap limit as frontend/Dockerfile.

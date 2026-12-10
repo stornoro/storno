@@ -19,7 +19,7 @@ class StripeAppWebhookController extends AbstractController
         private readonly StripeAppTokenRepository $tokenRepository,
         private readonly StripeAppInvoiceService $invoiceService,
         private readonly LoggerInterface $logger,
-        private readonly string $stripeAppWebhookSecret,
+        private readonly ?string $stripeAppWebhookSecret,
     ) {}
 
     #[Route('/webhook/stripe-app', name: 'webhook_stripe_app', methods: ['POST'])]
