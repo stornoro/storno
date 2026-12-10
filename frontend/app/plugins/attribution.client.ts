@@ -41,4 +41,23 @@ export default defineNuxtPlugin(() => {
   if (Object.keys(found).length > 0) {
     utm.value = { ...found, landing: window.location.origin + window.location.pathname }
   }
+
+  // First touch, written once: the outside page that sent the visitor and the
+  // first page they opened. Sign-ups with no ad click otherwise all show
+  // app.storno.ro as referrer, so search, partner sites and guides look alike.
+  const firstTouch = useCookie<Record<string, string> | null>('storno_ft', { maxAge: ninetyDays, path: '/', sameSite: 'lax', domain, default: () => null })
+  if (!firstTouch.value) {
+    const touch: Record<string, string> = { landing: (window.location.origin + window.location.pathname).slice(0, 200) }
+    try {
+      const own = domain ?? host
+      const ref = document.referrer ? new URL(document.referrer) : null
+      if (ref && ref.hostname !== own && !ref.hostname.endsWith('.' + own)) {
+        touch.referrer = (ref.origin + ref.pathname).slice(0, 200)
+      }
+    }
+    catch {
+      // malformed referrer: keep the landing page only
+    }
+    firstTouch.value = touch
+  }
 })
