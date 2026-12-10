@@ -49,6 +49,11 @@ services:
       META_CAPI_ACCESS_TOKEN: ${META_CAPI_ACCESS_TOKEN:-}
       STORAGE_ENCRYPTION_KEY: ${STORAGE_ENCRYPTION_KEY:-}
       REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-1}
+      # Daily anonymous report to storno.ro. TELEMETRY_ENABLED=false turns it off.
+      TELEMETRY_ENABLED: ${TELEMETRY_ENABLED:-true}
+      TELEMETRY_URL: ${TELEMETRY_URL:-https://api.storno.ro}
+      # Encrypt ANAF tokens and TOTP secrets left in plain text by an older release, at start.
+      ENCRYPT_SECRETS_ON_START: ${ENCRYPT_SECRETS_ON_START:-1}
       FIREBASE_CREDENTIALS: ${FIREBASE_CREDENTIALS:-}
       # Default relay when the variable is absent; an explicit empty value disables
       # the relay so the instance sends through its own FIREBASE_CREDENTIALS.
