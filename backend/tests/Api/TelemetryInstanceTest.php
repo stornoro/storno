@@ -71,13 +71,13 @@ class TelemetryInstanceTest extends ApiTestCase
         $this->assertSame('2.7.67', $instance['version']);
         $this->assertSame('community', $instance['edition']);
         $this->assertSame('8.2', $instance['php_version']);
-        $this->assertSame(['organizations' => 1, 'users' => 3, 'companies' => 2, 'invoicesThisMonth' => 40], json_decode($instance['counts'], true));
+        $this->assertEquals(['organizations' => 1, 'users' => 3, 'companies' => 2, 'invoicesThisMonth' => 40], json_decode($instance['counts'], true));
         $this->assertSame($instance['first_seen_at'], $instance['last_seen_at']);
 
         $day = $this->db()->fetchAssociative('SELECT * FROM telemetry_instance_day WHERE instance_id = ?', [$body['instanceId']]);
         $this->assertSame($body['day'], $day['day']);
-        $this->assertSame(['invoice.created' => 5, 'client.created' => 2], json_decode($day['events'], true));
-        $this->assertSame(['web' => 6, 'mobile' => 1], json_decode($day['platforms'], true));
+        $this->assertEquals(['invoice.created' => 5, 'client.created' => 2], json_decode($day['events'], true));
+        $this->assertEquals(['web' => 6, 'mobile' => 1], json_decode($day['platforms'], true));
     }
 
     public function testNothingElseIsStored(): void

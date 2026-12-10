@@ -19,10 +19,12 @@ class Kernel extends BaseKernel
         if (!$booted) {
             // Entities seal and open their secret columns through a static codec, so it needs the key
             // before the first entity is hydrated.
-            $key = $this->getContainer()->getParameter('app.column_secret_key');
+            // A container compiled before this parameter existed is still in use between a code
+            // pull and the cache rebuild, so its absence must not stop the boot.
+            $container = $this->getContainer();
+            $key = $container->hasParameter('app.column_secret_key') ? $container->getParameter('app.column_secret_key') : null;
             ColumnSecret::configure(\is_string($key) ? $key : null);
 
-            $container = $this->getContainer();
             SafeError::setLogger(static fn () => $container->has('app.error_logger') ? $container->get('app.error_logger') : null);
         }
     }
