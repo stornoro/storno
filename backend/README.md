@@ -100,6 +100,7 @@ Multi-stage build: PHP 8.2-FPM + Nginx + Supervisor on Alpine. Includes Java 17 
 | `AWS_ACCESS_KEY_ID` | — | AWS access key |
 | `AWS_SECRET_ACCESS_KEY` | — | AWS secret key |
 | `STORAGE_ENCRYPTION_KEY` | — | Encryption key for stored credentials, ANAF tokens and TOTP secrets. Do not change it once set |
+| `ENCRYPT_SECRETS_ON_START` | `1` | Read by the container entrypoint. Encrypts ANAF tokens and TOTP secrets left in plain text by an older release (`app:security:encrypt-secrets --on-start`). `0` turns it off |
 
 ### Queue & Cache
 

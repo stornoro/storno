@@ -11,6 +11,7 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 #[AsCommand(
     name: 'app:security:encrypt-secrets',
@@ -32,16 +33,28 @@ class EncryptSecretsCommand extends Command
     /** Sealed values longer than this do not fit user_totp_secret.secret and are left plain. */
     private const MAX_LENGTH = ['user_totp_secret.secret' => 255];
 
-    public function __construct(private readonly Connection $connection)
-    {
+    /** Values the env templates ship with. A key left at one of these was never really chosen. */
+    private const PLACEHOLDER_KEYS = ['change_me', 'CHANGE_ME_RUN_openssl_rand_hex_32'];
+
+    public function __construct(
+        private readonly Connection $connection,
+        #[Autowire('%app.column_secret_key%')]
+        private readonly ?string $masterKey = null,
+    ) {
         parent::__construct();
+    }
+
+    public static function isPlaceholderKey(?string $key): bool
+    {
+        return $key !== null && \in_array(trim($key), self::PLACEHOLDER_KEYS, true);
     }
 
     protected function configure(): void
     {
         $this
             ->addOption('decrypt', null, InputOption::VALUE_NONE, 'Write the values back as plain text (before changing STORAGE_ENCRYPTION_KEY or rolling back to an older release)')
-            ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Count what would change, write nothing');
+            ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Count what would change, write nothing')
+            ->addOption('on-start', null, InputOption::VALUE_NONE, 'For the container start: one summary line, and exit 0 without writing when there is no key, the key is a template placeholder or the database is not ready');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -50,18 +63,54 @@ class EncryptSecretsCommand extends Command
         $decrypt = (bool) $input->getOption('decrypt');
         $dryRun = (bool) $input->getOption('dry-run');
 
+        $onStart = (bool) $input->getOption('on-start');
+
+        if ($onStart && $decrypt) {
+            $err->writeln('<error>--on-start only encrypts. Run --decrypt by hand.</error>');
+
+            return Command::INVALID;
+        }
+
         if (!ColumnSecret::isEnabled()) {
+            if ($onStart) {
+                $output->writeln('Secrets at rest: STORAGE_ENCRYPTION_KEY is not set, ANAF tokens and TOTP secrets stay plain text.');
+
+                return Command::SUCCESS;
+            }
             $err->writeln('<error>STORAGE_ENCRYPTION_KEY is not set. Set it first; without a key the columns stay plain text.</error>');
 
             return Command::FAILURE;
         }
 
+        // A key still at the template value would be replaced one day, and every value sealed
+        // with it would stop opening. Rows written from now on are sealed either way; the
+        // automatic pass does not add the old ones to that.
+        if ($onStart && self::isPlaceholderKey($this->masterKey)) {
+            $output->writeln('Secrets at rest: STORAGE_ENCRYPTION_KEY is still the template placeholder, existing rows were left as they are. Run app:security:encrypt-secrets --decrypt, set a real key, restart, and they are encrypted on the next start.');
+
+            return Command::SUCCESS;
+        }
+
         $rows = [];
-        foreach (self::COLUMNS as $table => $columns) {
-            $select = implode(', ', array_keys($columns));
-            foreach ($this->connection->iterateAssociative("SELECT id, $select FROM $table") as $row) {
-                $rows[] = [$table, $row];
+        try {
+            foreach (self::COLUMNS as $table => $columns) {
+                $select = implode(', ', array_keys($columns));
+                foreach ($this->connection->iterateAssociative("SELECT id, $select FROM $table") as $row) {
+                    $rows[] = [$table, $row];
+                }
             }
+        } catch (\Doctrine\DBAL\Exception $e) {
+            if (!$onStart) {
+                throw $e;
+            }
+            // First start of a new install (no tables yet) or a database that is not up.
+            $output->writeln('Secrets at rest: the database is not ready, nothing was encrypted. The next start tries again.');
+
+            return Command::SUCCESS;
+        }
+
+        if ($onStart) {
+            $err = new \Symfony\Component\Console\Output\NullOutput();
         }
 
         $err->writeln(sprintf(
@@ -120,7 +169,13 @@ class EncryptSecretsCommand extends Command
             } else {
                 ++$changed;
                 if (!$dryRun) {
-                    $this->connection->update($table, $update, ['id' => $row['id']]);
+                    // Only where the column still holds what was read: a token refreshed by the
+                    // application in the meantime is already sealed and must not be overwritten.
+                    $criteria = ['id' => $row['id']];
+                    foreach (array_keys($update) as $column) {
+                        $criteria[$column] = $row[$column];
+                    }
+                    $this->connection->update($table, $update, $criteria);
                 }
             }
 
@@ -130,9 +185,10 @@ class EncryptSecretsCommand extends Command
 
         $bar->finish();
         $err->writeln('');
-        $output->writeln(sprintf('%s: %d rows changed, %d skipped, %d values failed.', $dryRun ? 'Dry run' : 'Done', $changed, $skipped, $failed));
+        $output->writeln(sprintf('%s%s: %d rows changed, %d skipped, %d values failed.', $onStart ? 'Secrets at rest. ' : '', $dryRun ? 'Dry run' : 'Done', $changed, $skipped, $failed));
 
-        return $failed > 0 ? Command::FAILURE : Command::SUCCESS;
+        // A value that failed stays as it was and keeps working; the container start goes on.
+        return $failed > 0 && !$onStart ? Command::FAILURE : Command::SUCCESS;
     }
 
     private static function printableId(mixed $id): string

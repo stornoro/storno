@@ -86,7 +86,11 @@ backend:
     BILLING_COMPANY_ID: ""
 
     # ── Storage ──────────────────────────────────────────────────────────────
+    # Protects stored credentials, ANAF tokens and TOTP secrets. Keep a copy outside the
+    # cluster. Empty leaves those columns in plain text.
     STORAGE_ENCRYPTION_KEY: ""
+    # Encrypt ANAF tokens and TOTP secrets left in plain text by an older release, at start.
+    ENCRYPT_SECRETS_ON_START: "1"
 
     # ── AWS S3 ───────────────────────────────────────────────────────────────
     AWS_S3_BUCKET: "storno-documents"
@@ -114,6 +118,11 @@ backend:
 
     # ── Registration ─────────────────────────────────────────────────────────
     REGISTRATION_ENABLED: "1"
+
+    # ── Telemetry ────────────────────────────────────────────────────────────
+    # Daily report of counts only to storno.ro. "false" turns it off.
+    TELEMETRY_ENABLED: "true"
+    TELEMETRY_URL: "https://api.storno.ro"
 
     # ── Binary paths (baked into the container image) ────────────────────────
     WKHTMLTOPDF_PATH: "/usr/bin/wkhtmltopdf"
