@@ -82,7 +82,7 @@ const syncIntervalLabel = computed(() => {
   const seconds = authStore.plan?.features?.syncIntervalSeconds
   if (!seconds) return ''
   if (seconds >= 86400) return $t('plan.syncDaily')
-  if (seconds >= 3600) { const h = Math.round(seconds / 3600); return $t('plan.syncHours', h, { count: h }) }
+  if (seconds >= 3600) { const h = Math.round(seconds / 3600); return $t('plan.syncHours', { count: h }, h) }
   return $t('plan.syncMinutes', { minutes: Math.round(seconds / 60) })
 })
 
@@ -194,7 +194,7 @@ function formatDate(date: string) {
               <UIcon name="i-lucide-clock" class="text-warning-500 shrink-0" />
               <div>
                 <div class="font-medium text-warning-700 dark:text-warning-300">
-                  {{ $t('plan.trialDaysLeft', authStore.plan?.trialDaysLeft ?? 0, { count: authStore.plan?.trialDaysLeft ?? 0 }) }}
+                  {{ $t('plan.trialDaysLeft', { count: authStore.plan?.trialDaysLeft ?? 0 }, authStore.plan?.trialDaysLeft ?? 0) }}
                 </div>
                 <div class="text-sm text-warning-600 dark:text-warning-400">
                   {{ $t('plan.trialEndsAt') }}: {{ authStore.plan?.trialEndsAt ? formatDate(authStore.plan.trialEndsAt) : '' }}

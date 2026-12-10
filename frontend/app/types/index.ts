@@ -43,6 +43,7 @@ export interface PlanFeatures {
   webhooks: boolean
   selfHostingLicense: boolean
   prioritySupport: boolean
+  whiteLabel: boolean
 }
 
 export interface PlanStatus {
@@ -73,6 +74,7 @@ export interface User {
   email: string
   firstName: string | null
   lastName: string | null
+  fullName?: string
   phone: string | null
   locale: string
   timezone: string

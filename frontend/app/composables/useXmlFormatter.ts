@@ -73,8 +73,9 @@ export function useXmlFormatter() {
       }
 
       // Single text child — inline it
-      if (meaningfulChildren.length === 1 && meaningfulChildren[0].nodeType === Node.TEXT_NODE) {
-        const text = meaningfulChildren[0].textContent?.trim() ?? ''
+      const onlyChild = meaningfulChildren[0]
+      if (meaningfulChildren.length === 1 && onlyChild?.nodeType === Node.TEXT_NODE) {
+        const text = onlyChild.textContent?.trim() ?? ''
         return `${indent}<${tagName}${attrs}>${text}</${tagName}>\n`
       }
 

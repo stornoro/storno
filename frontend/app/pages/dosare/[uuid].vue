@@ -40,6 +40,7 @@ const partySearch = ref('')
 const partyOptions = ref<Client[]>([])
 const partyLoading = ref(false)
 const partyPick = ref<string | null>(null)
+const partyRadioItems = computed(() => partyOptions.value.map(c => ({ value: c.id as string | null, label: c.name, description: c.cui || c.cnp || '' })))
 const relatedCard = ref<{ reload: () => Promise<void> } | null>(null)
 let partyTimer: ReturnType<typeof setTimeout> | null = null
 async function searchParty() {
@@ -745,7 +746,7 @@ function summaryFor(doc: SpvDocument): string {
           <div class="space-y-3">
             <p class="text-sm text-muted">{{ $t('dosare.party.linkHelp') }}</p>
             <UInput v-model="partySearch" icon="i-lucide-search" :placeholder="$t('dosare.party.pick')" :loading="partyLoading" class="w-full" />
-            <URadioGroup v-model="partyPick" :items="partyOptions.map(c => ({ value: c.id, label: c.name, description: c.cui || c.cnp || '' }))" />
+            <URadioGroup v-model="partyPick" :items="partyRadioItems" />
             <p v-if="!partyLoading && !partyOptions.length" class="text-sm text-muted">—</p>
           </div>
         </template>

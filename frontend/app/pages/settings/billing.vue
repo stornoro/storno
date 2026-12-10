@@ -13,6 +13,11 @@ useHead({ title: $t('settings.billingPage.title') })
 const billingStore = useBillingStore()
 const toast = useToast()
 
+// A template cannot reach `document`, so the inline handler this replaces threw on click.
+function scrollToPlans() {
+  document.getElementById('plans-section')?.scrollIntoView({ behavior: 'smooth' })
+}
+
 const cancellationModalOpen = ref(false)
 const resumeModalOpen = ref(false)
 const changePlanModalOpen = ref(false)
@@ -270,7 +275,7 @@ const intervalItems = computed(() => [
             size="lg"
             icon="i-lucide-sparkles"
             class="shrink-0"
-            @click="document.getElementById('plans-section')?.scrollIntoView({ behavior: 'smooth' })"
+            @click="scrollToPlans"
           >
             {{ $t('settings.billingPage.choosePlan') }}
           </UButton>
@@ -309,7 +314,7 @@ const intervalItems = computed(() => [
             <div v-if="billingStore.isTrial" class="rounded-lg bg-warning-50 dark:bg-warning-950/20 p-3 border border-warning-200 dark:border-warning-800 mt-2">
               <div class="flex items-center gap-2 text-sm text-warning-700 dark:text-warning-300">
                 <UIcon name="i-lucide-clock" class="shrink-0" />
-                {{ $t('plan.trialDaysLeft', billingStore.billing?.trialDaysLeft ?? 0, { count: billingStore.billing?.trialDaysLeft ?? 0 }) }}
+                {{ $t('plan.trialDaysLeft', { count: billingStore.billing?.trialDaysLeft ?? 0 }, billingStore.billing?.trialDaysLeft ?? 0) }}
               </div>
             </div>
 

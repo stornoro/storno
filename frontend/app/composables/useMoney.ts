@@ -1,4 +1,5 @@
-type SupportedCurrency = 'RON' | 'EUR' | 'USD' | 'GBP'
+// Documents carry the currency as a plain ISO code from the API, so any string is accepted.
+type SupportedCurrency = string
 
 interface FormatMoneyOptions {
   /** Currency code. Defaults to 'RON'. */

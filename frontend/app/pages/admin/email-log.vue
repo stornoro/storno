@@ -140,6 +140,7 @@
 </template>
 
 <script setup lang="ts">
+import type { BadgeColor } from '~/types/ui'
 definePageMeta({ middleware: ['auth', 'admin'] })
 
 interface EmailLogEntry {
@@ -217,7 +218,7 @@ const statusOptions = computed(() => [
   { label: $t('admin.emailLog.statuses.skipped_test'), value: 'skipped_test' },
 ])
 
-function statusColor(status: string): string {
+function statusColor(status: string): BadgeColor {
   switch (status) {
     case 'sent': return 'success'
     case 'failed': return 'error'
@@ -229,7 +230,7 @@ function statusColor(status: string): string {
   }
 }
 
-function categoryColor(category: string): string {
+function categoryColor(category: string): BadgeColor {
   switch (category) {
     case 'dunning':
     case 'trial_expiration':

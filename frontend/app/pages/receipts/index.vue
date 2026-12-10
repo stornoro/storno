@@ -300,7 +300,7 @@ onMounted(() => {
             </template>
           </UPopover>
           <UTooltip :kbds="['C', 'B']">
-            <UButton v-if="can(P.INVOICE_CREATE)" icon="i-lucide-plus" @click="openCreateSlideover">
+            <UButton v-if="can(P.INVOICE_CREATE)" icon="i-lucide-plus" @click="openCreateSlideover()">
               {{ $t('receipts.newReceipt') }}
             </UButton>
           </UTooltip>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { SelectOption } from '~/types/ui'
 import type { Product, NcCode, CpvCode } from '~/types'
 
 definePageMeta({ middleware: 'auth' })
@@ -126,7 +127,7 @@ async function saveNewCategory() {
 
 // ── NC Code search ──────────────────────────────────────────────────
 const ncCodeSearchTerm = ref('')
-const ncCodeSearchResults = ref<{ label: string, value: string }[]>([])
+const ncCodeSearchResults = ref<SelectOption[]>([])
 const ncCodeLoading = ref(false)
 
 const _doNcSearch = useDebounceFn(async (term: string) => {
@@ -162,7 +163,7 @@ watch(ncCodeSearchTerm, (val) => {
 
 // ── CPV Code search ─────────────────────────────────────────────────
 const cpvCodeSearchTerm = ref('')
-const cpvCodeSearchResults = ref<{ label: string, value: string }[]>([])
+const cpvCodeSearchResults = ref<SelectOption[]>([])
 const cpvCodeLoading = ref(false)
 
 const _doCpvSearch = useDebounceFn(async (term: string) => {
@@ -386,8 +387,9 @@ function openEdit(product: Product) {
   if (product.ncCode) {
     ncCodeSearchResults.value = [{ label: product.ncCode, value: product.ncCode }]
     get<NcCode[]>('/v1/nc-codes', { search: product.ncCode, limit: 1 }).then((results) => {
-      if (results.length) {
-        ncCodeSearchResults.value = [{ label: `${results[0].cod} - ${results[0].denumire}`, value: results[0].cod }]
+      const first = results[0]
+      if (first) {
+        ncCodeSearchResults.value = [{ label: `${first.cod} - ${first.denumire}`, value: first.cod }]
       }
     }).catch(() => {})
   }
@@ -398,8 +400,9 @@ function openEdit(product: Product) {
   if (product.cpvCode) {
     cpvCodeSearchResults.value = [{ label: product.cpvCode, value: product.cpvCode }]
     get<CpvCode[]>('/v1/cpv-codes', { search: product.cpvCode, limit: 1 }).then((results) => {
-      if (results.length) {
-        cpvCodeSearchResults.value = [{ label: `${results[0].cod} - ${results[0].denumire}`, value: results[0].cod }]
+      const first = results[0]
+      if (first) {
+        cpvCodeSearchResults.value = [{ label: `${first.cod} - ${first.denumire}`, value: first.cod }]
       }
     }).catch(() => {})
   }

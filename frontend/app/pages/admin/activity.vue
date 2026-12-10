@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { BadgeColor } from '~/types/ui'
 definePageMeta({ middleware: ['auth', 'admin'] })
 
 const { t: $t } = useI18n()
@@ -23,8 +24,8 @@ const columns = [
   { accessorKey: 'lastActiveAt', header: $t('admin.activity.lastActive') },
 ]
 
-function planColor(plan: string): string {
-  const colors: Record<string, string> = {
+function planColor(plan: string): BadgeColor {
+  const colors: Record<string, BadgeColor> = {
     freemium: 'neutral',
     free: 'neutral',
     starter: 'info',

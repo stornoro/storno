@@ -50,7 +50,7 @@ export function resolveInvoiceTypeCode(
   // If all lines share a single special category, auto-set the type code
   if (categories.size === 1) {
     const only = [...categories][0]
-    const mapped = vatCategoryToTypeCode[only]
+    const mapped = only ? vatCategoryToTypeCode[only] : undefined
     if (mapped) return mapped
   }
 

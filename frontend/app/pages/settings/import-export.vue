@@ -768,9 +768,9 @@ onUnmounted(() => {
         <template #stats-cell="{ row }">
           <div v-if="row.original.status === 'processing' && progressMap[row.original.id]" class="space-y-1">
             <div class="flex items-center gap-2 text-xs">
-              <span class="text-green-600">+{{ progressMap[row.original.id].created }}</span>
-              <span class="text-blue-600">~{{ progressMap[row.original.id].updated }}</span>
-              <span v-if="progressMap[row.original.id].errors > 0" class="text-red-600">!{{ progressMap[row.original.id].errors }}</span>
+              <span class="text-green-600">+{{ progressMap[row.original.id]?.created }}</span>
+              <span class="text-blue-600">~{{ progressMap[row.original.id]?.updated }}</span>
+              <span v-if="(progressMap[row.original.id]?.errors ?? 0) > 0" class="text-red-600">!{{ progressMap[row.original.id]?.errors }}</span>
               <span class="text-(--ui-text-muted)">{{ progressPercent(row.original.id) }}%</span>
             </div>
             <div class="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-1.5">

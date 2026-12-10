@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { SelectOption } from '~/types/ui'
 import type { StorageProvider } from '~/types'
 
 definePageMeta({ middleware: 'auth' })
@@ -32,7 +33,7 @@ const form = ref({
   isActive: true,
 })
 
-const providerOptions = computed(() =>
+const providerOptions = computed<SelectOption[]>(() =>
   providers.value.map(p => ({ label: p.name, value: p.value })),
 )
 

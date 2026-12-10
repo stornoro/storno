@@ -13,7 +13,7 @@
         <div class="flex items-center gap-3">
           <UButton icon="i-lucide-arrow-left" variant="ghost" to="/products" />
           <h1 class="text-2xl font-bold">{{ product.name }}</h1>
-          <UBadge v-if="product.source" color="blue" variant="subtle">
+          <UBadge v-if="product.source" color="info" variant="subtle">
             {{ $t(`common.sources.${product.source}`, product.source) }}
           </UBadge>
         </div>

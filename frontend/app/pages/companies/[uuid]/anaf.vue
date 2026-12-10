@@ -523,6 +523,7 @@
 </template>
 
 <script setup lang="ts">
+import type { SelectOption } from '~/types/ui'
 import type { AnafToken, AnafStatus, AgentCertificate, AgentMonitorEntry } from '~/types'
 
 definePageMeta({ middleware: 'auth' })
@@ -796,7 +797,7 @@ const maxCompanies = computed(() => {
   return max
 })
 
-const companyOptions = computed(() => {
+const companyOptions = computed<SelectOption[]>(() => {
   const alreadyValidated = cifTokenToValidate.value?.validatedCifs ?? []
   return companyStore.companies
     .filter(c => !alreadyValidated.includes(c.cif))

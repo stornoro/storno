@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { SelectOption } from '~/types/ui'
 import type { Client } from '~/types'
 
 const open = defineModel<boolean>('open', { default: false })
@@ -29,6 +30,7 @@ const steps = computed(() => [
 // ── Step 1: Client ─────────────────────────────────────────────────
 const { clients, clientOptions, onClientSearch, loadClients } = useClientSearch()
 const selectedClientId = ref<string | null>(null)
+const clientSelectOptions = computed<SelectOption[]>(() => clientOptions.value)
 const showNewClientForm = ref(false)
 const creatingClient = ref(false)
 const newClientError = ref('')
@@ -330,7 +332,7 @@ const formatMoney = (val: number) =>
           <UFormField :label="$t('onboarding.wizard.clientLabel')">
             <USelectMenu
               v-model="selectedClientId"
-              :items="clientOptions"
+              :items="clientSelectOptions"
               value-key="value"
               :placeholder="$t('onboarding.wizard.searchClient')"
               :search-input="{ placeholder: $t('onboarding.wizard.searchClient') }"

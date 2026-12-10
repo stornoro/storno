@@ -1,16 +1,18 @@
-declare global {
-  interface Window {
-    google?: {
-      accounts: {
-        id: {
-          initialize: (config: any) => void
-          prompt: (callback?: (notification: any) => void) => void
-          renderButton: (element: HTMLElement, config: any) => void
-          cancel: () => void
-        }
-      }
+// Not declared on Window: @nuxt/scripts already types window.google for Google Maps, and a second
+// declaration with another shape is a compile error.
+interface GoogleIdentityGlobal {
+  accounts: {
+    id: {
+      initialize: (config: any) => void
+      prompt: (callback?: (notification: any) => void) => void
+      renderButton: (element: HTMLElement, config: any) => void
+      cancel: () => void
     }
   }
+}
+
+function googleIdentity(): GoogleIdentityGlobal | undefined {
+  return (window as unknown as { google?: GoogleIdentityGlobal }).google
 }
 
 export function useGoogleOneTap() {
@@ -21,7 +23,7 @@ export function useGoogleOneTap() {
 
   function loadScript(): Promise<void> {
     return new Promise((resolve, reject) => {
-      if (window.google?.accounts?.id) {
+      if (googleIdentity()?.accounts?.id) {
         resolve()
         return
       }
@@ -49,7 +51,7 @@ export function useGoogleOneTap() {
     try {
       await loadScript()
 
-      window.google!.accounts.id.initialize({
+      googleIdentity()!.accounts.id.initialize({
         client_id: clientId,
         callback: handleCredential,
         auto_select: false,
@@ -96,7 +98,7 @@ export function useGoogleOneTap() {
     document.body.appendChild(container)
 
     // Render the official Google button (which always works)
-    window.google!.accounts.id.renderButton(container, {
+    googleIdentity()!.accounts.id.renderButton(container, {
       type: 'standard',
       size: 'large',
     })
@@ -119,7 +121,7 @@ export function useGoogleOneTap() {
 
   function prompt() {
     if (!isReady.value) return
-    window.google!.accounts.id.prompt((notification: any) => {
+    googleIdentity()!.accounts.id.prompt((notification: any) => {
       // If One Tap can't display, fall back to the button-based popup
       if (notification.isNotDisplayed?.() || notification.isSkippedMoment?.()) {
         signIn()
@@ -129,7 +131,7 @@ export function useGoogleOneTap() {
 
   function renderButton(element: HTMLElement, options?: any) {
     if (!isReady.value) return
-    window.google!.accounts.id.renderButton(element, {
+    googleIdentity()!.accounts.id.renderButton(element, {
       type: 'standard',
       theme: 'outline',
       size: 'large',

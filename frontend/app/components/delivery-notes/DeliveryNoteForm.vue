@@ -717,7 +717,7 @@ function localizeValidationMessage(message: string): string {
   const hashIndex = message.indexOf('#')
   if (hashIndex === -1) return message
   const parts = [message.substring(0, hashIndex).trim(), message.substring(hashIndex + 1).trim()]
-  return locale.value === 'en' ? parts[1] : parts[0]
+  return (locale.value === 'en' ? parts[1] : parts[0]) ?? message
 }
 
 interface LineForm {

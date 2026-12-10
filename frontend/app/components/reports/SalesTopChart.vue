@@ -175,8 +175,8 @@ const barChartOptions = computed(() => ({
     tooltip: {
       ...defaultChartOptions.value.plugins?.tooltip,
       callbacks: {
-        label: (ctx: { parsed: { x: number } }) =>
-          `  ${formatItemValue(ctx.parsed.x)}`,
+        label: (ctx: { parsed: { x: number | null } }) =>
+          `  ${formatItemValue(ctx.parsed.x ?? 0)}`,
       },
     },
   },

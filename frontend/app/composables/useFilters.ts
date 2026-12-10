@@ -1,3 +1,5 @@
+import type { LocationQueryRaw } from 'vue-router'
+
 /**
  * Filter state composable with URL query synchronisation.
  *
@@ -86,7 +88,7 @@ export function useFilters<T extends Record<string, any>>(defaults: T) {
 
   // ── Internal ──────────────────────────────────────────────────────
   function syncToUrl() {
-    const query: Record<string, string | undefined> = { ...route.query }
+    const query: LocationQueryRaw = { ...route.query }
 
     // Reset pagination when filters change
     delete query.page
@@ -101,7 +103,7 @@ export function useFilters<T extends Record<string, any>>(defaults: T) {
       }
     }
 
-    router.replace({ query: query as Record<string, string> })
+    router.replace({ query })
   }
 
   return {

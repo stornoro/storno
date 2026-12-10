@@ -1123,7 +1123,7 @@ const documentMenuItems = computed(() => [
 ])
 
 // ── Helpers ──────────────────────────────────────────────────────────
-function formatAmount(val: string | number | undefined) {
+function formatAmount(val: unknown) {
   if (!val) return '0.00'
   return Number(val).toLocaleString('ro-RO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
@@ -1273,7 +1273,7 @@ async function loadModalCerts() {
   try {
     agentCerts.value = await listCertificates()
     if (agentCerts.value.length === 1) {
-      selectedCertId.value = agentCerts.value[0].id
+      selectedCertId.value = agentCerts.value[0]?.id ?? null
     }
   } catch {
     agentCerts.value = []

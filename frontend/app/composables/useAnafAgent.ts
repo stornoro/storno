@@ -363,6 +363,7 @@ export function useAnafAgent() {
 
     for (let i = 0; i < prepared.items.length; i++) {
       const item = prepared.items[i]
+      if (!item) continue
       onProgress?.({ phase: 'signing', current: i + 1, total: prepared.items.length })
 
       try {

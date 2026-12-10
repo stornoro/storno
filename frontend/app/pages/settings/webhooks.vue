@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { BadgeColor } from '~/types/ui'
 import type { WebhookEndpoint, WebhookDelivery } from '~/types'
 
 definePageMeta({ middleware: ['auth', 'permissions'] })
@@ -198,8 +199,9 @@ async function openDeliveryDetail(delivery: WebhookDelivery) {
   }
 }
 
-function statusColor(status: string): string {
-  return { success: 'success', failed: 'error', retrying: 'warning', pending: 'info' }[status] || 'neutral'
+function statusColor(status: string): BadgeColor {
+  const colors: Record<string, BadgeColor> = { success: 'success', failed: 'error', retrying: 'warning', pending: 'info' }
+  return colors[status] || 'neutral'
 }
 
 function formatDate(date: string | null): string {

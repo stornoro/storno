@@ -43,6 +43,11 @@ const _useNotifications = () => {
     }
   }
 
+  // Falls back to the key when no i18n instance is reachable, like the resolvers below.
+  function $t(key: string): string {
+    return getTranslator()?.(key) ?? key
+  }
+
   function resolveTitle(n: BackendNotification): string {
     const key = n.data?.titleKey as string | undefined
     if (key) {
