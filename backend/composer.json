@@ -80,8 +80,17 @@
         "audit": {
             "abandoned": "report",
             "ignore": {
-                "PKSA-8kfs-m8zw-ggzs": "api-platform/core 3.x has no fix; needs the 4.x upgrade. Only LoginHistory is an API resource.",
-                "PKSA-3ncz-km6v-5vjr": "api-platform/core 3.x has no fix; needs the 4.x upgrade. Only LoginHistory is an API resource, read by its own user."
+                "PKSA-8kfs-m8zw-ggzs": "api-platform/core 3.x: needs the 4.4 upgrade. Only LoginHistory is an API resource.",
+                "PKSA-3ncz-km6v-5vjr": "api-platform/core 3.x: needs the 4.4 upgrade. Only LoginHistory is an API resource, read by its own user.",
+                "PKSA-7hp8-6jmc-8rnm": "api-platform/core 3.x: needs the 4.4 upgrade. Input DTOs: the only operation is a GET collection.",
+                "PKSA-xfg8-539h-2dnq": "api-platform/core 3.x: needs the 4.4 upgrade. Embedded resources: LoginHistory embeds none.",
+                "PKSA-73fb-bh12-j3mr": "api-platform/core 3.x: needs the 4.4 upgrade. Property-level security is not used.",
+                "PKSA-4tv9-q4tx-dtbw": "api-platform/core 3.x: needs the 4.4 upgrade. securityPostDenormalize is not used; no write operation.",
+                "PKSA-6qnp-f1m6-z5rd": "api-platform/core 3.x: needs the 4.4 upgrade. GraphQL is not installed.",
+                "PKSA-gnn4-pxdg-q76m": "GraphQL is not installed. Fixed in 3.4.17, which is locked; the published range is wrong.",
+                "PKSA-gs8r-6kz6-pp56": "GraphQL is not installed. Fixed in 3.4.17, which is locked; the published range is wrong.",
+                "PKSA-jms4-fggn-5mmn": "GraphQL is not installed.",
+                "PKSA-dsd6-6541-26zs": "Fixed since 3.1.3; the published range also matches every later version."
             }
         }
     },
