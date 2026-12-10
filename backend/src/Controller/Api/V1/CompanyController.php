@@ -311,12 +311,12 @@ class CompanyController extends AbstractController
                 if (count($invalid) > 0) {
                     return $this->json(['error' => 'Invalid module keys: ' . implode(', ', $invalid) . '. Allowed: ' . implode(', ', Company::ALL_MODULES)], Response::HTTP_BAD_REQUEST);
                 }
-                // When all modules are enabled, store null instead of the full array
+                // When exactly the default modules are enabled, store null instead of the list
                 $filtered = array_values(array_unique($value));
                 sort($filtered);
-                $allModules = Company::ALL_MODULES;
-                sort($allModules);
-                $company->setEnabledModules($filtered === $allModules ? null : $filtered);
+                $defaultModules = Company::defaultModules();
+                sort($defaultModules);
+                $company->setEnabledModules($filtered === $defaultModules ? null : $filtered);
             }
         }
 

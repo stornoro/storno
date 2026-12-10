@@ -54,6 +54,40 @@ class CompanyTest extends ApiTestCase
         $this->assertSame('0700000000', $data['phone']);
     }
 
+    public function testEnabledModulesAcceptsPos(): void
+    {
+        $this->login();
+        $id = $this->getFirstCompanyId();
+
+        $withPos = [...\App\Entity\Company::defaultModules(), 'pos'];
+        $data = $this->apiPatch('/api/v1/companies/' . $id, ['enabledModules' => $withPos]);
+
+        $this->assertResponseStatusCodeSame(200);
+        $this->assertContains('pos', $data['enabledModules']);
+        $this->assertContains('reports', $data['enabledModules']);
+    }
+
+    public function testEnabledModulesDefaultSetIsStoredAsNull(): void
+    {
+        $this->login();
+        $id = $this->getFirstCompanyId();
+
+        $data = $this->apiPatch('/api/v1/companies/' . $id, ['enabledModules' => \App\Entity\Company::defaultModules()]);
+
+        $this->assertResponseStatusCodeSame(200);
+        $this->assertNull($data['enabledModules']);
+    }
+
+    public function testEnabledModulesRejectsUnknownKey(): void
+    {
+        $this->login();
+        $id = $this->getFirstCompanyId();
+
+        $this->apiPatch('/api/v1/companies/' . $id, ['enabledModules' => ['receipts', 'teleport']]);
+
+        $this->assertResponseStatusCodeSame(400);
+    }
+
     public function testToggleSync(): void
     {
         $this->login();

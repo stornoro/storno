@@ -34,6 +34,15 @@ class Company
         'cash_register',
         'efactura',
         'spv_messages',
+        'pos',
+    ];
+
+    /**
+     * Modules that stay off until a company turns them on. A company with no
+     * module list (null) has every module except these.
+     */
+    public const OPT_IN_MODULES = [
+        'pos',
     ];
 
     #[ORM\Id]
@@ -916,10 +925,20 @@ class Company
         return $this;
     }
 
+    /**
+     * The modules a company has when it never chose any: all of them except the opt-in ones.
+     *
+     * @return list<string>
+     */
+    public static function defaultModules(): array
+    {
+        return array_values(array_diff(self::ALL_MODULES, self::OPT_IN_MODULES));
+    }
+
     public function isModuleEnabled(string $module): bool
     {
         if ($this->enabledModules === null) {
-            return true;
+            return !in_array($module, self::OPT_IN_MODULES, true);
         }
 
         return in_array($module, $this->enabledModules, true);

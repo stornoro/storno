@@ -207,6 +207,8 @@ Processed via Symfony Messenger:
 
 ### Console Commands (21 total)
 
+Deploy steps, the schedule and recovery notes are in the [operations runbook](docs/runbook.md).
+
 ```bash
 # e-Factura
 php bin/console app:efactura:sync              # Sync invoices from ANAF (--async: one queue message per company, as the scheduler runs it; --company=<uuid>, --days=N)
