@@ -39,7 +39,7 @@ class NotificationRepository extends ServiceEntityRepository
             ->execute();
     }
 
-    public function findLatest(int $offset = 0, User $user): array
+    public function findLatest(int $offset, User $user): array
     {
         return $this->createQueryBuilder('n')
             ->orderBy('n.sentAt', 'DESC')
