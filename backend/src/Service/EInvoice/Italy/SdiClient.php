@@ -5,6 +5,7 @@ namespace App\Service\EInvoice\Italy;
 use App\DTO\EInvoice\StatusResponse;
 use App\DTO\EInvoice\SubmitResponse;
 use App\Enum\EInvoiceSubmissionStatus;
+use App\Service\Security\OutboundUrlPolicy;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
@@ -30,6 +31,7 @@ class SdiClient
     public function __construct(
         private readonly HttpClientInterface $httpClient,
         private readonly LoggerInterface $logger,
+        private readonly OutboundUrlPolicy $outboundUrlPolicy,
         #[Autowire('%kernel.environment%')]
         string $environment = 'prod',
     ) {
@@ -135,7 +137,12 @@ class SdiClient
      */
     private function submitViaIntermediary(string $xml, string $filename, array $credentials): SubmitResponse
     {
-        $response = $this->httpClient->request('POST', $credentials['apiEndpoint'] . '/invoices', [
+        // The endpoint is customer configuration: check it and connect to the address that was checked.
+        ['url' => $endpoint, 'resolve' => $pinned] = $this->outboundUrlPolicy->pin((string) $credentials['apiEndpoint'], ['httpsOnly' => true]);
+
+        $response = $this->httpClient->request('POST', rtrim($endpoint, '/') . '/invoices', [
+            'resolve' => $pinned,
+            'max_redirects' => 0,
             'headers' => [
                 'Authorization' => 'Bearer ' . ($credentials['apiKey'] ?? ''),
                 'Content-Type' => 'application/json',
@@ -167,7 +174,11 @@ class SdiClient
 
     private function checkStatusViaIntermediary(string $externalId, array $credentials): StatusResponse
     {
-        $response = $this->httpClient->request('GET', $credentials['apiEndpoint'] . '/invoices/' . $externalId, [
+        ['url' => $endpoint, 'resolve' => $pinned] = $this->outboundUrlPolicy->pin((string) $credentials['apiEndpoint'], ['httpsOnly' => true]);
+
+        $response = $this->httpClient->request('GET', rtrim($endpoint, '/') . '/invoices/' . $externalId, [
+            'resolve' => $pinned,
+            'max_redirects' => 0,
             'headers' => [
                 'Authorization' => 'Bearer ' . ($credentials['apiKey'] ?? ''),
                 'Accept' => 'application/json',

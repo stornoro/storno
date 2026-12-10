@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api\V1;
 
+use App\Http\SafeError;
 use App\Service\ExchangeRateService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -37,7 +38,7 @@ class ExchangeRateController extends AbstractController
                 'rates' => $flat,
             ]);
         } catch (\Throwable $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_SERVICE_UNAVAILABLE);
+            return $this->json(['error' => SafeError::message($e)], Response::HTTP_SERVICE_UNAVAILABLE);
         }
     }
 
@@ -61,7 +62,7 @@ class ExchangeRateController extends AbstractController
 
             return $this->json($result);
         } catch (\RuntimeException $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST);
+            return $this->json(['error' => SafeError::message($e)], Response::HTTP_BAD_REQUEST);
         }
     }
 }

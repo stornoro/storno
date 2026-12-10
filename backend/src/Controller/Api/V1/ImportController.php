@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api\V1;
 
+use App\Http\SafeError;
 use App\Entity\ImportJob;
 use App\Message\ProcessImportMessage;
 use App\Repository\ImportJobRepository;
@@ -196,7 +197,7 @@ class ImportController extends AbstractController
                 fclose($stream);
             }
         } catch (\Throwable $e) {
-            return $this->json(['error' => 'File storage failed: ' . $e->getMessage()], Response::HTTP_INTERNAL_SERVER_ERROR);
+            return $this->json(['error' => 'File storage failed: ' . SafeError::message($e)], Response::HTTP_INTERNAL_SERVER_ERROR);
         }
 
         // Create import job
@@ -218,7 +219,7 @@ class ImportController extends AbstractController
             $this->entityManager->flush();
         } catch (\Throwable $e) {
             $job->setStatus('failed');
-            $job->setErrors([['row' => 0, 'field' => 'file', 'message' => $e->getMessage()]]);
+            $job->setErrors([['row' => 0, 'field' => 'file', 'message' => SafeError::message($e)]]);
             $this->entityManager->flush();
         }
 

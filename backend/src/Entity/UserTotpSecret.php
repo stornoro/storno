@@ -4,6 +4,7 @@ namespace App\Entity;
 
 use App\Doctrine\Type\UuidType;
 use App\Repository\UserTotpSecretRepository;
+use App\Security\ColumnSecret;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Uid\Uuid;
 
@@ -62,12 +63,14 @@ class UserTotpSecret
 
     public function getSecret(): string
     {
-        return $this->secret;
+        return (string) ColumnSecret::open($this->secret, 'user_totp_secret.secret');
     }
 
     public function setSecret(string $secret): static
     {
-        $this->secret = $secret;
+        $sealed = (string) ColumnSecret::seal($secret, 'user_totp_secret.secret');
+        // The column holds 255 characters; a secret too long to fit sealed stays plain.
+        $this->secret = \strlen($sealed) <= 255 ? $sealed : $secret;
         return $this;
     }
 

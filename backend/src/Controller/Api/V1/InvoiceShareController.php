@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api\V1;
 
+use App\Http\SafeError;
 use App\Enum\MessageKey;
 use App\Repository\InvoiceShareTokenRepository;
 use App\Repository\StripeConnectAccountRepository;
@@ -132,7 +133,7 @@ class InvoiceShareController extends AbstractController
 
             return $this->json(['url' => $url]);
         } catch (\RuntimeException $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST);
+            return $this->json(['error' => SafeError::message($e)], Response::HTTP_BAD_REQUEST);
         } catch (\Exception $e) {
             $this->logger->error('Payment session creation failed', ['error' => $e->getMessage()]);
 

@@ -70,7 +70,8 @@ class DispatchWebhookHandler
         // validated on save, but DNS can be rebound afterwards and legacy rows
         // predate the policy. A blocked URL is a hard failure — no retries.
         try {
-            $targetUrl = $this->outboundUrlPolicy->assertAllowed($endpoint->getUrl(), ['httpsOnly' => true, 'allowedPorts' => [443]]);
+            // The address checked here is the one the request connects to.
+            ['url' => $targetUrl, 'resolve' => $pinned] = $this->outboundUrlPolicy->pin($endpoint->getUrl(), ['httpsOnly' => true, 'allowedPorts' => [443]]);
         } catch (\InvalidArgumentException) {
             $delivery->setStatus(WebhookDeliveryStatus::FAILED);
             $delivery->setErrorMessage('Endpoint URL is not allowed.');
@@ -128,6 +129,7 @@ class DispatchWebhookHandler
                     'timeout' => 10,
                     'max_duration' => 15,
                     'max_redirects' => 0,
+                    'resolve' => $pinned,
                 ]);
 
                 $statusCode = $response->getStatusCode();

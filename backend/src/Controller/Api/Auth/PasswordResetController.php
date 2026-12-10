@@ -4,7 +4,9 @@ namespace App\Controller\Api\Auth;
 
 use App\Entity\ResetPassword;
 use App\Entity\User;
+use App\Security\PasswordPolicy;
 use App\Service\Auth\PasswordResetSender;
+use App\Service\Auth\SessionRevoker;
 use App\Service\TurnstileVerifier;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -22,6 +24,7 @@ class PasswordResetController extends AbstractController
         private readonly UserPasswordHasherInterface $passwordHasher,
         private readonly TurnstileVerifier $turnstileVerifier,
         private readonly PasswordResetSender $passwordResetSender,
+        private readonly SessionRevoker $sessionRevoker,
     ) {}
 
     #[Route('/api/auth/forgot-password', name: 'api_auth_forgot_password', methods: ['POST'])]
@@ -85,8 +88,8 @@ class PasswordResetController extends AbstractController
             return $this->json(['error' => 'Token and new password are required.'], Response::HTTP_BAD_REQUEST);
         }
 
-        if (strlen($newPassword) < 8) {
-            return $this->json(['error' => 'Password must be at least 8 characters.'], Response::HTTP_BAD_REQUEST);
+        if (($violation = PasswordPolicy::violation($newPassword)) !== null) {
+            return $this->json(['error' => $violation], Response::HTTP_BAD_REQUEST);
         }
 
         $resetPassword = $this->entityManager->getRepository(ResetPassword::class)->findOneBy(['token' => $token]);
@@ -97,6 +100,8 @@ class PasswordResetController extends AbstractController
 
         $user = $resetPassword->getUser();
         $user->setPassword($this->passwordHasher->hashPassword($user, $newPassword));
+        // Whoever held a session before the reset, a thief included, is signed out.
+        $this->sessionRevoker->revoke($user);
 
         $this->entityManager->remove($resetPassword);
         $this->entityManager->flush();

@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api\V1;
 
+use App\Http\SafeError;
 use App\Entity\BankAccount;
 use App\Entity\BorderouTransaction;
 use App\Entity\Client;
@@ -124,7 +125,7 @@ class BorderouController extends AbstractController
                 'detectedBank' => $result['detectedBank'] ?? null,
             ], Response::HTTP_CREATED, [], ['groups' => ['borderou:list']]);
         } catch (\RuntimeException $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
+            return $this->json(['error' => SafeError::message($e)], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
     }
 

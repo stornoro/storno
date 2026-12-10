@@ -3,6 +3,7 @@
 namespace App\Command\User;
 
 use App\Entity\User;
+use App\Service\Auth\SessionRevoker;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -21,6 +22,7 @@ class ChangePasswordCommand extends Command
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly UserPasswordHasherInterface $passwordHasher,
+        private readonly SessionRevoker $sessionRevoker,
     ) {
         parent::__construct();
     }
@@ -55,9 +57,10 @@ class ChangePasswordCommand extends Command
         }
 
         $user->setPassword($this->passwordHasher->hashPassword($user, $password));
+        $revoked = $this->sessionRevoker->revoke($user);
         $this->entityManager->flush();
 
-        $io->success(sprintf('Password changed for user "%s".', $email));
+        $io->success(sprintf('Password changed for user "%s". Open sessions ended (%d refresh tokens deleted).', $email, $revoked));
 
         return Command::SUCCESS;
     }

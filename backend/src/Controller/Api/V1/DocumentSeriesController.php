@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api\V1;
 
+use App\Http\SafeError;
 use App\Entity\DocumentSeries;
 use App\Repository\DocumentSeriesRepository;
 use App\Security\OrganizationContext;
@@ -91,7 +92,7 @@ class DocumentSeriesController extends AbstractController
         try {
             $pdf = $this->numberingDecisionPdfService->generate($company, $decision);
         } catch (\Throwable $e) {
-            return $this->json(['error' => 'Failed to generate PDF: ' . $e->getMessage()], Response::HTTP_INTERNAL_SERVER_ERROR);
+            return $this->json(['error' => 'Failed to generate PDF: ' . SafeError::message($e)], Response::HTTP_INTERNAL_SERVER_ERROR);
         }
 
         $disposition = $request->query->getBoolean('download', true) ? 'attachment' : 'inline';

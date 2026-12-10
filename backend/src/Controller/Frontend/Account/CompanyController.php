@@ -2,6 +2,7 @@
 
 namespace App\Controller\Frontend\Account;
 
+use App\Http\SafeError;
 use App\Entity\Company;
 use App\Entity\User;
 use App\Manager\CompanyManager;
@@ -135,7 +136,7 @@ class CompanyController extends AbstractController
         } catch (\Exception $e) {
             $this->logger->debug('[createCompany] Error', [
                 'payload' => $content ?? null,
-                'message' => $e->getMessage()
+                'message' => SafeError::message($e)
             ]);
             $status = 'fail';
             $message = $e->getMessage();

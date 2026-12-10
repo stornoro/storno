@@ -217,7 +217,7 @@ class AppleAuthController extends AbstractController
 
         $refreshToken = $this->refreshTokenGenerator->createForUserWithTtl(
             $user,
-            (new \DateTime())->modify('+30 days')->getTimestamp()
+            30 * 86400 // seconds; the generator takes a lifetime, not a timestamp
         );
         $this->refreshTokenManager->save($refreshToken);
 

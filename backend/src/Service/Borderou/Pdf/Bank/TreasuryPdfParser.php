@@ -109,7 +109,7 @@ class TreasuryPdfParser extends AbstractPdfStatementParser
     {
         $previous = libxml_use_internal_errors(true);
         $doc = new \DOMDocument();
-        $loaded = $doc->loadXML($xml, LIBXML_NONET | LIBXML_NOENT | LIBXML_NOCDATA);
+        $loaded = $doc->loadXML($xml, LIBXML_NONET | LIBXML_NOCDATA);
         libxml_clear_errors();
         libxml_use_internal_errors($previous);
         if (!$loaded || !$doc->documentElement || $doc->documentElement->tagName !== 'extras') {

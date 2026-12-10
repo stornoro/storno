@@ -173,7 +173,12 @@ async function onSubmit() {
       payload.verificationToken = passwordVerificationToken.value
     }
 
-    await patch('/v1/me', payload)
+    const saved = await patch<{ token?: string, refresh_token?: string }>('/v1/me', payload)
+    // A password change ends every session and answers with a new pair for this one.
+    if (saved?.token) {
+      authStore.token = saved.token
+      if (saved.refresh_token) authStore.refreshToken = saved.refresh_token
+    }
 
     if (authStore.user) {
       authStore.user.firstName = formState.firstName

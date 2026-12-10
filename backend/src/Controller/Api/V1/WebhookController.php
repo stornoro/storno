@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api\V1;
 
+use App\Http\SafeError;
 use App\Entity\WebhookDelivery;
 use App\Entity\WebhookEndpoint;
 use App\Enum\WebhookDeliveryStatus;
@@ -227,7 +228,8 @@ class WebhookController extends AbstractController
         // Re-validate right before connecting: DNS may have changed since the
         // URL was stored (rebinding), and legacy rows predate the policy.
         try {
-            $targetUrl = $this->outboundUrlPolicy->assertAllowed($endpoint->getUrl(), ['httpsOnly' => true, 'allowedPorts' => [443]]);
+            // The address checked here is the one the request connects to.
+            ['url' => $targetUrl, 'resolve' => $pinned] = $this->outboundUrlPolicy->pin($endpoint->getUrl(), ['httpsOnly' => true, 'allowedPorts' => [443]]);
         } catch (\InvalidArgumentException) {
             return $this->json([
                 'success' => false,
@@ -269,6 +271,7 @@ class WebhookController extends AbstractController
                 'timeout' => 10,
                 'max_duration' => 15,
                 'max_redirects' => 0,
+                'resolve' => $pinned,
             ]);
 
             $statusCode = $response->getStatusCode();
@@ -295,7 +298,7 @@ class WebhookController extends AbstractController
 
             $this->logger->info('Webhook test delivery failed', [
                 'endpointId' => $endpoint->getId()->toRfc4122(),
-                'error' => $e->getMessage(),
+                'error' => SafeError::message($e),
             ]);
         }
 

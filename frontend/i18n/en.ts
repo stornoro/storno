@@ -3672,11 +3672,11 @@ export default defineI18nLocale(async () => {
       },
       revokeSessions: {
         title: 'Sign out everywhere',
-        body: 'Deletes the active refresh tokens ({n}), so no session can be renewed and the user has to sign in again.',
-        jwtNote: 'Sessions already open keep working for about {minutes} more minutes: issued JWTs cannot be cancelled.',
+        body: 'Deletes the active refresh tokens ({n}) and invalidates open sessions. The user has to sign in again on every device.',
+        jwtNote: 'Open sessions are refused at once. Exception: a token issued before the update that introduced the session version can work for up to {minutes} more minutes.',
         confirm: 'Sign out everywhere',
         done: 'Refresh tokens deleted: {n}',
-        doneDetail: 'Sessions already open keep working until {time} (about {minutes} minutes).',
+        doneDetail: 'Open sessions are refused from now on. A token older than the update expires by {time} at the latest.',
       },
       revokeApiToken: {
         title: 'Revoke API key',

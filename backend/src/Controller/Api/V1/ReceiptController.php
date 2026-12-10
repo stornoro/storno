@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api\V1;
 
+use App\Http\SafeError;
 use App\Constants\Pagination;
 use App\Exception\EmailSendBlockedException;
 use App\Manager\ReceiptManager;
@@ -117,7 +118,7 @@ class ReceiptController extends AbstractController
         try {
             $receipt = $this->receiptManager->create($company, $data, $user);
         } catch (\Throwable $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST);
+            return $this->json(['error' => SafeError::message($e)], Response::HTTP_BAD_REQUEST);
         }
 
         return $this->json($receipt, Response::HTTP_CREATED, [], ['groups' => ['receipt:detail']]);
@@ -386,7 +387,7 @@ class ReceiptController extends AbstractController
 
             return $this->json(['error' => $e->getMessage(), 'code' => $e->errorCode], $e->httpStatus, $headers);
         } catch (\RuntimeException $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_INTERNAL_SERVER_ERROR);
+            return $this->json(['error' => SafeError::message($e)], Response::HTTP_INTERNAL_SERVER_ERROR);
         }
 
         return $this->json($emailLog, Response::HTTP_OK, [], ['groups' => ['email_log:detail']]);

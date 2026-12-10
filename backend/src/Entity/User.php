@@ -59,6 +59,11 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     #[ORM\Column]
     private ?bool $active = true;
 
+    /** Raised to end every session of the user: a JWT carrying an older value is refused. */
+    #[ORM\Column(options: ['default' => 0])]
+    #[Ignore]
+    private int $tokenVersion = 0;
+
     #[ORM\Column(nullable: true)]
     private ?\DateTimeImmutable $lastConnectedAt = null;
 
@@ -307,6 +312,19 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     public function isActive(): ?bool
     {
         return $this->active;
+    }
+
+    #[Ignore]
+    public function getTokenVersion(): int
+    {
+        return $this->tokenVersion;
+    }
+
+    public function bumpTokenVersion(): static
+    {
+        ++$this->tokenVersion;
+
+        return $this;
     }
 
     public function setActive(bool $active): static

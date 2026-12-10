@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller\Api\V1;
 
+use App\Http\SafeError;
 use App\Entity\Invoice;
 use App\Entity\StripeAppToken;
 use App\Enum\DocumentStatus;
@@ -243,7 +244,7 @@ class StripeAppDataController extends AbstractController
                 } catch (\Exception $e) {
                     $this->logger->warning('Stripe App: auto-submit storno failed', [
                         'stornoId' => $storno->getId()->toRfc4122(),
-                        'error' => $e->getMessage(),
+                        'error' => SafeError::message($e),
                     ]);
                 }
             }
@@ -252,12 +253,12 @@ class StripeAppDataController extends AbstractController
         } catch (\Exception $e) {
             $this->logger->error('Stripe App: storno creation failed', [
                 'stripeRefundId' => $stripeRefundId,
-                'error' => $e->getMessage(),
+                'error' => SafeError::message($e),
             ]);
 
             return $this->json([
                 'error' => 'creation_failed',
-                'message' => $e->getMessage(),
+                'message' => SafeError::message($e),
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
     }
@@ -303,12 +304,12 @@ class StripeAppDataController extends AbstractController
         } catch (\Exception $e) {
             $this->logger->error('Stripe App: subscription invoice creation failed', [
                 'stripeInvoiceId' => $stripeInvoiceId,
-                'error' => $e->getMessage(),
+                'error' => SafeError::message($e),
             ]);
 
             return $this->json([
                 'error' => 'creation_failed',
-                'message' => $e->getMessage(),
+                'message' => SafeError::message($e),
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
     }

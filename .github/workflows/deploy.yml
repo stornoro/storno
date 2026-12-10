@@ -13,6 +13,12 @@ permissions:
   contents: read
 
 jobs:
+  # The same jobs that run on every push to main. They run next to the image build, so a green
+  # release is no slower, and the deploy job below waits for both.
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
   build:
     name: Build ${{ matrix.service }}
     runs-on: ubuntu-latest
@@ -81,7 +87,8 @@ jobs:
 
   deploy:
     name: Deploy to server
-    needs: build
+    # Images are built and pushed either way; nothing reaches the server unless CI is green.
+    needs: [build, ci]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # One deploy at a time. A deploy that has started is never cancelled.

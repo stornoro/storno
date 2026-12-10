@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api\V1;
 
+use App\Http\SafeError;
 use App\Entity\MailerConfig;
 use App\Entity\User;
 use App\Repository\MailerConfigRepository;
@@ -25,6 +26,7 @@ use Symfony\Component\Routing\Attribute\Route;
 class MailerConfigController extends AbstractController
 {
     private const ENCRYPTIONS = ['none', 'tls', 'ssl'];
+    private const HOST_CHANGE_NEEDS_PASSWORD = 'Enter the password again when the SMTP host changes.';
 
     public function __construct(
         private readonly OrganizationContext $organizationContext,
@@ -98,6 +100,9 @@ class MailerConfigController extends AbstractController
         $password = $data['password'] ?? null;
         if ($isNew && ($password === null || $password === '')) {
             return $this->json(['error' => 'Password is required.'], Response::HTTP_BAD_REQUEST);
+        }
+        if (!$isNew && ($password === null || $password === '') && self::hostChanged($config->getHost(), $host)) {
+            return $this->json(['error' => self::HOST_CHANGE_NEEDS_PASSWORD], Response::HTTP_BAD_REQUEST);
         }
 
         if ($isNew) {
@@ -182,6 +187,9 @@ class MailerConfigController extends AbstractController
         $username = array_key_exists('username', $data) ? $data['username'] : $existing?->getUsername();
 
         $password = $data['password'] ?? null;
+        if (($password === null || $password === '') && $existing && self::hostChanged($existing->getHost(), $host)) {
+            return $this->json(['success' => false, 'error' => self::HOST_CHANGE_NEEDS_PASSWORD], Response::HTTP_BAD_REQUEST);
+        }
         if (($password === null || $password === '') && $existing && $existing->getEncryptedCredentials() !== '') {
             $password = $this->credentialEncryptor->decrypt($existing->getEncryptedCredentials())['password'] ?? null;
         }
@@ -231,7 +239,7 @@ class MailerConfigController extends AbstractController
                 'organizationId' => $org->getId()?->toRfc4122(),
                 'host' => $host,
                 'port' => $port,
-                'error' => $e->getMessage(),
+                'error' => SafeError::message($e),
             ]);
 
             return $this->json(['success' => false, 'error' => 'Test email could not be sent. Check the SMTP host, port, encryption and credentials.']);
@@ -263,5 +271,17 @@ class MailerConfigController extends AbstractController
             'hasPassword' => $config->getEncryptedCredentials() !== '',
             'lastTestedAt' => $config->getLastTestedAt()?->format('c'),
         ];
+    }
+
+    /**
+     * The stored password is sent to whatever host the configuration names. Pointing the configuration
+     * at another host while keeping that password would hand it to the new server, so a host change
+     * has to come with the password typed again.
+     */
+    private static function hostChanged(?string $stored, string $requested): bool
+    {
+        $normalize = static fn (string $host): string => rtrim(strtolower(trim($host)), '.');
+
+        return $stored !== null && $stored !== '' && $normalize($stored) !== $normalize($requested);
     }
 }

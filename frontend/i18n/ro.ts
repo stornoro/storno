@@ -3671,11 +3671,11 @@ export default defineI18nLocale(async () => {
         },
         revokeSessions: {
           title: 'Închide sesiunile',
-          body: 'Șterge refresh tokenurile active ({n}), deci nicio sesiune nu se mai poate reînnoi și utilizatorul va trebui să se autentifice din nou.',
-          jwtNote: 'Sesiunile deja deschise funcționează în continuare încă aproximativ {minutes} minute: tokenurile JWT emise nu pot fi anulate.',
+          body: 'Șterge refresh tokenurile active ({n}) și invalidează sesiunile deschise. Utilizatorul va trebui să se autentifice din nou pe toate dispozitivele.',
+          jwtNote: 'Sesiunile deschise sunt refuzate imediat. Excepție: un token emis înainte de actualizarea care a introdus versiunea de sesiune mai poate funcționa cel mult {minutes} minute.',
           confirm: 'Închide sesiunile',
           done: 'Refresh tokenuri șterse: {n}',
-          doneDetail: 'Sesiunile deja deschise funcționează până la {time} (aproximativ {minutes} minute).',
+          doneDetail: 'Sesiunile deschise sunt refuzate de acum. Un token mai vechi decât actualizarea expiră cel târziu la {time}.',
         },
         revokeApiToken: {
           title: 'Revocă cheia API',

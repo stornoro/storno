@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api\V1;
 
+use App\Http\SafeError;
 use App\Exception\PublicStornoGeneratorException;
 use App\Service\Anaf\PublicStornoGenerator;
 use Psr\Log\LoggerInterface;
@@ -63,7 +64,7 @@ class PublicStornoGeneratorController extends AbstractController
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
         } catch (\Throwable $e) {
             $this->logger->error('Public storno generator failed', [
-                'error' => $e->getMessage(),
+                'error' => SafeError::message($e),
                 'exception' => $e::class,
             ]);
 

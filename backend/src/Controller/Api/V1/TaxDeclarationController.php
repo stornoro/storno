@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api\V1;
 
+use App\Http\SafeError;
 use App\Entity\TaxDeclaration;
 use App\Enum\DeclarationStatus;
 use App\Enum\DeclarationType;
@@ -392,7 +393,7 @@ class TaxDeclarationController extends AbstractController
 
             return $this->json($declaration, context: ['groups' => ['declaration:detail']]);
         } catch (\InvalidArgumentException|\RuntimeException $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST);
+            return $this->json(['error' => SafeError::message($e)], Response::HTTP_BAD_REQUEST);
         }
     }
 
@@ -497,7 +498,7 @@ class TaxDeclarationController extends AbstractController
             } catch (\InvalidArgumentException $e) {
                 return $this->json(['error' => $e->getMessage(), 'code' => 'VALIDATION_FAILED'], Response::HTTP_UNPROCESSABLE_ENTITY);
             } catch (\Throwable $e) {
-                return $this->json(['error' => 'PDF-ul nu a putut fi generat: ' . $e->getMessage(), 'code' => 'PDF_FAILED'], Response::HTTP_BAD_GATEWAY);
+                return $this->json(['error' => 'PDF-ul nu a putut fi generat: ' . SafeError::message($e), 'code' => 'PDF_FAILED'], Response::HTTP_BAD_GATEWAY);
             }
         }
         if (!$declaration->getPdfPath() || !$this->defaultStorage->fileExists($declaration->getPdfPath())) {
@@ -747,7 +748,7 @@ class TaxDeclarationController extends AbstractController
                         return $this->json(['error' => 'No valid ANAF token available for this company.'], Response::HTTP_BAD_REQUEST);
                     }
                 } catch (\Exception $e) {
-                    return $this->json(['error' => 'Failed to resolve ANAF token: ' . $e->getMessage()], Response::HTTP_BAD_REQUEST);
+                    return $this->json(['error' => 'Failed to resolve ANAF token: ' . SafeError::message($e)], Response::HTTP_BAD_REQUEST);
                 }
             } elseif ((string) $company->getId() !== (string) $resolvedCompany->getId()) {
                 $errors[] = ['declarationId' => $id, 'error' => 'All declarations must belong to the same company.'];
@@ -813,7 +814,7 @@ class TaxDeclarationController extends AbstractController
                     'cif' => $cif,
                 ];
             } catch (\Exception $e) {
-                $errors[] = ['declarationId' => $id, 'error' => $e->getMessage()];
+                $errors[] = ['declarationId' => $id, 'error' => SafeError::message($e)];
             }
         }
 
@@ -855,7 +856,7 @@ class TaxDeclarationController extends AbstractController
                 $this->manager->validate($declaration);
                 $validated++;
             } catch (\Exception $e) {
-                $errors[] = ['id' => $id, 'error' => $e->getMessage()];
+                $errors[] = ['id' => $id, 'error' => SafeError::message($e)];
             }
         }
 

@@ -1,4 +1,5 @@
-import { createWriteStream, renameSync, chmodSync, unlinkSync, readFileSync, existsSync } from 'node:fs';
+import { createWriteStream, createReadStream, renameSync, chmodSync, unlinkSync, readFileSync, existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { get as httpsGet } from 'node:https';
 import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
@@ -14,7 +15,13 @@ export interface UpdateInfo {
   currentVersion: string;
   latestVersion: string | null;
   downloadUrl: string | null;
+  /** SHA-256 of the release asset, as GitHub recorded it at upload. */
+  sha256?: string | null;
+  /** The release's SHA256SUMS asset, read when GitHub reports no digest for the binary. */
+  checksumsUrl?: string | null;
 }
+
+const CHECKSUMS_ASSET = 'SHA256SUMS';
 
 /** Cached update info — refreshed every 30 minutes. */
 let cachedUpdate: UpdateInfo | null = null;
@@ -33,7 +40,7 @@ function binaryAssetName(): string {
   return 'storno-agent-linux-x64'; // fallback
 }
 
-async function fetchLatestRelease(): Promise<{ version: string; downloadUrl: string } | null> {
+async function fetchLatestRelease(): Promise<{ version: string; downloadUrl: string; sha256: string | null; checksumsUrl: string | null } | null> {
   try {
     const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=10`, {
       headers: { 'User-Agent': 'storno-agent', Accept: 'application/vnd.github+json' },
@@ -44,7 +51,7 @@ async function fetchLatestRelease(): Promise<{ version: string; downloadUrl: str
 
     const releases = await res.json() as Array<{
       tag_name: string;
-      assets: Array<{ name: string; browser_download_url: string }>;
+      assets: Array<{ name: string; browser_download_url: string; digest?: string | null }>;
     }>;
 
     // Find latest agent release
@@ -58,10 +65,50 @@ async function fetchLatestRelease(): Promise<{ version: string; downloadUrl: str
     return {
       version,
       downloadUrl: asset?.browser_download_url ?? null as any,
+      sha256: parseSha256Digest(asset?.digest),
+      checksumsUrl: agentRelease.assets.find(a => a.name === CHECKSUMS_ASSET)?.browser_download_url ?? null,
     };
   } catch {
     return null;
   }
+}
+
+/** "sha256:<64 hex>" from the GitHub API, or null for anything else. */
+export function parseSha256Digest(digest: string | null | undefined): string | null {
+  const match = /^sha256:([0-9a-f]{64})$/i.exec(digest ?? '');
+  return match ? match[1].toLowerCase() : null;
+}
+
+/** The hash listed for a file in `sha256sum` output ("<hash>  <name>" per line). */
+export function sha256FromChecksums(checksums: string, fileName: string): string | null {
+  for (const line of checksums.split('\n')) {
+    const match = /^([0-9a-f]{64})\s+\*?(.+)$/i.exec(line.trim());
+    if (match && match[2] === fileName) return match[1].toLowerCase();
+  }
+  return null;
+}
+
+export function sha256OfFile(path: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = createHash('sha256');
+    createReadStream(path)
+      .on('data', chunk => hash.update(chunk))
+      .on('error', reject)
+      .on('end', () => resolve(hash.digest('hex')));
+  });
+}
+
+async function expectedSha256(info: UpdateInfo): Promise<string | null> {
+  if (info.sha256) return info.sha256;
+  if (!info.checksumsUrl) return null;
+
+  const res = await fetch(info.checksumsUrl, {
+    headers: { 'User-Agent': 'storno-agent' },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) return null;
+
+  return sha256FromChecksums(await res.text(), binaryAssetName());
 }
 
 function compareVersions(a: string, b: string): number {
@@ -86,6 +133,8 @@ export async function checkForUpdate(currentVersion: string): Promise<UpdateInfo
     currentVersion,
     latestVersion: latest?.version ?? null,
     downloadUrl: latest?.downloadUrl ?? null,
+    sha256: latest?.sha256 ?? null,
+    checksumsUrl: latest?.checksumsUrl ?? null,
   };
 
   if (latest && compareVersions(latest.version, currentVersion) > 0) {
@@ -159,8 +208,20 @@ export async function applyUpdate(currentVersion: string): Promise<{ success: bo
   const backupPath = binaryPath + '.backup';
 
   try {
+    // The agent holds certificate PINs, so a binary is installed only when it matches the hash
+    // published with the release. No published hash means no update.
+    const expected = await expectedSha256(info);
+    if (!expected) {
+      return { success: false, message: 'Update failed: the release publishes no checksum for this binary.' };
+    }
+
     // Download the new binary, following redirects
     await downloadFile(info.downloadUrl, tempPath);
+
+    const actual = await sha256OfFile(tempPath);
+    if (actual !== expected) {
+      throw new Error(`checksum mismatch (expected ${expected}, got ${actual})`);
+    }
 
     // Swap binaries
     try { unlinkSync(backupPath); } catch { /* may not exist */ }
@@ -214,10 +275,12 @@ function downloadFile(url: string, dest: string): Promise<void> {
         return;
       }
 
-      const parsedUrl = new URL(requestUrl);
-      const mod = parsedUrl.protocol === 'https:' ? httpsGet : require('node:http').get;
+      if (new URL(requestUrl).protocol !== 'https:') {
+        reject(new Error('Refusing a download over plain HTTP'));
+        return;
+      }
 
-      mod(requestUrl, { headers: { 'User-Agent': 'storno-agent' } }, (res: any) => {
+      httpsGet(requestUrl, { headers: { 'User-Agent': 'storno-agent' } }, (res: any) => {
         // Follow redirects (GitHub releases redirect to S3)
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           doRequest(res.headers.location, redirects + 1);

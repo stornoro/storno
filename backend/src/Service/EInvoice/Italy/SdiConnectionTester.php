@@ -28,7 +28,7 @@ class SdiConnectionTester implements EInvoiceConnectionTesterInterface
 
         if ($hasIntermediary) {
             try {
-                $apiEndpoint = $this->outboundUrlPolicy->assertAllowed((string) $config['apiEndpoint'], ['httpsOnly' => true]);
+                ['url' => $apiEndpoint, 'resolve' => $pinned] = $this->outboundUrlPolicy->pin((string) $config['apiEndpoint'], ['httpsOnly' => true]);
             } catch (\InvalidArgumentException) {
                 return ['success' => false, 'error' => 'API endpoint URL is not allowed.'];
             }
@@ -42,6 +42,7 @@ class SdiConnectionTester implements EInvoiceConnectionTesterInterface
                     'timeout' => 10,
                     'max_duration' => 15,
                     'max_redirects' => 0,
+                    'resolve' => $pinned,
                 ]);
 
                 $statusCode = $response->getStatusCode();

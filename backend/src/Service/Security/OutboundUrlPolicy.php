@@ -10,7 +10,8 @@ namespace App\Service\Security;
  * A URL is accepted only when it is http(s), carries no credentials, and
  * every address its host resolves to is a public unicast address. Loopback,
  * link-local, RFC1918, CGNAT, ULA, multicast, "this network", IPv4-mapped
- * IPv6 and the docker-compose service names of this stack are rejected.
+ * IPv6 and the docker-compose service names of this stack are rejected. NAT64
+ * and 6to4 addresses are judged by the IPv4 address they embed.
  *
  * All rejections throw the same generic \InvalidArgumentException so callers
  * cannot be used as a network-probing oracle.
@@ -90,6 +91,32 @@ final class OutboundUrlPolicy
     }
 
     /**
+     * Validate a URL and pin the address it was validated against.
+     *
+     * assertAllowed() alone leaves a gap: the HTTP client resolves the host a second time, and a DNS
+     * answer that changed in between (rebinding) sends the request to an address nobody checked.
+     * Pass the returned "resolve" map as the HttpClient option of the same name and the client
+     * connects to the checked address, with the host name still used for TLS and the Host header.
+     *
+     * @return array{url: string, resolve: array<string, string>}
+     *
+     * @throws \InvalidArgumentException when the URL is not allowed
+     */
+    public function pin(string $url, array $opts = []): array
+    {
+        $url = $this->assertAllowed($url, $opts);
+        $host = (string) parse_url($url, PHP_URL_HOST);
+        [$normalized, $addresses] = $this->resolveAllowed($host);
+
+        // An IP literal needs no pin. Otherwise take the first address, IPv4 before IPv6.
+        if ($addresses === []) {
+            return ['url' => $url, 'resolve' => []];
+        }
+
+        return ['url' => $url, 'resolve' => [$normalized => $addresses[0]]];
+    }
+
+    /**
      * Validate a bare hostname or IP literal (e.g. an SMTP host).
      *
      * @return string the normalized (lower-cased, unbracketed) host
@@ -97,6 +124,15 @@ final class OutboundUrlPolicy
      * @throws \InvalidArgumentException when the host is not allowed
      */
     public function assertHostAllowed(string $host): string
+    {
+        return $this->resolveAllowed($host)[0];
+    }
+
+    /**
+     * @return array{0: string, 1: array<int, string>} the normalized host and the addresses it resolved to
+     *         (empty for an IP literal)
+     */
+    private function resolveAllowed(string $host): array
     {
         $host = strtolower(trim($host));
         if (str_starts_with($host, '[') && str_ends_with($host, ']')) {
@@ -114,7 +150,7 @@ final class OutboundUrlPolicy
                 throw self::denied();
             }
 
-            return $host;
+            return [$host, []];
         }
 
         // Anything that is not a plain hostname (e.g. octal/hex/decimal IPv4 forms) is rejected.
@@ -141,7 +177,7 @@ final class OutboundUrlPolicy
             }
         }
 
-        return $host;
+        return [$host, array_values($addresses)];
     }
 
     public static function isForbiddenIp(string $ip): bool
@@ -212,6 +248,11 @@ final class OutboundUrlPolicy
                     return self::isForbiddenIpv4(substr($packed, 12, 4));
                 }
             }
+        }
+
+        // 2002::/16 6to4 — the IPv4 address sits in the next four bytes; judge by it.
+        if ($b[0] === 0x20 && $b[1] === 0x02) {
+            return self::isForbiddenIpv4(substr($packed, 2, 4));
         }
 
         return $b[0] === 0xFF                                    // ff00::/8 multicast

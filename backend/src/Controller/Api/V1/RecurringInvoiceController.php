@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api\V1;
 
+use App\Http\SafeError;
 use App\Entity\Organization;
 use App\Manager\RecurringInvoiceManager;
 use App\Repository\RecurringInvoiceRepository;
@@ -82,7 +83,7 @@ class RecurringInvoiceController extends AbstractController
                 $this->manager->delete($ri);
                 $deleted++;
             } catch (\Throwable $e) {
-                $errors[] = ['id' => $id, 'error' => $e->getMessage()];
+                $errors[] = ['id' => $id, 'error' => SafeError::message($e)];
             }
         }
 
@@ -126,7 +127,7 @@ class RecurringInvoiceController extends AbstractController
                 $ri->setIsActive((bool) $isActive);
                 $updated++;
             } catch (\Throwable $e) {
-                $errors[] = ['id' => $id, 'error' => $e->getMessage()];
+                $errors[] = ['id' => $id, 'error' => SafeError::message($e)];
             }
         }
 
@@ -175,7 +176,7 @@ class RecurringInvoiceController extends AbstractController
                 $this->processor->issueNow($ri, $this->getUser());
                 $issued++;
             } catch (\Throwable $e) {
-                $errors[] = ['id' => $id, 'error' => $e->getMessage()];
+                $errors[] = ['id' => $id, 'error' => SafeError::message($e)];
             }
         }
 
@@ -228,7 +229,7 @@ class RecurringInvoiceController extends AbstractController
         try {
             $ri = $this->manager->create($company, $data);
         } catch (\Throwable $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST);
+            return $this->json(['error' => SafeError::message($e)], Response::HTTP_BAD_REQUEST);
         }
 
         return $this->json($ri, Response::HTTP_CREATED, [], ['groups' => ['recurring_invoice:detail']]);
@@ -263,7 +264,7 @@ class RecurringInvoiceController extends AbstractController
         try {
             $ri = $this->manager->update($ri, $data);
         } catch (\Throwable $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST);
+            return $this->json(['error' => SafeError::message($e)], Response::HTTP_BAD_REQUEST);
         }
 
         return $this->json($ri, context: ['groups' => ['recurring_invoice:detail']]);
@@ -332,7 +333,7 @@ class RecurringInvoiceController extends AbstractController
         try {
             $result = $this->processor->issueNow($ri, $this->getUser());
         } catch (\Throwable $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST);
+            return $this->json(['error' => SafeError::message($e)], Response::HTTP_BAD_REQUEST);
         }
 
         return $this->json($result);

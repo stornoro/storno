@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api\V1;
 
+use App\Http\SafeError;
 use App\Entity\Client;
 use App\Entity\User;
 use App\Exception\EmailSendBlockedException;
@@ -166,7 +167,7 @@ class ClientStatementController extends AbstractController
         try {
             $pdf = $this->pdfService->generate($client, $statement);
         } catch (\Throwable $e) {
-            return $this->json(['error' => 'Failed to generate PDF: ' . $e->getMessage()], Response::HTTP_INTERNAL_SERVER_ERROR);
+            return $this->json(['error' => 'Failed to generate PDF: ' . SafeError::message($e)], Response::HTTP_INTERNAL_SERVER_ERROR);
         }
 
         $disposition = $request->query->getBoolean('download', true) ? 'attachment' : 'inline';
@@ -233,7 +234,7 @@ class ClientStatementController extends AbstractController
         } catch (\InvalidArgumentException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST);
         } catch (\Throwable $e) {
-            return $this->json(['error' => 'Failed to send email: ' . $e->getMessage()], Response::HTTP_INTERNAL_SERVER_ERROR);
+            return $this->json(['error' => 'Failed to send email: ' . SafeError::message($e)], Response::HTTP_INTERNAL_SERVER_ERROR);
         }
 
         return $this->json($emailLog, context: ['groups' => ['email_log:detail']]);

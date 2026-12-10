@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api\V1;
 
+use App\Http\SafeError;
 use App\Entity\DocumentEvent;
 use App\Entity\Invoice;
 use App\Entity\InvoiceLine;
@@ -129,7 +130,7 @@ class InvoiceController extends AbstractController
                 $this->invoiceManager->delete($invoice);
                 $deleted++;
             } catch (\Throwable $e) {
-                $errors[] = ['id' => $id, 'error' => $e->getMessage()];
+                $errors[] = ['id' => $id, 'error' => SafeError::message($e)];
             }
         }
 
@@ -182,7 +183,7 @@ class InvoiceController extends AbstractController
                 $this->generateAndStoreFiles($invoice);
                 $issued++;
             } catch (\Throwable $e) {
-                $errors[] = ['id' => $id, 'error' => $e->getMessage()];
+                $errors[] = ['id' => $id, 'error' => SafeError::message($e)];
             }
         }
 
@@ -228,7 +229,7 @@ class InvoiceController extends AbstractController
                 $this->invoiceManager->cancel($invoice, $reason, $user);
                 $cancelled++;
             } catch (\Throwable $e) {
-                $errors[] = ['id' => $id, 'error' => $e->getMessage()];
+                $errors[] = ['id' => $id, 'error' => SafeError::message($e)];
             }
         }
 
@@ -454,7 +455,7 @@ class InvoiceController extends AbstractController
 
                 $created++;
             } catch (\Throwable $e) {
-                $errors[] = ['id' => $id, 'error' => $e->getMessage()];
+                $errors[] = ['id' => $id, 'error' => SafeError::message($e)];
             }
         }
 
@@ -539,7 +540,7 @@ class InvoiceController extends AbstractController
 
                 $marked++;
             } catch (\Throwable $e) {
-                $errors[] = ['id' => $id, 'error' => $e->getMessage()];
+                $errors[] = ['id' => $id, 'error' => SafeError::message($e)];
             }
         }
 
@@ -594,7 +595,7 @@ class InvoiceController extends AbstractController
                 $this->paymentService->deleteAllPayments($invoice, $user);
                 $unmarked++;
             } catch (\Throwable $e) {
-                $errors[] = ['id' => $id, 'error' => $e->getMessage()];
+                $errors[] = ['id' => $id, 'error' => SafeError::message($e)];
             }
         }
 
@@ -705,12 +706,12 @@ class InvoiceController extends AbstractController
             $invoice = $this->invoiceManager->create($company, $data, $user);
         } catch (\Throwable $e) {
             $this->logger->error('Invoice create failed', [
-                'error' => $e->getMessage(),
+                'error' => SafeError::message($e),
                 'companyId' => (string) $company->getId(),
                 'userId' => (string) $user->getId(),
                 'trace' => $e->getTraceAsString(),
             ]);
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST);
+            return $this->json(['error' => SafeError::message($e)], Response::HTTP_BAD_REQUEST);
         }
 
         // Inline payment on create (collect parameter). create() returns the existing invoice on
@@ -1136,7 +1137,7 @@ class InvoiceController extends AbstractController
         try {
             $content = $eFacturaClient->download($downloadId, $token);
         } catch (\Throwable $e) {
-            return $this->json(['error' => 'Failed to download from ANAF: ' . $e->getMessage()], Response::HTTP_BAD_GATEWAY);
+            return $this->json(['error' => 'Failed to download from ANAF: ' . SafeError::message($e)], Response::HTTP_BAD_GATEWAY);
         }
 
         // ANAF returns a ZIP — detect content type
@@ -1226,7 +1227,7 @@ class InvoiceController extends AbstractController
         try {
             $pdfContent = $this->pdfGenerator->generatePdf($xml);
         } catch (\RuntimeException $e) {
-            return $this->json(['error' => 'PDF generation failed: ' . $e->getMessage()], Response::HTTP_INTERNAL_SERVER_ERROR);
+            return $this->json(['error' => 'PDF generation failed: ' . SafeError::message($e)], Response::HTTP_INTERNAL_SERVER_ERROR);
         }
 
         return new Response($pdfContent, 200, [
@@ -1640,7 +1641,7 @@ class InvoiceController extends AbstractController
 
             return $this->json(['error' => $e->getMessage(), 'code' => $e->errorCode], $e->httpStatus, $headers);
         } catch (\Throwable $e) {
-            return $this->json(['error' => 'Failed to send email: ' . $e->getMessage()], Response::HTTP_INTERNAL_SERVER_ERROR);
+            return $this->json(['error' => 'Failed to send email: ' . SafeError::message($e)], Response::HTTP_INTERNAL_SERVER_ERROR);
         }
 
         return $this->json($emailLog, context: ['groups' => ['email_log:detail']]);

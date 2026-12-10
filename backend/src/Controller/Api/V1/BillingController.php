@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api\V1;
 
+use App\Http\SafeError;
 use App\Repository\CompanyRepository;
 use App\Repository\InvoiceRepository;
 use App\Security\OrganizationContext;
@@ -177,7 +178,7 @@ class BillingController extends AbstractController
 
             return $this->json(['url' => $url]);
         } catch (\RuntimeException $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+            return $this->json(['error' => SafeError::message($e)], Response::HTTP_CONFLICT);
         } catch (\Exception $e) {
             $this->logger->error('Checkout session failed', ['error' => $e->getMessage()]);
 
@@ -213,7 +214,7 @@ class BillingController extends AbstractController
 
             return $this->json(['url' => $url]);
         } catch (\RuntimeException $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST);
+            return $this->json(['error' => SafeError::message($e)], Response::HTTP_BAD_REQUEST);
         } catch (\Exception $e) {
             $this->logger->error('Portal session failed', ['error' => $e->getMessage()]);
 
@@ -261,7 +262,7 @@ class BillingController extends AbstractController
                         } catch (\Exception $e) {
                             $this->logger->warning('Failed to cancel duplicate subscription', [
                                 'subscription' => $subs->data[$i]->id,
-                                'error' => $e->getMessage(),
+                                'error' => SafeError::message($e),
                             ]);
                         }
                     }
@@ -280,7 +281,7 @@ class BillingController extends AbstractController
                 }
             } catch (\Exception $e) {
                 $this->logger->warning('Failed to sync subscription from Stripe', [
-                    'error' => $e->getMessage(),
+                    'error' => SafeError::message($e),
                 ]);
             }
         }
@@ -341,7 +342,7 @@ class BillingController extends AbstractController
 
             return $this->json(['status' => 'plan_changed']);
         } catch (\RuntimeException $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+            return $this->json(['error' => SafeError::message($e)], Response::HTTP_CONFLICT);
         } catch (\Exception $e) {
             $this->logger->error('Plan change failed', ['error' => $e->getMessage()]);
 
@@ -378,7 +379,7 @@ class BillingController extends AbstractController
 
             return $this->json(['status' => 'canceled_at_period_end']);
         } catch (\RuntimeException $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST);
+            return $this->json(['error' => SafeError::message($e)], Response::HTTP_BAD_REQUEST);
         }
     }
 
@@ -427,7 +428,7 @@ class BillingController extends AbstractController
 
             return $this->json(['status' => 'resumed']);
         } catch (\RuntimeException $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST);
+            return $this->json(['error' => SafeError::message($e)], Response::HTTP_BAD_REQUEST);
         }
     }
 
