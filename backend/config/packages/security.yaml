@@ -35,6 +35,10 @@ security:
             pattern: ^/api/v1/licensing/validate$
             security: false
 
+        telemetry_instances:
+            pattern: ^/api/v1/telemetry/instances$
+            security: false
+
         version_public:
             pattern: ^/api/v1/version$
             security: false
@@ -118,6 +122,7 @@ security:
         - { path: ^/api/v1/invitations/accept/.+, methods: [GET], roles: PUBLIC_ACCESS }
         - { path: ^/api/v1/integrations/invoicing-activity, roles: PUBLIC_ACCESS }
         - { path: ^/api/v1/licensing/validate, roles: PUBLIC_ACCESS }
+        - { path: ^/api/v1/telemetry/instances$, roles: PUBLIC_ACCESS }
         - { path: ^/api/v1/version$, roles: PUBLIC_ACCESS }
         - { path: ^/api/v1/plans$, roles: PUBLIC_ACCESS }
         - { path: ^/api/v1/system/health$, roles: PUBLIC_ACCESS }

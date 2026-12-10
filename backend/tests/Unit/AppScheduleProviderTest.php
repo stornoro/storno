@@ -29,5 +29,6 @@ class AppScheduleProviderTest extends TestCase
         self::assertStringContainsString('app:efactura:sync --async', $all);
         self::assertStringNotContainsString('app:logs:purge', $all, 'the log purge deletes rows for good and is run by hand until scheduled on purpose');
         self::assertStringContainsString('app:oauth2:cleanup', $all);
+        self::assertStringContainsString('app:telemetry:report', $all);
     }
 }

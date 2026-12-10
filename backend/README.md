@@ -139,6 +139,8 @@ Multi-stage build: PHP 8.2-FPM + Nginx + Supervisor on Alpine. Includes Java 17 
 |----------|-------------|
 | `LICENSE_KEY` | License key for self-hosted instances |
 | `LICENSE_SERVER_URL` | License validation server URL |
+| `TELEMETRY_ENABLED` | `true` by default. `false` stops the daily anonymous report to the SaaS and the local storage of usage events |
+| `TELEMETRY_URL` | Where the report is sent (default: `https://api.storno.ro`) |
 
 ## Architecture
 
@@ -218,6 +220,9 @@ php bin/console app:anaf:refresh-tokens         # Refresh OAuth tokens
 
 # Recurring Invoices
 php bin/console app:invoice:process-recurring   # Generate scheduled invoices: everything due, each template at most once per run, in batches of 50 (--limit=N caps a manual run, --dry-run, --date=YYYY-MM-DD)
+
+# Telemetry
+php bin/console app:telemetry:report            # Daily anonymous report of a self-hosted instance, scheduled 03:17 (--dry-run prints the JSON and sends nothing)
 
 # Retention
 php bin/console app:logs:purge                  # Not scheduled, run by hand. Old webhook deliveries, lifecycle emails, telemetry, login history, processed Stripe events (--dry-run, --batch-size, per-table --*-days)

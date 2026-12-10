@@ -742,6 +742,99 @@ class AdminController extends AbstractController
         ]);
     }
 
+    #[Route('/telemetry/instances', methods: ['GET'])]
+    public function telemetryInstances(Connection $connection): JsonResponse
+    {
+        $now = new \DateTimeImmutable();
+        $since7 = $now->modify('-7 days')->format('Y-m-d H:i:s');
+        $since30 = $now->modify('-30 days')->format('Y-m-d H:i:s');
+        $utc = new \DateTimeZone('UTC');
+        $day30 = $now->setTimezone($utc)->modify('-30 days')->format('Y-m-d');
+        $day90 = $now->setTimezone($utc)->modify('-90 days')->format('Y-m-d');
+
+        // An instance is established once it has reported on at least 3 different days in the last 90.
+        $daysReported = 'SELECT COUNT(*) FROM telemetry_instance_day d WHERE d.instance_id = ti.instance_id AND d.day >= :day90';
+        $established = "({$daysReported}) >= 3";
+        $p90 = ['day90' => $day90];
+
+        $total = (int) $connection->fetchOne('SELECT COUNT(*) FROM telemetry_instance');
+        $establishedCount = (int) $connection->fetchOne("SELECT COUNT(*) FROM telemetry_instance ti WHERE {$established}", $p90);
+        $verified = (int) $connection->fetchOne('SELECT COUNT(*) FROM telemetry_instance WHERE verified = 1');
+        $active7d = (int) $connection->fetchOne("SELECT COUNT(*) FROM telemetry_instance ti WHERE ti.last_seen_at >= :since AND {$established}", $p90 + ['since' => $since7]);
+        $active30d = (int) $connection->fetchOne("SELECT COUNT(*) FROM telemetry_instance ti WHERE ti.last_seen_at >= :since AND {$established}", $p90 + ['since' => $since30]);
+
+        $byVersion = array_map(
+            fn (array $row) => ['version' => $row['version'], 'count' => (int) $row['count']],
+            $connection->fetchAllAssociative("SELECT ti.version, COUNT(*) AS count FROM telemetry_instance ti WHERE ti.last_seen_at >= :since AND {$established} GROUP BY ti.version ORDER BY count DESC, ti.version DESC", $p90 + ['since' => $since30]),
+        );
+        $byEdition = array_map(
+            fn (array $row) => ['edition' => $row['edition'], 'count' => (int) $row['count']],
+            $connection->fetchAllAssociative("SELECT ti.edition, COUNT(*) AS count FROM telemetry_instance ti WHERE ti.last_seen_at >= :since AND {$established} GROUP BY ti.edition ORDER BY count DESC, ti.edition", $p90 + ['since' => $since30]),
+        );
+
+        // token_hash is never selected.
+        $instances = array_map(
+            fn (array $row) => [
+                'instanceId' => $row['instance_id'],
+                'edition' => $row['edition'],
+                'version' => $row['version'],
+                'phpVersion' => $row['php_version'],
+                'firstSeenAt' => (new \DateTimeImmutable($row['first_seen_at']))->format(\DateTimeInterface::ATOM),
+                'lastSeenAt' => (new \DateTimeImmutable($row['last_seen_at']))->format(\DateTimeInterface::ATOM),
+                'counts' => $this->instanceCounts($row['counts']),
+                'verified' => (bool) $row['verified'],
+                'daysReported' => (int) $row['days_reported'],
+                'established' => (int) $row['days_reported'] >= 3,
+            ],
+            $connection->fetchAllAssociative("SELECT ti.instance_id, ti.edition, ti.version, ti.php_version, ti.first_seen_at, ti.last_seen_at, ti.counts, ti.verified, ({$daysReported}) AS days_reported FROM telemetry_instance ti ORDER BY ti.last_seen_at DESC LIMIT 500", $p90),
+        );
+
+        // Event names are keys of a JSON object, so the sum is done here over the rows of the window.
+        $sums = [];
+        $rows = $connection->fetchFirstColumn(
+            "SELECT dd.events FROM telemetry_instance_day dd JOIN telemetry_instance ti ON ti.instance_id = dd.instance_id WHERE dd.day >= :day30 AND {$established}",
+            $p90 + ['day30' => $day30],
+        );
+        foreach ($rows as $json) {
+            foreach ((array) json_decode((string) $json, true) as $event => $count) {
+                $sums[(string) $event] = ($sums[(string) $event] ?? 0) + (int) $count;
+            }
+        }
+        arsort($sums);
+        $events30d = [];
+        foreach (array_slice($sums, 0, 50, true) as $event => $count) {
+            $events30d[] = ['event' => (string) $event, 'count' => $count];
+        }
+
+        return $this->json([
+            'summary' => [
+                'total' => $total,
+                'established' => $establishedCount,
+                'verified' => $verified,
+                'new' => $total - $establishedCount,
+                'active7d' => $active7d,
+                'active30d' => $active30d,
+                'byVersion' => $byVersion,
+                'byEdition' => $byEdition,
+            ],
+            'instances' => $instances,
+            'events30d' => $events30d,
+        ]);
+    }
+
+    /** @return array{organizations: int, users: int, companies: int, invoicesThisMonth: int} */
+    private function instanceCounts(string $json): array
+    {
+        $counts = (array) json_decode($json, true);
+
+        return [
+            'organizations' => (int) ($counts['organizations'] ?? 0),
+            'users' => (int) ($counts['users'] ?? 0),
+            'companies' => (int) ($counts['companies'] ?? 0),
+            'invoicesThisMonth' => (int) ($counts['invoicesThisMonth'] ?? 0),
+        ];
+    }
+
     #[Route('/telemetry/stats', methods: ['GET'])]
     public function telemetryStats(Request $request, Connection $connection): JsonResponse
     {

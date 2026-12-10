@@ -26,6 +26,9 @@ parameters:
     app.google_oauth2_client_redirect_uri: "%env(OAUTH_GOOGLE_CLIENT_REDIRECT_URI)%"
     app.android_passkey_origin: "%env(default::ANDROID_PASSKEY_ORIGIN)%"
     app.passkey_allowed_origins: "%env(default::PASSKEY_ALLOWED_ORIGINS)%"
+    # Reporting is on unless an install sets TELEMETRY_ENABLED=false; self-hosted installs report to TELEMETRY_URL.
+    telemetry.default_enabled: true
+    telemetry.default_url: 'https://api.storno.ro'
     app.default_contact_email: "contact@storno.ro"
 
 services:
@@ -348,6 +351,20 @@ services:
     App\Service\LicenseManager:
         arguments:
             $stripeSecretKey: '%stripe.secret_key%'
+
+    App\Service\Telemetry\InstanceTelemetry:
+        arguments:
+            $stripeSecretKey: '%stripe.secret_key%'
+            $enabled: '%env(bool:default:telemetry.default_enabled:TELEMETRY_ENABLED)%'
+            $url: '%env(string:default:telemetry.default_url:TELEMETRY_URL)%'
+
+    App\Service\Telemetry\InstanceReportValidator:
+        arguments:
+            $projectDir: '%kernel.project_dir%'
+
+    App\Service\Telemetry\TelemetryReporter:
+        arguments:
+            $projectDir: '%kernel.project_dir%'
 
     App\Service\LicenseValidationService:
         arguments:

@@ -44,6 +44,8 @@ class AppScheduleProvider implements ScheduleProviderInterface
             ->add(RecurringMessage::cron('20 * * * *', new RunCommandMessage('app:mobile:sync-store-versions')))
             // License sync — every 6 hours
             ->add(RecurringMessage::cron('0 */6 * * *', new RunCommandMessage('app:license:sync')))
+            // Usage counts of a self-hosted install, sent to the SaaS; does nothing on the SaaS or with TELEMETRY_ENABLED=false
+            ->add(RecurringMessage::cron('17 3 * * *', new RunCommandMessage('app:telemetry:report')))
             // Recurring invoices — daily 1 AM
             ->add(RecurringMessage::cron('0 1 * * *', new RunCommandMessage('app:invoice:process-recurring')))
             // Notifications — daily

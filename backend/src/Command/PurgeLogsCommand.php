@@ -24,7 +24,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
  */
 #[AsCommand(
     name: 'app:logs:purge',
-    description: 'Delete old rows from the webhook delivery, lifecycle email, telemetry, login history and processed webhook tables',
+    description: 'Delete old rows from the webhook delivery, lifecycle email, telemetry, login history, processed webhook and instance telemetry tables',
 )]
 class PurgeLogsCommand extends Command
 {
@@ -36,6 +36,12 @@ class PurgeLogsCommand extends Command
 
     /** Telemetry feeds the mobile update gate, which looks back weeks at most. */
     public const TELEMETRY_EVENT_DAYS = 90;
+
+    /** Daily rows reported by self-hosted installs; the admin page looks back 90 days. */
+    public const TELEMETRY_INSTANCE_DAY_DAYS = 90;
+
+    /** An install that has not reported for this long is gone. */
+    public const TELEMETRY_INSTANCE_DAYS = 180;
 
     /** Sign-in history shown to the user as security information. */
     public const LOGIN_HISTORY_DAYS = 365;
@@ -60,6 +66,8 @@ class PurgeLogsCommand extends Command
             ->addOption('webhook-delivery-days', null, InputOption::VALUE_REQUIRED, 'Keep finished webhook deliveries this many days', (string) self::WEBHOOK_DELIVERY_DAYS)
             ->addOption('email-log-days', null, InputOption::VALUE_REQUIRED, 'Keep lifecycle email logs (and their events) this many days', (string) self::EMAIL_LOG_DAYS)
             ->addOption('telemetry-days', null, InputOption::VALUE_REQUIRED, 'Keep telemetry events this many days', (string) self::TELEMETRY_EVENT_DAYS)
+            ->addOption('telemetry-instance-day-days', null, InputOption::VALUE_REQUIRED, 'Keep daily rows reported by self-hosted instances this many days', (string) self::TELEMETRY_INSTANCE_DAY_DAYS)
+            ->addOption('telemetry-instance-days', null, InputOption::VALUE_REQUIRED, 'Keep self-hosted instances last seen within this many days', (string) self::TELEMETRY_INSTANCE_DAYS)
             ->addOption('login-history-days', null, InputOption::VALUE_REQUIRED, 'Keep login history this many days', (string) self::LOGIN_HISTORY_DAYS)
             ->addOption('processed-webhook-days', null, InputOption::VALUE_REQUIRED, 'Keep processed Stripe webhook event ids this many days', (string) self::PROCESSED_WEBHOOK_EVENT_DAYS)
             ->addOption('batch-size', null, InputOption::VALUE_REQUIRED, 'Rows deleted per statement', (string) BatchedDelete::DEFAULT_BATCH_SIZE)
@@ -83,6 +91,10 @@ class PurgeLogsCommand extends Command
             'email_event' => ['email_event', "email_log_id IN (SELECT id FROM email_log WHERE $emailLogWhere)", ['cutoff' => $cutoff('email-log-days')]],
             'email_log' => ['email_log', $emailLogWhere, ['cutoff' => $cutoff('email-log-days')]],
             'telemetry_event' => ['telemetry_event', 'created_at < :cutoff', ['cutoff' => $cutoff('telemetry-days')]],
+            'telemetry_instance_day' => ['telemetry_instance_day', 'day < :cutoff', ['cutoff' => substr($cutoff('telemetry-instance-day-days'), 0, 10)]],
+            // Day rows of an instance about to be purged go before the instance itself.
+            'telemetry_instance_day (purged instances)' => ['telemetry_instance_day', 'instance_id IN (SELECT instance_id FROM telemetry_instance WHERE last_seen_at < :cutoff)', ['cutoff' => $cutoff('telemetry-instance-days')]],
+            'telemetry_instance' => ['telemetry_instance', 'last_seen_at < :cutoff', ['cutoff' => $cutoff('telemetry-instance-days')]],
             'login_history' => ['login_history', 'date < :cutoff', ['cutoff' => substr($cutoff('login-history-days'), 0, 10)]],
             'processed_webhook_event' => ['processed_webhook_event', 'processed_at < :cutoff', ['cutoff' => $cutoff('processed-webhook-days')]],
         ];

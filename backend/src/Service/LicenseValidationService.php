@@ -52,6 +52,24 @@ class LicenseValidationService
     }
 
     /**
+     * Fingerprint and HMAC-SHA256 of a telemetry request body, for the headers the SaaS checks.
+     * Only a legacy (non-JWT) key can be checked there; the key itself is never returned.
+     *
+     * @return array<string, string> request headers, empty when there is no such key
+     */
+    public function signTelemetryBody(string $rawBody): array
+    {
+        if (!$this->isSelfHosted() || $this->isJwtLicense()) {
+            return [];
+        }
+
+        return [
+            Telemetry\TelemetrySignature::HEADER_FINGERPRINT => Telemetry\TelemetrySignature::fingerprint($this->licenseKey),
+            Telemetry\TelemetrySignature::HEADER_SIGNATURE => Telemetry\TelemetrySignature::sign($this->licenseKey, $rawBody),
+        ];
+    }
+
+    /**
      * Is the license key a JWT (offline) license?
      */
     public function isJwtLicense(): bool
@@ -351,7 +369,7 @@ class LicenseValidationService
     /**
      * Collect instance metrics to report to the SaaS server.
      */
-    private function getInstanceMetrics(): array
+    public function getInstanceMetrics(): array
     {
         $conn = $this->em->getConnection();
 
