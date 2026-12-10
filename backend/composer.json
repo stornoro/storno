@@ -15,12 +15,12 @@
         "doctrine/orm": "^2.17",
         "dragonmantank/cron-expression": "^3.6",
         "endroid/qr-code": "^5.0",
-        "gesdinet/jwt-refresh-token-bundle": "*",
+        "gesdinet/jwt-refresh-token-bundle": "^1.5",
         "google/apiclient": "^2.15.0",
         "guzzle/guzzle": "^1.0",
         "jms/serializer-bundle": "^5.4",
         "knplabs/knp-snappy-bundle": "^1.10",
-        "knpuniversity/oauth2-client-bundle": "*",
+        "knpuniversity/oauth2-client-bundle": "^2.20",
         "kreait/firebase-bundle": "^5.7",
         "league/commonmark": "^2.8",
         "league/flysystem-aws-s3-v3": "^3.0",
@@ -76,7 +76,14 @@
             "symfony/flex": true,
             "symfony/runtime": true
         },
-        "sort-packages": true
+        "sort-packages": true,
+        "audit": {
+            "abandoned": "report",
+            "ignore": {
+                "PKSA-8kfs-m8zw-ggzs": "api-platform/core 3.x has no fix; needs the 4.x upgrade. Only LoginHistory is an API resource.",
+                "PKSA-3ncz-km6v-5vjr": "api-platform/core 3.x has no fix; needs the 4.x upgrade. Only LoginHistory is an API resource, read by its own user."
+            }
+        }
     },
     "autoload": {
         "psr-4": {
