@@ -184,10 +184,11 @@ jobs:
         continue-on-error: true
         run: php bin/console lint:container
 
-      # Advisory. Reports 187 advisories in 41 locked packages today, some
-      # critical. Make it blocking once the lock file is updated.
-      - name: Audit Composer packages (advisory)
-        continue-on-error: true
+      # Blocking, and through workflow_call it also holds back a deploy. Two
+      # api-platform/core advisories that only 4.x fixes are ignored by id in
+      # composer.json (config.audit.ignore); abandoned packages are reported,
+      # not failed.
+      - name: Audit Composer packages
         run: composer audit --locked
 
   frontend:
@@ -228,8 +229,11 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=6144
         run: npm run build
 
-      # Advisory. Reports 65 vulnerabilities in production dependencies today
-      # (33 high, 7 critical).
-      - name: Audit npm packages (advisory)
+      # Blocking on critical only. The high and moderate ones left (58 today)
+      # need the Nuxt 4.7 and Vite 8 upgrade; the next step lists them.
+      - name: Audit npm packages (critical)
+        run: npm audit --omit=dev --audit-level=critical
+
+      - name: Audit npm packages (high, advisory)
         continue-on-error: true
         run: npm audit --omit=dev --audit-level=high
