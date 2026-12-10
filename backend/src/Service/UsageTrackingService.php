@@ -36,6 +36,39 @@ class UsageTrackingService
     }
 
     /**
+     * getMonthlyInvoiceCount() for many organizations in one query.
+     *
+     * @param list<Organization> $orgs
+     *
+     * @return array<string, int> organization id => invoices created this month; organizations without any are absent
+     */
+    public function getMonthlyInvoiceCounts(array $orgs): array
+    {
+        if ($orgs === []) {
+            return [];
+        }
+
+        $rows = $this->invoiceRepository->createQueryBuilder('i')
+            ->select('IDENTITY(c.organization) AS orgId', 'COUNT(i.id) AS cnt')
+            ->join('i.company', 'c')
+            ->where('c.organization IN (:orgs)')
+            ->andWhere('i.createdAt >= :since')
+            ->andWhere('i.deletedAt IS NULL')
+            ->setParameter('orgs', array_map(static fn (Organization $o) => (string) $o->getId(), $orgs))
+            ->setParameter('since', new \DateTimeImmutable('first day of this month 00:00:00'))
+            ->groupBy('c.organization')
+            ->getQuery()
+            ->getArrayResult();
+
+        $counts = [];
+        foreach ($rows as $row) {
+            $counts[(string) $row['orgId']] = (int) $row['cnt'];
+        }
+
+        return $counts;
+    }
+
+    /**
      * Return usage metrics for invoices, companies, and users.
      *
      * Each entry contains:

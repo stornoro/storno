@@ -6,6 +6,7 @@ use App\Entity\Organization;
 use App\Entity\OrganizationMembership;
 use App\Entity\User;
 use App\Enum\OrganizationRole;
+use App\Enum\UserRoles;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -37,7 +38,8 @@ class CreateUserCommand extends Command
             ->addOption('password', null, InputOption::VALUE_REQUIRED, 'User password')
             ->addOption('first-name', null, InputOption::VALUE_REQUIRED, 'First name')
             ->addOption('last-name', null, InputOption::VALUE_REQUIRED, 'Last name')
-            ->addOption('admin', null, InputOption::VALUE_NONE, 'Grant ROLE_ADMIN');
+            ->addOption('admin', null, InputOption::VALUE_NONE, 'Grant ROLE_ADMIN (opens no admin area on its own)')
+            ->addOption('super-admin', null, InputOption::VALUE_NONE, 'Grant ROLE_SUPER_ADMIN: the platform admin area under /admin');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -49,6 +51,7 @@ class CreateUserCommand extends Command
         $firstName = $input->getOption('first-name') ?? $io->ask('First name', '');
         $lastName = $input->getOption('last-name') ?? $io->ask('Last name', '');
         $isAdmin = $input->getOption('admin');
+        $isSuperAdmin = $input->getOption('super-admin');
 
         if (!$email || !$password) {
             $io->error('Email and password are required.');
@@ -68,7 +71,14 @@ class CreateUserCommand extends Command
         $user->setPassword($this->passwordHasher->hashPassword($user, $password));
         $user->setActive(true);
         $user->setEmailVerified(true);
-        $user->setRoles($isAdmin ? ['ROLE_USER', 'ROLE_ADMIN'] : ['ROLE_USER']);
+        $roles = [UserRoles::ROLE_USER];
+        if ($isAdmin) {
+            $roles[] = UserRoles::ROLE_ADMIN;
+        }
+        if ($isSuperAdmin) {
+            $roles[] = UserRoles::ROLE_SUPER_ADMIN;
+        }
+        $user->setRoles($roles);
 
         // Create default organization
         $orgName = trim(($firstName ?: '') . ' ' . ($lastName ?: '')) ?: $email;
@@ -88,7 +98,7 @@ class CreateUserCommand extends Command
         $this->entityManager->persist($membership);
         $this->entityManager->flush();
 
-        $io->success(sprintf('User "%s" created successfully (ID: %s).', $email, $user->getId()));
+        $io->success(sprintf('User "%s" created successfully (ID: %s). Roles: %s.', $email, $user->getId(), implode(', ', $user->getRoles())));
 
         return Command::SUCCESS;
     }

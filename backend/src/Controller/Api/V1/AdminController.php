@@ -63,21 +63,18 @@ class AdminController extends AbstractController
     }
 
     #[Route('/users', methods: ['GET'])]
-    public function users(Request $request): JsonResponse
+    public function users(Request $request, \App\Service\Admin\AdminUserDirectory $directory): JsonResponse
     {
-        $page = $request->query->getInt('page', 1);
+        $page = max(1, $request->query->getInt('page', 1));
         $limit = Pagination::clamp($request->query->getInt('limit', Pagination::DEFAULT_LIMIT));
-        $search = $request->query->get('search');
 
-        $qb = $this->userRepository->createQueryBuilder('u')
-            ->orderBy('u.createdAt', 'DESC');
-
-        if ($search) {
-            $qb->andWhere('u.email LIKE :search OR u.firstName LIKE :search OR u.lastName LIKE :search')
-                ->setParameter('search', '%' . $search . '%');
+        try {
+            $qb = $directory->buildQuery($request->query);
+        } catch (\InvalidArgumentException $e) {
+            return $this->json(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST);
         }
 
-        $total = (int) (clone $qb)->select('COUNT(u.id)')->getQuery()->getSingleScalarResult();
+        $total = (int) (clone $qb)->select('COUNT(u.id)')->resetDQLPart('orderBy')->getQuery()->getSingleScalarResult();
 
         $users = $qb
             ->setFirstResult(($page - 1) * $limit)
@@ -85,24 +82,19 @@ class AdminController extends AbstractController
             ->getQuery()
             ->getResult();
 
+        $organizations = $directory->organizationsByUser($users);
+
         return $this->json([
-            'data' => array_map(fn (User $u) => $this->serializeUser($u), $users),
+            'data' => array_map(fn (User $u) => $this->serializeUser($u) + [
+                'organizations' => $organizations[(string) $u->getId()] ?? [],
+            ], $users),
             'total' => $total,
             'page' => $page,
             'limit' => $limit,
         ]);
     }
 
-    #[Route('/users/{id}', methods: ['GET'])]
-    public function userDetail(string $id): JsonResponse
-    {
-        $user = $this->userRepository->find(Uuid::fromString($id));
-        if (!$user) {
-            return $this->json(['error' => 'User not found.'], Response::HTTP_NOT_FOUND);
-        }
-
-        return $this->json($this->serializeUser($user));
-    }
+    // GET /users/{id} lives in AdminUserController.
 
     #[Route('/users/{id}/toggle-active', methods: ['POST'])]
     public function toggleActive(string $id): JsonResponse
@@ -153,18 +145,15 @@ class AdminController extends AbstractController
     }
 
     #[Route('/organizations', methods: ['GET'])]
-    public function organizations(Request $request): JsonResponse
+    public function organizations(Request $request, \App\Service\Admin\AdminOrganizationDirectory $directory): JsonResponse
     {
-        $page = $request->query->getInt('page', 1);
+        $page = max(1, $request->query->getInt('page', 1));
         $limit = Pagination::clamp($request->query->getInt('limit', Pagination::DEFAULT_LIMIT));
-        $search = $request->query->get('search');
 
-        $qb = $this->organizationRepository->createQueryBuilder('o')
-            ->orderBy('o.createdAt', 'DESC');
-
-        if ($search) {
-            $qb->andWhere('o.name LIKE :search OR o.slug LIKE :search')
-                ->setParameter('search', '%' . $search . '%');
+        try {
+            $qb = $directory->buildQuery($request->query);
+        } catch (\InvalidArgumentException $e) {
+            return $this->json(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST);
         }
 
         // Count must reuse the filtered builder, otherwise pagination shows
@@ -178,29 +167,46 @@ class AdminController extends AbstractController
 
         // No fetch-join here on purpose: combining setFirstResult/setMaxResults
         // with collection joins makes Doctrine paginate by SQL row, not by
-        // root entity, which silently truncates pages. The serializer below
-        // only reads ->count() on each collection — Doctrine lazy-loads those
-        // counts as cheap COUNT(*) queries, not full hydrations.
+        // root entity, which silently truncates pages. Counts, owners, usage
+        // and licences come from grouped queries over the page instead.
         $organizations = $qb
             ->setFirstResult(($page - 1) * $limit)
             ->setMaxResults($limit)
             ->getQuery()
             ->getResult();
 
+        $extras = $directory->pageExtras($organizations);
+
         return $this->json([
-            'data' => array_map(fn (Organization $o) => [
-                'id' => (string) $o->getId(),
-                'name' => $o->getName(),
-                'slug' => $o->getSlug(),
-                'plan' => $o->getPlan(),
-                'isActive' => $o->isActive(),
-                'memberCount' => $o->getMemberships()->count(),
-                'companyCount' => $o->getCompanies()->count(),
-                'maxUsers' => $this->licenseManager->getMaxUsers($o),
-                'maxCompanies' => $this->licenseManager->getMaxCompanies($o),
-                'trialEndsAt' => $o->getTrialEndsAt()?->format('c'),
-                'createdAt' => $o->getCreatedAt()?->format('c'),
-            ], $organizations),
+            'data' => array_map(function (Organization $o) use ($extras) {
+                $extra = $extras[(string) $o->getId()];
+
+                return [
+                    'id' => (string) $o->getId(),
+                    'name' => $o->getName(),
+                    'slug' => $o->getSlug(),
+                    'plan' => $o->getPlan(),
+                    'effectivePlan' => $this->licenseManager->getEffectivePlan($o),
+                    'isActive' => $o->isActive(),
+                    'memberCount' => $extra['memberCount'],
+                    'companyCount' => $extra['companyCount'],
+                    'maxUsers' => $this->licenseManager->getMaxUsers($o),
+                    'maxCompanies' => $this->licenseManager->getMaxCompanies($o),
+                    'ownerEmail' => $extra['ownerEmail'],
+                    'invoiceUsage' => [
+                        'used' => $extra['invoicesThisMonth'],
+                        'limit' => $this->licenseManager->getMaxInvoicesPerMonth($o),
+                    ],
+                    'subscriptionStatus' => $o->getSubscriptionStatus(),
+                    'cancelAtPeriodEnd' => $o->isCancelAtPeriodEnd(),
+                    'currentPeriodEnd' => $o->getCurrentPeriodEnd()?->format('c'),
+                    'dunningFailedAt' => \App\Service\Admin\AdminOrganizationDirectory::dunningState($o)['failedAt'],
+                    'earlyAdopterDiscount' => $o->hasEarlyAdopterDiscount(),
+                    'hasLicenseKey' => $extra['hasLicenseKey'],
+                    'trialEndsAt' => $o->getTrialEndsAt()?->format('c'),
+                    'createdAt' => $o->getCreatedAt()?->format('c'),
+                ];
+            }, $organizations),
             'total' => $total,
             'page' => $page,
             'limit' => $limit,
@@ -208,8 +214,11 @@ class AdminController extends AbstractController
     }
 
     #[Route('/organizations/{id}', methods: ['GET'], requirements: ['id' => '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'])]
-    public function organizationDetail(string $id): JsonResponse
-    {
+    public function organizationDetail(
+        string $id,
+        \App\Service\Admin\AdminOrganizationDirectory $directory,
+        \App\Service\UsageTrackingService $usageTracking,
+    ): JsonResponse {
         $org = $this->organizationRepository->find(Uuid::fromString($id));
         if (!$org) {
             return $this->json(['error' => 'Organization not found.'], Response::HTTP_NOT_FOUND);
@@ -220,6 +229,7 @@ class AdminController extends AbstractController
             $u = $m->getUser();
             $members[] = [
                 'id' => (string) $m->getId(),
+                'userId' => $u ? (string) $u->getId() : null,
                 'email' => $u?->getEmail(),
                 'fullName' => $u?->getFullName(),
                 'role' => $m->getRole()->value,
@@ -244,15 +254,27 @@ class AdminController extends AbstractController
             'name' => $org->getName(),
             'slug' => $org->getSlug(),
             'plan' => $org->getPlan(),
+            'effectivePlan' => $this->licenseManager->getEffectivePlan($org),
             'isActive' => $org->isActive(),
             'maxUsers' => $this->licenseManager->getMaxUsers($org),
             'maxCompanies' => $this->licenseManager->getMaxCompanies($org),
+            'ownerEmail' => $directory->ownerEmails([(string) $org->getId()])[(string) $org->getId()] ?? null,
+            'usage' => $usageTracking->getUsagePercentage($org),
             'stripeCustomerId' => $org->getStripeCustomerId(),
             'stripeSubscriptionId' => $org->getStripeSubscriptionId(),
             'stripePriceId' => $org->getStripePriceId(),
             'subscriptionStatus' => $org->getSubscriptionStatus(),
             'currentPeriodEnd' => $org->getCurrentPeriodEnd()?->format('c'),
             'cancelAtPeriodEnd' => $org->isCancelAtPeriodEnd(),
+            'billingInterval' => AdminMetricsService::resolveBillingInterval(
+                $org->getSettings(),
+                $org->getCurrentPeriodEnd(),
+                $org->getSubscriptionStatus(),
+                new \DateTimeImmutable(),
+            ),
+            'earlyAdopterDiscount' => $org->hasEarlyAdopterDiscount(),
+            'dunning' => \App\Service\Admin\AdminOrganizationDirectory::dunningState($org),
+            'licenseKeys' => $directory->licenseKeys($org),
             'trialEndsAt' => $org->getTrialEndsAt()?->format('c'),
             'createdAt' => $org->getCreatedAt()?->format('c'),
             'members' => $members,
@@ -268,12 +290,34 @@ class AdminController extends AbstractController
             return $this->json(['error' => 'Organization not found.'], Response::HTTP_NOT_FOUND);
         }
 
-        $data = json_decode($request->getContent(), true) ?? [];
+        $data = json_decode($request->getContent(), true);
+        if (!\is_array($data)) {
+            $data = [];
+        }
+
+        $settablePlans = \App\Service\Admin\AdminOrganizationDirectory::SETTABLE_PLANS;
+        if (isset($data['plan']) && !\in_array($data['plan'], $settablePlans, true)) {
+            return $this->json(['error' => 'Invalid plan. Allowed: ' . implode(', ', $settablePlans)], Response::HTTP_BAD_REQUEST);
+        }
+
+        $trialEndsAt = $org->getTrialEndsAt();
+        if (\array_key_exists('trialEndsAt', $data)) {
+            try {
+                $trialEndsAt = $data['trialEndsAt'] === null
+                    ? null
+                    : \App\Service\Admin\AdminOrganizationDirectory::parseTrialEndsAt($data['trialEndsAt']);
+            } catch (\InvalidArgumentException $e) {
+                return $this->json(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST);
+            }
+        }
+
+        $before = [
+            'plan' => $org->getPlan(),
+            'isActive' => $org->isActive(),
+            'trialEndsAt' => $org->getTrialEndsAt()?->format('c'),
+        ];
 
         if (isset($data['plan'])) {
-            if (!\in_array($data['plan'], LicenseManager::ALL_PLANS, true)) {
-                return $this->json(['error' => 'Invalid plan. Allowed: ' . implode(', ', LicenseManager::ALL_PLANS)], Response::HTTP_BAD_REQUEST);
-            }
             $org->setPlan($data['plan']);
         }
 
@@ -281,14 +325,62 @@ class AdminController extends AbstractController
             $org->setIsActive((bool) $data['isActive']);
         }
 
+        $org->setTrialEndsAt($trialEndsAt);
+
+        $after = [
+            'plan' => $org->getPlan(),
+            'isActive' => $org->isActive(),
+            'trialEndsAt' => $org->getTrialEndsAt()?->format('c'),
+        ];
+
+        $changes = [];
+        foreach ($after as $field => $value) {
+            if ($before[$field] !== $value) {
+                $changes[$field] = ['old' => $before[$field], 'new' => $value];
+            }
+        }
+
+        if ($changes !== []) {
+            /** @var User $admin */
+            $admin = $this->getUser();
+
+            $auditLog = new AuditLog();
+            $auditLog->setAction('admin.update_organization');
+            $auditLog->setEntityType('Organization');
+            $auditLog->setEntityId((string) $org->getId());
+            $auditLog->setChanges($changes + [
+                'adminId' => (string) $admin->getId(),
+                'adminEmail' => $admin->getEmail(),
+            ]);
+            $auditLog->setUser($admin);
+            $auditLog->setIpAddress($request->getClientIp());
+            $auditLog->setUserAgent(substr((string) $request->headers->get('User-Agent'), 0, 500));
+            $this->entityManager->persist($auditLog);
+        }
+
         $this->entityManager->flush();
+
+        // What the UI should tell the admin: Stripe owns the plan of a subscribed organization,
+        // and a stored plan that the subscription state does not grant has no effect.
+        $effectivePlan = $this->licenseManager->getEffectivePlan($org);
+        $warnings = [];
+        if ($org->getStripeSubscriptionId() !== null) {
+            $warnings[] = 'stripe_managed';
+        }
+        if (\in_array($org->getPlan(), LicenseManager::ALL_PLANS, true) && $effectivePlan !== $org->getPlan()) {
+            $warnings[] = 'plan_not_effective';
+        }
 
         return $this->json([
             'message' => 'Organization updated.',
             'plan' => $org->getPlan(),
+            'effectivePlan' => $effectivePlan,
             'maxUsers' => $this->licenseManager->getMaxUsers($org),
             'maxCompanies' => $this->licenseManager->getMaxCompanies($org),
             'isActive' => $org->isActive(),
+            'trialEndsAt' => $org->getTrialEndsAt()?->format('c'),
+            'changes' => $changes,
+            'warnings' => $warnings,
         ]);
     }
 
@@ -320,10 +412,7 @@ class AdminController extends AbstractController
     {
         $totalOrgs = (int) $this->entityManager->createQuery('SELECT COUNT(o.id) FROM App\Entity\Organization o')->getSingleScalarResult();
 
-        $activeSubscriptions = (int) $this->entityManager->createQuery(
-            "SELECT COUNT(o.id) FROM App\Entity\Organization o WHERE o.subscriptionStatus IN ('active', 'trialing')"
-        )->getSingleScalarResult();
-
+        // Local trials (trialEndsAt), not Stripe `trialing` subscriptions: those are in `trialing`.
         $trialCount = (int) $this->entityManager->createQuery(
             "SELECT COUNT(o.id) FROM App\Entity\Organization o WHERE o.trialEndsAt IS NOT NULL AND o.trialEndsAt > :now"
         )->setParameter('now', new \DateTimeImmutable())->getSingleScalarResult();
@@ -338,17 +427,7 @@ class AdminController extends AbstractController
             $planDistribution[$row['plan']] = (int) $row['cnt'];
         }
 
-        // MRR calculation: sum monthly prices for orgs with active/trialing subscriptions
-        $pricing = LicenseManager::getPlanPricing();
-        $paidOrgs = $this->entityManager->createQuery(
-            "SELECT o.plan FROM App\Entity\Organization o WHERE o.subscriptionStatus IN ('active', 'trialing') AND o.plan IN (:plans)"
-        )->setParameter('plans', LicenseManager::ALL_PLANS)->getResult();
-
-        $mrr = 0;
-        foreach ($paidOrgs as $row) {
-            $plan = $row['plan'];
-            $mrr += $pricing[$plan]['monthlyPrice'] ?? 0;
-        }
+        $revenue = $this->adminMetricsService->getRevenueSummary();
 
         // Recent subscriptions (last 10 orgs with a subscription)
         $recentOrgs = $this->entityManager->createQuery(
@@ -365,14 +444,10 @@ class AdminController extends AbstractController
 
         return $this->json([
             'totalOrgs' => $totalOrgs,
-            'activeSubscriptions' => $activeSubscriptions,
             'trialCount' => $trialCount,
             'planDistribution' => $planDistribution,
-            'mrr' => $mrr,
-            'arr' => $mrr * 12,
-            'currency' => 'RON',
             'recentSubscriptions' => $recentSubscriptions,
-        ]);
+        ] + $revenue);
     }
 
     #[Route('/audit-logs', methods: ['GET'])]
@@ -989,12 +1064,31 @@ class AdminController extends AbstractController
             }
         }
 
-        if ($dateFrom !== null) {
-            $qb->andWhere('el.sentAt >= :dateFrom')->setParameter('dateFrom', new \DateTimeImmutable($dateFrom));
+        // An email belongs to an organization through its company (document emails) or,
+        // for lifecycle emails that have no company, through the member it was sent to,
+        // recorded as sentBy.
+        if ($organizationId !== null && $organizationId !== '') {
+            if (!Uuid::isValid($organizationId)) {
+                return $this->json(['error' => 'Invalid organizationId.'], Response::HTTP_BAD_REQUEST);
+            }
+            $qb->leftJoin('el.company', 'elc')
+                ->andWhere(
+                    'elc.organization = :organizationId'
+                    . ' OR (el.company IS NULL AND u.id IN (SELECT IDENTITY(om.user) FROM App\Entity\OrganizationMembership om WHERE om.organization = :organizationId))'
+                )
+                ->setParameter('organizationId', Uuid::fromString($organizationId)->toRfc4122());
         }
 
-        if ($dateTo !== null) {
-            $qb->andWhere('el.sentAt <= :dateTo')->setParameter('dateTo', new \DateTimeImmutable($dateTo));
+        try {
+            if ($dateFrom !== null) {
+                $qb->andWhere('el.sentAt >= :dateFrom')->setParameter('dateFrom', new \DateTimeImmutable($dateFrom));
+            }
+
+            if ($dateTo !== null) {
+                $qb->andWhere('el.sentAt <= :dateTo')->setParameter('dateTo', new \DateTimeImmutable($dateTo));
+            }
+        } catch (\Exception) {
+            return $this->json(['error' => 'Invalid dateFrom or dateTo.'], Response::HTTP_BAD_REQUEST);
         }
 
         if ($status !== null) {
@@ -1038,18 +1132,6 @@ class AdminController extends AbstractController
 
     private function serializeUser(User $u): array
     {
-        return [
-            'id' => (string) $u->getId(),
-            'email' => $u->getEmail(),
-            'firstName' => $u->getFirstName(),
-            'lastName' => $u->getLastName(),
-            'fullName' => $u->getFullName(),
-            'phone' => $u->getPhone(),
-            'roles' => $u->getRoles(),
-            'active' => $u->isActive(),
-            'emailVerified' => $u->isEmailVerified(),
-            'lastConnectedAt' => $u->getLastConnectedAt()?->format('c'),
-            'createdAt' => $u->getCreatedAt()?->format('c'),
-        ];
+        return \App\Service\Admin\AdminUserDirectory::baseFields($u);
     }
 }

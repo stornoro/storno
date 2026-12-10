@@ -89,6 +89,32 @@ class SystemHealthService
         ];
     }
 
+    /**
+     * The checks as an authenticated user who is not the platform admin may see them: the overall
+     * status, the version and update fields (the update banner and the CLI read these) and one
+     * ok / warning flag per check. Error strings, server versions, counts and paths stay out.
+     */
+    public function withoutDiagnostics(array $full): array
+    {
+        $checks = [];
+        foreach ($full['checks'] ?? [] as $name => $check) {
+            $checks[$name] = ['ok' => (bool) ($check['ok'] ?? false)];
+            if (array_key_exists('warning', $check)) {
+                $checks[$name]['warning'] = (bool) $check['warning'];
+            }
+        }
+
+        return [
+            'status' => $full['status'] ?? 'unhealthy',
+            'version' => $full['version'] ?? null,
+            'latestVersion' => $full['latestVersion'] ?? null,
+            'updateAvailable' => $full['updateAvailable'] ?? false,
+            'environment' => $full['environment'] ?? null,
+            'checks' => $checks,
+            'timestamp' => $full['timestamp'] ?? (new \DateTimeImmutable())->format('c'),
+        ];
+    }
+
     public function getMinimalStatus(): array
     {
         return [
@@ -215,19 +241,22 @@ class SystemHealthService
             // Check if messenger_messages table exists
             $schemaManager = $conn->createSchemaManager();
             if (!$schemaManager->tablesExist(['messenger_messages'])) {
-                return ['ok' => true, 'pending' => 0, 'failed' => 0];
+                return ['ok' => true, 'warning' => false, 'pending' => 0, 'failed' => 0];
             }
 
             $pending = (int) $conn->fetchOne(
-                'SELECT COUNT(*) FROM messenger_messages WHERE delivered_at IS NULL'
+                "SELECT COUNT(*) FROM messenger_messages WHERE queue_name <> 'failed' AND delivered_at IS NULL"
             );
 
             $failed = (int) $conn->fetchOne(
-                "SELECT COUNT(*) FROM messenger_messages WHERE headers LIKE '%redelivery_count%'"
+                "SELECT COUNT(*) FROM messenger_messages WHERE queue_name = 'failed'"
             );
 
+            // A failed message is worth a look but must not mark the platform unhealthy (and turn
+            // the health endpoint into a 503), so it raises a warning and leaves ok alone.
             return [
                 'ok' => true,
+                'warning' => $failed > 0,
                 'pending' => $pending,
                 'failed' => $failed,
             ];

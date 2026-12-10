@@ -14,7 +14,7 @@
       <h1 class="text-2xl font-bold">{{ $t('admin.organizationDetail') }}</h1>
     </div>
 
-    <div v-if="loading" class="flex justify-center py-12">
+    <div v-if="loading && !org" class="flex justify-center py-12">
       <UIcon name="i-lucide-loader-2" class="animate-spin text-2xl" />
     </div>
 
@@ -46,12 +46,30 @@
             <p class="font-medium">{{ org.slug }}</p>
           </div>
           <div>
-            <span class="text-muted">{{ $t('common.createdAt') }}</span>
-            <p class="font-medium">{{ formatDate(org.createdAt) }}</p>
+            <span class="text-muted">{{ $t('admin.orgList.owner') }}</span>
+            <p class="font-medium select-text">{{ org.ownerEmail ?? '-' }}</p>
           </div>
           <div>
-            <span class="text-muted">{{ $t('admin.trialCount') }}</span>
-            <p class="font-medium">{{ org.trialEndsAt ? formatDate(org.trialEndsAt) : '-' }}</p>
+            <span class="text-muted">{{ $t('common.createdAt') }}</span>
+            <p class="font-medium">{{ D.date(org.createdAt) }}</p>
+          </div>
+        </div>
+      </UCard>
+
+      <!-- Usage -->
+      <UCard>
+        <template #header>
+          <h3 class="font-semibold">{{ $t('admin.orgDetail.usage') }}</h3>
+        </template>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 text-sm">
+          <div v-for="u in usageRows" :key="u.key">
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="text-muted">{{ u.label }}</span>
+              <span class="tabular-nums font-medium">
+                {{ u.used }} / {{ u.unlimited ? $t('plan.unlimited') : u.limit }}
+              </span>
+            </div>
+            <UProgress v-if="u.percentage !== null" :model-value="u.percentage" :color="u.percentage >= 100 ? 'error' : u.percentage >= 80 ? 'warning' : 'primary'" size="sm" />
           </div>
         </div>
       </UCard>
@@ -64,31 +82,55 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-sm">
           <div>
             <span class="text-muted">Plan</span>
-            <p><UBadge :color="planColor(org.plan)" variant="subtle">{{ org.plan }}</UBadge></p>
+            <p class="flex flex-wrap items-center gap-1.5">
+              <UBadge :color="adminPlanColor(org.plan)" variant="subtle">{{ org.plan }}</UBadge>
+              <template v-if="org.effectivePlan && org.effectivePlan !== org.plan">
+                <span class="text-muted">→</span>
+                <UBadge :color="adminPlanColor(org.effectivePlan)" variant="outline">{{ org.effectivePlan }}</UBadge>
+              </template>
+            </p>
+            <p v-if="org.effectivePlan && org.effectivePlan !== org.plan" class="text-xs text-warning mt-1">
+              {{ $t('admin.orgDetail.effectivePlanDiffers', { plan: org.effectivePlan }) }}
+            </p>
           </div>
           <div>
             <span class="text-muted">{{ $t('admin.subscriptionStatus') }}</span>
-            <p class="font-medium">{{ org.subscriptionStatus ?? '-' }}</p>
+            <p class="flex flex-wrap items-center gap-1.5">
+              <UBadge v-if="org.subscriptionStatus" :color="adminSubscriptionColor(org.subscriptionStatus)" variant="subtle">{{ org.subscriptionStatus }}</UBadge>
+              <span v-else class="font-medium">-</span>
+              <UBadge v-if="org.earlyAdopterDiscount" color="info" variant="subtle" size="sm">{{ $t('admin.orgDetail.earlyAdopter') }}</UBadge>
+            </p>
           </div>
           <div>
-            <span class="text-muted">{{ $t('admin.stripeCustomerId') }}</span>
-            <p class="font-mono text-xs break-all">{{ org.stripeCustomerId ?? '-' }}</p>
-          </div>
-          <div>
-            <span class="text-muted">{{ $t('admin.stripeSubscriptionId') }}</span>
-            <p class="font-mono text-xs break-all">{{ org.stripeSubscriptionId ?? '-' }}</p>
-          </div>
-          <div>
-            <span class="text-muted">{{ $t('admin.stripePriceId') }}</span>
-            <p class="font-mono text-xs break-all">{{ org.stripePriceId ?? '-' }}</p>
+            <span class="text-muted">{{ $t('admin.orgDetail.billingInterval') }}</span>
+            <p class="font-medium">{{ intervalLabel(org.billingInterval) }}</p>
           </div>
           <div>
             <span class="text-muted">{{ $t('admin.currentPeriodEnd') }}</span>
-            <p class="font-medium">{{ org.currentPeriodEnd ? formatDate(org.currentPeriodEnd) : '-' }}</p>
+            <p class="font-medium">{{ org.currentPeriodEnd ? D.date(org.currentPeriodEnd) : '-' }}</p>
           </div>
           <div>
             <span class="text-muted">{{ $t('admin.cancelAtPeriodEnd') }}</span>
-            <p class="font-medium">{{ org.cancelAtPeriodEnd ? $t('common.yes') : $t('common.no') }}</p>
+            <p class="font-medium" :class="org.cancelAtPeriodEnd ? 'text-warning' : ''">{{ org.cancelAtPeriodEnd ? $t('common.yes') : $t('common.no') }}</p>
+          </div>
+          <div>
+            <span class="text-muted">{{ $t('admin.orgDetail.dunning') }}</span>
+            <p v-if="org.dunning?.failedAt" class="font-medium text-error">
+              {{ $t('admin.orgDetail.dunningFailed', { date: D.dateTime(org.dunning.failedAt), n: org.dunning.attemptsSent }) }}
+            </p>
+            <p v-else class="font-medium">{{ $t('admin.orgDetail.noDunning') }}</p>
+          </div>
+          <div>
+            <span class="text-muted">{{ $t('admin.stripeCustomerId') }}</span>
+            <p class="font-mono text-xs break-all select-text">{{ org.stripeCustomerId ?? '-' }}</p>
+          </div>
+          <div>
+            <span class="text-muted">{{ $t('admin.stripeSubscriptionId') }}</span>
+            <p class="font-mono text-xs break-all select-text">{{ org.stripeSubscriptionId ?? '-' }}</p>
+          </div>
+          <div>
+            <span class="text-muted">{{ $t('admin.stripePriceId') }}</span>
+            <p class="font-mono text-xs break-all select-text">{{ org.stripePriceId ?? '-' }}</p>
           </div>
         </div>
       </UCard>
@@ -98,14 +140,18 @@
         <template #header>
           <h3 class="font-semibold">{{ $t('admin.planOverride') }}</h3>
         </template>
+        <UAlert
+          v-if="org.stripeSubscriptionId"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-triangle-alert"
+          :title="$t('admin.orgDetail.warnings.stripe_managed')"
+          class="mb-4"
+        />
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <label class="text-sm text-muted mb-1 block">{{ $t('admin.selectPlan') }}</label>
-            <USelectMenu
-              v-model="form.plan"
-              :items="planOptions"
-              value-key="value"
-            />
+            <USelect v-model="form.plan" :items="planOptions" class="w-full" />
           </div>
           <div>
             <label class="text-sm text-muted mb-1 block">{{ $t('admin.maxUsers') }}</label>
@@ -117,10 +163,36 @@
           </div>
         </div>
         <div class="mt-4 flex justify-end">
-          <UButton :loading="saving" @click="savePlan">
+          <UButton :loading="saving" :disabled="!form.plan || form.plan === org.plan" @click="savePlan">
             {{ $t('admin.updatePlan') }}
           </UButton>
         </div>
+      </UCard>
+
+      <!-- Trial -->
+      <UCard>
+        <template #header>
+          <h3 class="font-semibold">{{ $t('admin.orgDetail.trial') }}</h3>
+        </template>
+        <p class="text-sm mb-3">
+          <template v-if="org.trialEndsAt">
+            {{ $t(D.isPast(org.trialEndsAt) ? 'admin.userFile.trialEnded' : 'admin.userFile.trialUntil', { date: D.dateTime(org.trialEndsAt) }) }}
+          </template>
+          <span v-else class="text-muted">{{ $t('admin.orgDetail.noTrial') }}</span>
+        </p>
+        <div class="flex flex-wrap items-end gap-3">
+          <div>
+            <label class="text-sm text-muted mb-1 block" for="trial-ends-at">{{ $t('admin.orgDetail.trialEndsAt') }}</label>
+            <UInput id="trial-ends-at" v-model="form.trialEndsAt" type="date" :max="maxTrialDate" />
+          </div>
+          <UButton :loading="savingTrial" :disabled="!form.trialEndsAt" @click="saveTrial(form.trialEndsAt)">
+            {{ $t('admin.orgDetail.extendTrial') }}
+          </UButton>
+          <UButton v-if="org.trialEndsAt" variant="outline" color="error" :loading="savingTrial" @click="saveTrial(null)">
+            {{ $t('admin.orgDetail.clearTrial') }}
+          </UButton>
+        </div>
+        <p class="text-xs text-muted mt-2">{{ $t('admin.orgDetail.trialHint') }}</p>
       </UCard>
 
       <!-- Members Table -->
@@ -128,14 +200,20 @@
         <template #header>
           <h3 class="font-semibold">{{ $t('admin.membersList') }} ({{ org.members.length }})</h3>
         </template>
-        <UTable :data="org.members" :columns="memberColumns">
+        <UTable :data="members" :columns="memberColumns">
+          <template #email-cell="{ row }">
+            <NuxtLink v-if="row.original.userId" :to="`/admin/users/${row.original.userId}`" class="text-primary hover:underline">
+              {{ row.original.email }}
+            </NuxtLink>
+            <span v-else>{{ row.original.email }}</span>
+          </template>
           <template #isActive-cell="{ row }">
             <UBadge :color="row.original.isActive ? 'success' : 'error'" variant="subtle" size="sm">
               {{ row.original.isActive ? $t('common.active') : $t('common.inactive') }}
             </UBadge>
           </template>
           <template #joinedAt-cell="{ row }">
-            <span class="text-sm text-muted">{{ formatDate(row.original.joinedAt) }}</span>
+            <span class="text-sm text-muted">{{ D.date(row.original.joinedAt) }}</span>
           </template>
         </UTable>
       </UCard>
@@ -145,44 +223,85 @@
         <template #header>
           <h3 class="font-semibold">{{ $t('admin.companiesList') }} ({{ org.companies.length }})</h3>
         </template>
-        <UTable :data="org.companies" :columns="companyColumns">
+        <UTable :data="companies" :columns="companyColumns">
           <template #createdAt-cell="{ row }">
-            <span class="text-sm text-muted">{{ formatDate(row.original.createdAt) }}</span>
+            <span class="text-sm text-muted">{{ D.date(row.original.createdAt) }}</span>
+          </template>
+        </UTable>
+      </UCard>
+
+      <!-- Licence keys -->
+      <UCard>
+        <template #header>
+          <h3 class="font-semibold">{{ $t('admin.orgDetail.licenseKeys') }} ({{ org.licenseKeys?.length ?? 0 }})</h3>
+        </template>
+        <p v-if="!org.licenseKeys?.length" class="text-sm text-muted">{{ $t('admin.orgDetail.noLicenseKeys') }}</p>
+        <UTable v-else :data="licenseKeys" :columns="licenseColumns" :ui="{ td: 'align-top' }">
+          <template #instance-cell="{ row }">
+            <div class="font-medium">{{ row.original.instanceName || '-' }}</div>
+            <div class="text-xs text-muted break-all select-text">{{ row.original.instanceUrl || '' }}</div>
+          </template>
+          <template #active-cell="{ row }">
+            <UBadge :color="row.original.active ? 'success' : 'neutral'" variant="subtle" size="sm">
+              {{ row.original.active ? $t('common.active') : $t('common.inactive') }}
+            </UBadge>
+          </template>
+          <template #plan-cell="{ row }">
+            <UBadge :color="adminPlanColor(row.original.plan)" variant="subtle" size="sm">{{ row.original.plan }}</UBadge>
+          </template>
+          <template #lastValidatedAt-cell="{ row }">
+            <span class="text-sm text-muted">{{ row.original.lastValidatedAt ? D.dateTime(row.original.lastValidatedAt) : $t('admin.userFile.never') }}</span>
+          </template>
+          <template #activatedAt-cell="{ row }">
+            <span class="text-sm text-muted">{{ D.date(row.original.activatedAt) }}</span>
+          </template>
+          <template #createdAt-cell="{ row }">
+            <span class="text-sm text-muted">{{ D.date(row.original.createdAt) }}</span>
           </template>
         </UTable>
       </UCard>
     </div>
 
     <div v-else class="text-center py-12 text-muted">
-      {{ $t('common.noData') }}
+      {{ loadError || $t('common.noData') }}
     </div>
     </template>
   </UDashboardPanel>
 </template>
 
 <script setup lang="ts">
-definePageMeta({ middleware: 'auth' })
+definePageMeta({ middleware: ['auth', 'admin'] })
 
 const { t: $t } = useI18n()
-const intlLocale = useIntlLocale()
+const D = useAdminDates()
 const route = useRoute()
 const toast = useToast()
 
 const org = ref<any>(null)
 const loading = ref(true)
+const loadError = ref('')
 const saving = ref(false)
+const savingTrial = ref(false)
 const toggling = ref(false)
 
 const form = reactive({
-  plan: null as string | null,
+  plan: undefined as string | undefined,
+  trialEndsAt: '',
 })
 
 const planOptions = [
-  { label: 'Free', value: 'freemium' },
+  { label: 'Freemium', value: 'freemium' },
   { label: 'Starter', value: 'starter' },
   { label: 'Professional', value: 'professional' },
   { label: 'Business', value: 'business' },
 ]
+
+// The backend refuses trial dates more than a year ahead.
+const maxTrialDate = computed(() => {
+  const d = new Date()
+  d.setFullYear(d.getFullYear() + 1)
+  return toDateInput(d)
+})
 
 const memberColumns = [
   { accessorKey: 'email', header: $t('admin.memberEmail') },
@@ -199,41 +318,103 @@ const companyColumns = [
   { accessorKey: 'createdAt', header: $t('common.createdAt') },
 ]
 
-function planColor(plan: string): string {
-  const colors: Record<string, string> = {
-    free: 'neutral',
-    starter: 'info',
-    professional: 'success',
-    business: 'warning',
-  }
-  return colors[plan] || 'neutral'
+const licenseColumns = [
+  { id: 'instance', header: $t('admin.orgDetail.instance') },
+  { id: 'active', header: $t('common.status') },
+  { id: 'plan', header: 'Plan' },
+  { id: 'lastValidatedAt', header: $t('admin.orgDetail.lastValidated') },
+  { id: 'activatedAt', header: $t('admin.orgDetail.activatedAt') },
+  { id: 'createdAt', header: $t('common.createdAt') },
+]
+
+// Typed as any[] so the table cells see `any` rows instead of `unknown`.
+const members = computed<any[]>(() => org.value?.members ?? [])
+const companies = computed<any[]>(() => org.value?.companies ?? [])
+const licenseKeys = computed<any[]>(() => org.value?.licenseKeys ?? [])
+
+const usageRows = computed(() => {
+  const u = org.value?.usage
+  if (!u) return []
+  return [
+    { key: 'invoices', label: $t('admin.orgDetail.usageInvoices'), ...u.invoices },
+    { key: 'companies', label: $t('admin.orgDetail.usageCompanies'), ...u.companies },
+    { key: 'users', label: $t('admin.orgDetail.usageUsers'), ...u.users },
+  ].map(r => ({
+    key: r.key,
+    label: r.label,
+    used: r.used as number,
+    limit: r.limit as number,
+    unlimited: adminIsUnlimited(r.limit),
+    percentage: (r.percentage ?? null) as number | null,
+  }))
+})
+
+function toDateInput(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
-function formatDate(iso: string | null): string {
-  if (!iso) return '-'
-  return new Date(iso).toLocaleDateString(intlLocale)
+function intervalLabel(interval: string | null): string {
+  if (interval === 'month') return $t('admin.orgDetail.intervalMonth')
+  if (interval === 'year') return $t('admin.orgDetail.intervalYear')
+  return $t('admin.orgDetail.intervalUnknown')
 }
 
 function formatLimit(value: number | null | undefined): string {
   if (value == null) return '-'
-  return value >= 999999 ? $t('plan.unlimited') : String(value)
+  return adminIsUnlimited(value) ? $t('plan.unlimited') : String(value)
+}
+
+function showWarnings(warnings: string[] | undefined) {
+  for (const w of warnings ?? []) {
+    if (w === 'stripe_managed' || w === 'plan_not_effective') {
+      toast.add({ title: $t(`admin.orgDetail.warnings.${w}`), color: 'warning', duration: 10000 })
+    }
+  }
+}
+
+async function load() {
+  loadError.value = ''
+  try {
+    const { get } = useApi()
+    org.value = await get<any>(`/v1/admin/organizations/${route.params.id}`)
+    form.plan = org.value.plan
+    form.trialEndsAt = org.value.trialEndsAt ? toDateInput(new Date(org.value.trialEndsAt)) : ''
+  } catch (e) {
+    org.value = null
+    loadError.value = adminApiError(e, $t('common.noData'))
+  } finally {
+    loading.value = false
+  }
 }
 
 async function savePlan() {
   saving.value = true
   const { patch } = useApi()
   try {
-    const result = await patch<any>(`/v1/admin/organizations/${route.params.id}`, {
-      plan: form.plan,
-    })
-    org.value.plan = result.plan
-    org.value.maxUsers = result.maxUsers
-    org.value.maxCompanies = result.maxCompanies
+    const result = await patch<any>(`/v1/admin/organizations/${route.params.id}`, { plan: form.plan })
     toast.add({ title: $t('admin.planUpdated'), color: 'success' })
-  } catch {
-    toast.add({ title: $t('error.generic'), color: 'error' })
+    showWarnings(result.warnings)
+    await load()
+  } catch (e) {
+    toast.add({ title: adminApiError(e, $t('error.generic')), color: 'error' })
   } finally {
     saving.value = false
+  }
+}
+
+async function saveTrial(value: string | null) {
+  savingTrial.value = true
+  const { patch } = useApi()
+  try {
+    const result = await patch<any>(`/v1/admin/organizations/${route.params.id}`, { trialEndsAt: value })
+    toast.add({ title: value ? $t('admin.orgDetail.trialSaved') : $t('admin.orgDetail.trialCleared'), color: 'success' })
+    showWarnings((result.warnings ?? []).filter((w: string) => w !== 'stripe_managed'))
+    await load()
+  } catch (e) {
+    toast.add({ title: adminApiError(e, $t('error.generic')), color: 'error' })
+  } finally {
+    savingTrial.value = false
   }
 }
 
@@ -254,15 +435,5 @@ async function toggleActive() {
   }
 }
 
-onMounted(async () => {
-  try {
-    const { get } = useApi()
-    org.value = await get<any>(`/v1/admin/organizations/${route.params.id}`)
-    form.plan = org.value.plan
-  } catch {
-    // Not found or unauthorized
-  } finally {
-    loading.value = false
-  }
-})
+onMounted(load)
 </script>

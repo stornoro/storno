@@ -3,12 +3,14 @@
 namespace App\EventSubscriber\Auth;
 
 use App\Entity\User;
+use App\Service\Auth\LoginRecorder;
 use DateInterval;
 use DateTime;
 use Lexik\Bundle\JWTAuthenticationBundle\Event\AuthenticationSuccessEvent;
 use Lexik\Bundle\JWTAuthenticationBundle\Events;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpFoundation\Cookie;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Security\Core\User\UserInterface;
 
 final class AuthenticationSuccessSubscriber implements EventSubscriberInterface
@@ -16,7 +18,9 @@ final class AuthenticationSuccessSubscriber implements EventSubscriberInterface
     public function __construct(
         private int $refreshTokeNTtl,
         private string $refreshTokenParameterName,
-        private string $cookieName
+        private string $cookieName,
+        private LoginRecorder $loginRecorder,
+        private RequestStack $requestStack,
     ) {
     }
 
@@ -45,6 +49,13 @@ final class AuthenticationSuccessSubscriber implements EventSubscriberInterface
         $data = $event->getData();
         if (!empty($data['mfa_required'])) {
             return;
+        }
+
+        // A refresh is the same session continuing, not a sign-in.
+        $request = $this->requestStack->getCurrentRequest();
+        $route = $request?->attributes->get('_route');
+        if ($route !== 'jwt_refresh' && $route !== 'gesdinet_jwt_refresh_token') {
+            $this->loginRecorder->record($user, $request);
         }
 
         $refreshToken = $data[$this->refreshTokenParameterName] ?? null;

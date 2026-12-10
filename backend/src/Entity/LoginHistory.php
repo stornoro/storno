@@ -7,6 +7,7 @@ use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\GetCollection;
 use App\Doctrine\Type\UuidType;
 use App\Repository\LoginHistoryRepository;
+use App\State\CurrentUserLoginHistoryProvider;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Serializer\Attribute\Ignore;
@@ -14,11 +15,13 @@ use Symfony\Component\Uid\Uuid;
 
 #[ORM\Entity(repositoryClass: LoginHistoryRepository::class)]
 #[ORM\Index(name: 'idx_login_history_date', columns: ['date'])]
+#[ORM\Index(name: 'idx_login_history_user_date', columns: ['user_id', 'date'])]
 #[ApiResource(
     routePrefix: '/v1',
     openapiContext: ['security' => [['JWT' => []]]],
     operations: [
-        new GetCollection()
+        // Scoped to the signed-in user by the provider; without it every user's rows were listed.
+        new GetCollection(paginationEnabled: false, provider: CurrentUserLoginHistoryProvider::class)
     ]
 )]
 class LoginHistory
@@ -32,7 +35,7 @@ class LoginHistory
     #[Ignore]
     private ?User $user = null;
 
-    #[ORM\Column(type: Types::DATE_MUTABLE)]
+    #[ORM\Column(type: Types::DATETIME_MUTABLE)]
     private ?\DateTimeInterface $date = null;
 
     #[ORM\Column(length: 255)]

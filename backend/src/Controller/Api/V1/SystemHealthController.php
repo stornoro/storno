@@ -17,7 +17,6 @@ class SystemHealthController extends AbstractController
     #[Route('/api/v1/system/health', methods: ['GET'])]
     public function __invoke(): JsonResponse
     {
-        // If user is authenticated, return full diagnostics
         try {
             $user = $this->getUser();
         } catch (\Throwable) {
@@ -29,6 +28,11 @@ class SystemHealthController extends AbstractController
             $status = $data['status'] === 'healthy'
                 ? Response::HTTP_OK
                 : Response::HTTP_SERVICE_UNAVAILABLE;
+
+            // Full diagnostics (raw errors, server versions, queue counts) only for the platform admin
+            if (!$this->isGranted('ROLE_SUPER_ADMIN')) {
+                $data = $this->healthService->withoutDiagnostics($data);
+            }
 
             return $this->json($data, $status);
         }

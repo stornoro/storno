@@ -4,14 +4,13 @@ namespace App\Controller\Api\Auth;
 
 use App\Entity\ResetPassword;
 use App\Entity\User;
-use App\Message\SendPasswordResetMessage;
+use App\Service\Auth\PasswordResetSender;
 use App\Service\TurnstileVerifier;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\Routing\Attribute\Route;
@@ -22,7 +21,7 @@ class PasswordResetController extends AbstractController
         private readonly EntityManagerInterface $entityManager,
         private readonly UserPasswordHasherInterface $passwordHasher,
         private readonly TurnstileVerifier $turnstileVerifier,
-        private readonly MessageBusInterface $messageBus,
+        private readonly PasswordResetSender $passwordResetSender,
     ) {}
 
     #[Route('/api/auth/forgot-password', name: 'api_auth_forgot_password', methods: ['POST'])]
@@ -65,25 +64,7 @@ class PasswordResetController extends AbstractController
             return $response;
         }
 
-        // Only one live reset token per user
-        $this->entityManager->createQueryBuilder()
-            ->delete(ResetPassword::class, 'r')
-            ->where('r.user = :user')
-            ->setParameter('user', $user)
-            ->getQuery()
-            ->execute();
-
-        $token = bin2hex(random_bytes(32));
-        $resetPassword = new ResetPassword();
-        $resetPassword->setUser($user);
-        $resetPassword->setToken($token);
-        $resetPassword->setRequestedAt(new \DateTimeImmutable());
-        $resetPassword->setExpiresAt(new \DateTimeImmutable('+2 hours'));
-
-        $this->entityManager->persist($resetPassword);
-        $this->entityManager->flush();
-
-        $this->messageBus->dispatch(new SendPasswordResetMessage($user->getEmail(), $token, $user->getLocale()));
+        $this->passwordResetSender->send($user);
 
         return $response;
     }

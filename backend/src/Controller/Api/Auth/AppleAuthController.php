@@ -8,6 +8,7 @@ use App\Entity\User;
 use App\Entity\UserBilling;
 use App\Enum\OrganizationRole;
 use App\Message\SendMetaConversionMessage;
+use App\Service\Auth\LoginRecorder;
 use App\Service\Marketing\RegistrationAttribution;
 use App\Service\LicenseValidationService;
 use App\Service\MfaService;
@@ -38,6 +39,7 @@ class AppleAuthController extends AbstractController
 
     public function __construct(
         private readonly EntityManagerInterface $em,
+        private readonly LoginRecorder $loginRecorder,
         private readonly JWTTokenManagerInterface $jwtManager,
         private readonly RefreshTokenGeneratorInterface $refreshTokenGenerator,
         private readonly RefreshTokenManagerInterface $refreshTokenManager,
@@ -211,6 +213,7 @@ class AppleAuthController extends AbstractController
 
         // Generate JWT + refresh token
         $jwt = $this->jwtManager->create($user);
+        $this->loginRecorder->record($user, $request);
 
         $refreshToken = $this->refreshTokenGenerator->createForUserWithTtl(
             $user,

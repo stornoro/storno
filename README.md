@@ -79,8 +79,10 @@ cp .env.example .env
 docker compose --profile local-db up -d
 docker compose exec backend php bin/console doctrine:migrations:migrate --no-interaction
 docker compose exec backend php bin/console lexik:jwt:generate-keypair
-docker compose exec backend php bin/console app:user:create
+docker compose exec backend php bin/console app:user:create --super-admin
 ```
+
+`--super-admin` opens the platform admin area at `/admin`. To give it to an existing user, run `app:user:promote <email>`; `--revoke` takes it back.
 
 ### Services
 
