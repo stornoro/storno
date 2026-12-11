@@ -13,13 +13,18 @@ namespace App\Service\AppVersion;
  * app can ever reach would nag fully-updated users forever. So the store
  * version is only accepted once at least one real device has reported it
  * through telemetry; until then the highest reported version wins.
+ *
+ * That holds for the App Store only. On Google Play the listed version is the
+ * versionName of the published binary, so it needs no device to confirm it.
+ * Waiting for one meant a platform with no recently active device never
+ * advertised a new release at all.
  */
 final class MobileLatestVersionResolver
 {
     /**
      * @return array{latest: ?string, reason: string}
      */
-    public function resolve(?string $storeVersion, ?string $highestReportedVersion, string $effectiveLatest, string $effectiveMin): array
+    public function resolve(?string $storeVersion, ?string $highestReportedVersion, string $effectiveLatest, string $effectiveMin, bool $storeIsBinaryVersion = false): array
     {
         $store = $this->normalize($storeVersion);
         $reported = $this->normalize($highestReportedVersion);
@@ -32,7 +37,14 @@ final class MobileLatestVersionResolver
 
         $candidate = $store;
         $reason = 'store version confirmed by devices';
-        if ($store !== null && $reported !== null && version_compare($reported, $store, '<')) {
+        if ($store !== null && $storeIsBinaryVersion) {
+            $reason = 'store version is the published binary';
+            if ($reported !== null && version_compare($reported, $store, '>')) {
+                // A device already runs something newer than the listing shows (staged rollout, stale listing).
+                $candidate = $reported;
+                $reason = 'a device reports a version newer than the store listing';
+            }
+        } elseif ($store !== null && $reported !== null && version_compare($reported, $store, '<')) {
             $candidate = $reported;
             $reason = sprintf('store lists %s but the newest installed binary reports %s; waiting for a device on %s', $store, $reported, $store);
         } elseif ($store === null) {

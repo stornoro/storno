@@ -33,6 +33,26 @@ class MobileLatestVersionResolverTest extends TestCase
         self::assertNull($this->r->resolve('1.5.2', null, '1.1.11', '1.0.0')['latest']);
     }
 
+    public function testPlayVersionIsAdoptedWithoutADeviceReport(): void
+    {
+        // No Android device has been active in the report window.
+        $d = $this->r->resolve('1.7.0', null, '1.1.11', '1.0.0', true);
+        self::assertSame('1.7.0', $d['latest']);
+        self::assertSame('store version is the published binary', $d['reason']);
+
+        // Devices still on the previous release do not hold the new one back.
+        self::assertSame('1.7.0', $this->r->resolve('1.7.0', '1.6.3', '1.6.3', '1.0.0', true)['latest']);
+    }
+
+    public function testPlayVersionStillRespectsCurrentAndMinimum(): void
+    {
+        self::assertNull($this->r->resolve('1.7.0', null, '1.7.0', '1.0.0', true)['latest']);
+        self::assertNull($this->r->resolve('1.6.0', null, '1.7.0', '1.0.0', true)['latest']);
+        self::assertNull($this->r->resolve('1.7.0', null, '1.1.11', '2.0.0', true)['latest']);
+        // A device ahead of a stale listing wins.
+        self::assertSame('1.7.1', $this->r->resolve('1.7.0', '1.7.1', '1.7.0', '1.0.0', true)['latest']);
+    }
+
     public function testNoChangeWhenAlreadyCurrent(): void
     {
         self::assertNull($this->r->resolve('1.1.11', '1.1.11', '1.1.11', '1.0.0')['latest']);
