@@ -608,6 +608,91 @@ class InvoiceController extends AbstractController
         return $this->json(['unmarked' => $unmarked, 'errors' => $errors]);
     }
 
+    /**
+     * Marks one invoice as paid in full, or removes its payments. The mobile app has called
+     * this route since its first release; it is the single-invoice form of the two bulk
+     * actions above.
+     */
+    #[Route('/invoices/{uuid}/payment', methods: ['PATCH'])]
+    public function setPaid(string $uuid, Request $request): JsonResponse
+    {
+        /** @var \App\Entity\User|null $user */
+        $user = $this->getUser();
+        if (!$user) {
+            return $this->json(['error' => 'Authentication required.'], Response::HTTP_UNAUTHORIZED);
+        }
+
+        $data = json_decode($request->getContent(), true);
+        if (!is_array($data) || !is_bool($data['paid'] ?? null)) {
+            return $this->json(['error' => 'Field "paid" is required and must be true or false.'], Response::HTTP_BAD_REQUEST);
+        }
+        $paid = $data['paid'];
+
+        if (!$this->organizationContext->hasPermission($paid ? Permission::PAYMENT_CREATE : Permission::PAYMENT_DELETE)) {
+            return $this->json(['error' => 'Permission denied.'], Response::HTTP_FORBIDDEN);
+        }
+
+        $invoice = $this->findInvoice($uuid);
+        if (!$invoice) {
+            return $this->json(['error' => 'Invoice not found.'], Response::HTTP_NOT_FOUND);
+        }
+        $this->denyAccessUnlessGranted('INVOICE_VIEW', $invoice);
+
+        $paidAt = $data['paidAt'] ?? null;
+        if ($paidAt !== null && (!is_string($paidAt) || strtotime($paidAt) === false)) {
+            return $this->json(['error' => 'Field "paidAt" must be a date.'], Response::HTTP_BAD_REQUEST);
+        }
+        $paymentMethod = is_string($data['paymentMethod'] ?? null) && $data['paymentMethod'] !== '' ? $data['paymentMethod'] : 'bank_transfer';
+        // The app sends "transfer" for a bank transfer.
+        if ($paymentMethod === 'transfer') {
+            $paymentMethod = 'bank_transfer';
+        }
+
+        try {
+            $balance = $invoice->getBalance();
+            if ($paid && bccomp($balance, '0', 2) > 0) {
+                $this->paymentService->recordPayment($invoice, [
+                    'amount' => $balance,
+                    'paymentMethod' => $paymentMethod,
+                    'paymentDate' => $paidAt,
+                ], $user);
+            } elseif ($paid && bccomp($balance, '0', 2) < 0) {
+                // Negative invoice (storno/credit note): settled directly, as in the bulk action.
+                $invoice->setAmountPaid($invoice->getTotal());
+                $invoice->setPaidAt(new \DateTimeImmutable($paidAt ?? 'now'));
+                $invoice->setPaymentMethod($paymentMethod);
+
+                $event = new DocumentEvent();
+                $event->setNewStatus($invoice->getStatus());
+                $event->setCreatedBy($user);
+                $event->setMetadata([
+                    'action' => 'payment_recorded',
+                    'amount' => $invoice->getTotal(),
+                    'paymentMethod' => $paymentMethod,
+                    'amountPaid' => $invoice->getAmountPaid(),
+                    'balance' => $invoice->getBalance(),
+                ]);
+                $invoice->addEvent($event);
+
+                $this->entityManager->flush();
+            } elseif (!$paid && ($invoice->getPaidAt() || bccomp($invoice->getAmountPaid(), '0', 2) !== 0)) {
+                $this->paymentService->deleteAllPayments($invoice, $user);
+            }
+            // Already in the requested state: answered with the invoice as it is.
+        } catch (\DomainException $e) {
+            return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $companyId = $invoice->getCompany()?->getId()?->toRfc4122();
+        if ($companyId) {
+            $this->centrifugo->queue('invoices:company_' . $companyId, [
+                'type' => 'invoice.bulk_updated',
+            ]);
+        }
+
+        return $this->json($invoice, context: ['groups' => ['invoice:detail']]);
+    }
+
     #[Route('/invoices/{uuid}', methods: ['GET'])]
     public function show(string $uuid): JsonResponse
     {
