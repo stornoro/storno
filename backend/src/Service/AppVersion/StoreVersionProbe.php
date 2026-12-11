@@ -10,7 +10,11 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
 /**
  * Reads the version currently published in the app stores.
  *
- *  - iOS: the public iTunes lookup API (no credentials).
+ *  - iOS: the public iTunes lookup API (no credentials). Apple caches each
+ *    lookup URL on its own and has served the previous version for a bundleId
+ *    lookup for hours after a release, while the same lookup with one more
+ *    query parameter already returned the new one. So every request carries a
+ *    parameter that changes each time.
  *  - Android: Google Play Developer API (production track) when a service
  *    account JSON is configured, otherwise the public Play listing page.
  */
@@ -27,13 +31,20 @@ class StoreVersionProbe
     {
         try {
             $response = $this->httpClient->request('GET', 'https://itunes.apple.com/lookup', [
-                'query' => ['bundleId' => $this->bundleId, 'country' => 'ro'],
+                'query' => ['bundleId' => $this->bundleId, 'country' => 'ro', '_' => (string) hrtime(true)],
+                'headers' => ['Cache-Control' => 'no-cache'],
                 'timeout' => 15,
             ]);
             $data = $response->toArray(false);
-            $version = $data['results'][0]['version'] ?? null;
+            $best = null;
+            foreach ($data['results'] ?? [] as $result) {
+                $version = $result['version'] ?? null;
+                if (is_string($version) && preg_match('/^\d+\.\d+(?:\.\d+)?$/', $version) && ($best === null || version_compare($version, $best, '>'))) {
+                    $best = $version;
+                }
+            }
 
-            return is_string($version) ? $version : null;
+            return $best;
         } catch (\Throwable $e) {
             $this->logger->warning('iTunes lookup failed', ['error' => $e->getMessage()]);
 

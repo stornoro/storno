@@ -26,9 +26,11 @@ use Symfony\Component\Messenger\MessageBusInterface;
  *
  * For each platform: store version (iTunes lookup / Google Play) is compared
  * with the highest version real devices reported through telemetry in the
- * last 30 days. The smaller of the two becomes the new "latest" once it is
- * above the current effective value; the store version alone is never
- * trusted (App Store Connect labels can differ from the binary). On change
+ * last 30 days. On iOS the smaller of the two becomes the new "latest" once
+ * it is above the current effective value; the store version alone is not
+ * trusted there (App Store Connect labels can differ from the binary). On
+ * Android the Play version is the binary's own versionName and is taken as
+ * it is, with or without a device report. On change
  * the same broadcast the admin page uses notifies outdated users.
  */
 #[AsCommand(name: 'app:mobile:sync-store-versions', description: 'Advertise the newest published mobile version (from the stores, confirmed by device telemetry) and notify outdated users')]
@@ -69,7 +71,7 @@ class SyncStoreVersionsCommand extends Command
             }
             $store = $platform === 'ios' ? $this->probe->iosVersion() : $this->probe->androidVersion();
             $reported = $this->highestReportedVersion($platform);
-            $decision = $this->resolver->resolve($store, $reported, (string) ($config['latest'] ?? '0.0.0'), (string) ($config['min'] ?? '0.0.0'));
+            $decision = $this->resolver->resolve($store, $reported, (string) ($config['latest'] ?? '0.0.0'), (string) ($config['min'] ?? '0.0.0'), $platform === 'android');
 
             $output->writeln(sprintf(
                 '%s: store=%s devices=%s effective=%s -> %s (%s)',
