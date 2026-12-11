@@ -174,4 +174,58 @@ class PaymentTest extends ApiTestCase
         $this->assertArrayHasKey('overdueCount', $data['payments']);
         $this->assertArrayHasKey('overdueAmount', $data['payments']);
     }
+
+    public function testSingleInvoicePaymentRouteMarksPaidAndUnpaid(): void
+    {
+        $this->login();
+        [$companyId, $invoiceId, $total] = $this->getFirstInvoiceId();
+        $headers = ['X-Company' => $companyId];
+        $this->apiPost('/api/v1/invoices/bulk-mark-unpaid', ['ids' => [$invoiceId]], $headers);
+
+        // What the mobile app sends from the invoice list.
+        $invoice = $this->apiPatch('/api/v1/invoices/' . $invoiceId . '/payment', [
+            'paid' => true,
+            'paidAt' => '2026-12-11',
+            'paymentMethod' => 'transfer',
+        ], $headers);
+        $this->assertResponseStatusCodeSame(200);
+        $this->assertSame($invoiceId, $invoice['id']);
+        $this->assertNotNull($invoice['paidAt']);
+        $this->assertEquals('0.00', $invoice['balance']);
+        $this->assertEquals($total, $invoice['amountPaid']);
+
+        $payments = $this->apiGet('/api/v1/invoices/' . $invoiceId . '/payments', $headers);
+        $this->assertCount(1, $payments);
+        $this->assertSame('bank_transfer', $payments[0]['paymentMethod']);
+
+        // A second call changes nothing and still answers 200.
+        $this->apiPatch('/api/v1/invoices/' . $invoiceId . '/payment', ['paid' => true], $headers);
+        $this->assertResponseStatusCodeSame(200);
+        $this->assertCount(1, $this->apiGet('/api/v1/invoices/' . $invoiceId . '/payments', $headers));
+
+        $invoice = $this->apiPatch('/api/v1/invoices/' . $invoiceId . '/payment', ['paid' => false], $headers);
+        $this->assertResponseStatusCodeSame(200);
+        $this->assertNull($invoice['paidAt']);
+        $this->assertEquals('0.00', $invoice['amountPaid']);
+        $this->assertCount(0, $this->apiGet('/api/v1/invoices/' . $invoiceId . '/payments', $headers));
+
+        $this->apiPatch('/api/v1/invoices/' . $invoiceId . '/payment', ['paid' => false], $headers);
+        $this->assertResponseStatusCodeSame(200);
+    }
+
+    public function testSingleInvoicePaymentRouteRejectsBadInput(): void
+    {
+        $this->login();
+        [$companyId, $invoiceId] = $this->getFirstInvoiceId();
+        $headers = ['X-Company' => $companyId];
+
+        $this->apiPatch('/api/v1/invoices/' . $invoiceId . '/payment', ['paymentMethod' => 'cash'], $headers);
+        $this->assertResponseStatusCodeSame(400);
+
+        $this->apiPatch('/api/v1/invoices/' . $invoiceId . '/payment', ['paid' => true, 'paidAt' => 'not a date'], $headers);
+        $this->assertResponseStatusCodeSame(400);
+
+        $this->apiPatch('/api/v1/invoices/00000000-0000-7000-8000-000000000000/payment', ['paid' => true], $headers);
+        $this->assertResponseStatusCodeSame(404);
+    }
 }
