@@ -2,6 +2,11 @@ export default defineNuxtRouteMiddleware(async (to) => {
   const authStore = useAuthStore()
 
   if (!authStore.isAuthenticated) {
+    // A visitor sent by an OAuth app (the hosted MCP server, a partner) to sign in: remember
+    // which one, so an account made on the way is attributed to it.
+    if (to.path === '/oauth/authorize' && typeof to.query.client_id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(to.query.client_id)) {
+      useCookie('storno_oauth', { maxAge: 86400, path: '/', sameSite: 'lax' }).value = to.query.client_id
+    }
     return navigateTo({ path: '/login', query: { redirect: to.fullPath } })
   }
 
