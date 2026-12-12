@@ -29,7 +29,7 @@
     "@yao-pkg/pkg": "^6.14.1",
     "esbuild": "^0.25.0",
     "resedit": "^3.0.2",
-    "typescript": "^5.9.3"
+    "typescript": "^7.0.2"
   },
   "pkg": {
     "assets": [
