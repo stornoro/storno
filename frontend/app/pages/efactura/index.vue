@@ -26,14 +26,16 @@
     </template>
 
     <template #body>
-      <div class="pt-4 px-4">
-        <UTabs v-model="activeTab" :items="tabItems" />
-      </div>
+      <UTabs
+        v-if="tabItems.length > 1"
+        v-model="activeTab"
+        :items="tabItems"
+        variant="link"
+        :content="false"
+        class="w-full shrink-0"
+      />
 
-      <div v-if="activeTab === 'sync'" class="py-6 space-y-6">
-      <!-- ANAF platform stats -->
-      <EfacturaAnafStats />
-
+      <div v-if="activeTab === 'sync'" class="space-y-4 shrink-0">
       <!-- Sync progress with live stats -->
       <UCard v-if="syncStore.syncProgress">
         <div class="space-y-3">
@@ -83,54 +85,90 @@
         :title="$t('efactura.tokenInvalid')"
         :description="syncStore.tokenError"
       />
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <template v-if="syncStore.loading && !syncStore.syncStatus">
-          <UCard v-for="i in 3" :key="i">
-            <USkeleton class="w-24 h-4 mb-2" />
-            <USkeleton class="w-32 h-6" />
-          </UCard>
-        </template>
-        <template v-else>
-          <UCard>
-            <div class="text-sm text-muted">{{ $t('efactura.lastSync') }}</div>
-            <div class="text-xl font-bold mt-1">
-              {{ formatDate(syncStore.lastSyncedAt) }}
-            </div>
-            <div v-if="syncStore.nextSyncAt" class="text-xs text-muted mt-2 flex items-center gap-1">
-              <UIcon name="i-lucide-clock" class="size-3" />
-              {{ $t('efactura.nextSync') }}: {{ formatRelativeTime(syncStore.nextSyncAt) }}
-            </div>
-          </UCard>
-          <UCard>
-            <div class="text-sm text-muted">{{ $t('efactura.syncStatus') }}</div>
-            <div class="mt-2">
-              <UBadge :color="syncStore.isSyncEnabled ? 'success' : 'neutral'" variant="subtle">
-                {{ syncStore.isSyncEnabled ? $t('common.enabled') : $t('common.disabled') }}
-              </UBadge>
-            </div>
-          </UCard>
-          <UCard>
-            <div class="text-sm text-muted">{{ $t('efactura.tokenStatus') }}</div>
-            <div class="mt-2 flex items-center justify-between gap-2">
-              <UBadge :color="syncStore.hasValidToken ? 'success' : 'error'" variant="subtle">
-                {{ syncStore.hasValidToken ? $t('common.valid') : $t('common.invalid') }}
-              </UBadge>
-              <UButton
-                v-if="!syncStore.hasValidToken && companyStore.currentCompanyId"
-                icon="i-lucide-link"
-                size="xs"
-                color="error"
-                variant="soft"
-                :to="`/companies/${companyStore.currentCompanyId}/anaf`"
-              >
-                {{ $t('companies.connectAnaf') }}
-              </UButton>
-            </div>
-            <p v-if="syncStore.tokenError" class="text-xs text-error mt-2">
-              {{ syncStore.tokenError }}
-            </p>
-          </UCard>
-        </template>
+      <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+        <!-- Company sync state -->
+        <div class="rounded-lg border border-default bg-default overflow-hidden">
+          <div class="flex items-center justify-between gap-3 px-4 py-3 border-b border-default">
+            <span class="text-sm font-semibold text-highlighted">{{ $t('efactura.tabSync') }}</span>
+            <USkeleton v-if="statusLoading" class="w-16 h-4" />
+            <span
+              v-else
+              class="flex items-center gap-2 text-xs"
+              :class="syncStore.isSyncEnabled ? 'text-success' : 'text-muted'"
+            >
+              <span
+                class="size-2 rounded-full ring-4"
+                :class="syncStore.isSyncEnabled ? 'bg-success ring-success/20' : 'bg-(--ui-text-dimmed) ring-(--ui-border)'"
+              />
+              {{ syncStore.isSyncEnabled ? $t('common.enabled') : $t('common.disabled') }}
+            </span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-default">
+            <template v-if="statusLoading">
+              <div v-for="i in 3" :key="i" class="p-4 space-y-2">
+                <USkeleton class="w-24 h-3" />
+                <USkeleton class="w-20 h-6" />
+                <USkeleton class="w-28 h-3" />
+              </div>
+            </template>
+            <template v-else>
+              <div class="p-4 min-w-0">
+                <div class="text-xs text-muted">{{ $t('efactura.lastSync') }}</div>
+                <div class="mt-1.5 text-xl font-semibold tabular-nums text-highlighted">
+                  {{ syncStore.lastSyncedAt ? formatDay(syncStore.lastSyncedAt) : $t('common.never') }}
+                </div>
+                <div v-if="syncStore.lastSyncedAt" class="mt-1 text-xs text-muted tabular-nums">
+                  {{ formatTime(syncStore.lastSyncedAt) }}
+                </div>
+              </div>
+              <div class="p-4 min-w-0">
+                <div class="text-xs text-muted">{{ $t('efactura.nextSync') }}</div>
+                <div class="mt-1.5 text-xl font-semibold tabular-nums" :class="nextSyncLabel ? 'text-highlighted' : 'text-muted'">
+                  {{ nextSyncLabel || '—' }}
+                </div>
+                <div v-if="nextSyncLabel && syncIntervalLabel" class="mt-1 text-xs text-muted">
+                  {{ $t('efactura.syncEvery', { interval: syncIntervalLabel }) }}
+                </div>
+              </div>
+              <div class="p-4 min-w-0">
+                <div class="text-xs text-muted">{{ $t('efactura.tokenStatus') }}</div>
+                <div
+                  class="mt-1.5 flex items-center gap-1.5 text-xl font-semibold"
+                  :class="syncStore.hasValidToken ? 'text-highlighted' : 'text-error'"
+                >
+                  <UIcon
+                    :name="syncStore.hasValidToken ? 'i-lucide-check' : 'i-lucide-x'"
+                    class="size-5 shrink-0"
+                    :class="syncStore.hasValidToken ? 'text-success' : 'text-error'"
+                  />
+                  {{ syncStore.hasValidToken ? $t('common.valid') : $t('common.invalid') }}
+                </div>
+                <div v-if="syncStore.hasValidToken" class="mt-1 text-xs text-muted">
+                  {{ $t('efactura.tokenConnected') }}
+                </div>
+                <template v-else>
+                  <p v-if="syncStore.tokenError" class="mt-1 text-xs text-error">
+                    {{ syncStore.tokenError }}
+                  </p>
+                  <UButton
+                    v-if="companyStore.currentCompanyId"
+                    icon="i-lucide-link"
+                    size="xs"
+                    color="error"
+                    variant="soft"
+                    class="mt-2"
+                    :to="`/companies/${companyStore.currentCompanyId}/anaf`"
+                  >
+                    {{ $t('companies.connectAnaf') }}
+                  </UButton>
+                </template>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- ANAF platform stats -->
+        <EfacturaAnafStats />
       </div>
 
       <UCard v-if="syncStore.lastSyncResult">
@@ -161,10 +199,15 @@
         </div>
       </UCard>
 
-      <UCard>
+      <UCard :ui="{ header: 'px-4 py-3 sm:px-4', body: 'p-0 sm:p-0' }">
         <template #header>
           <div class="flex items-center justify-between gap-2 flex-wrap">
-            <h3 class="font-semibold">{{ $t('efactura.syncLog') }}</h3>
+            <div class="flex items-baseline gap-2">
+              <h3 class="text-sm font-semibold text-highlighted">{{ $t('efactura.syncLog') }}</h3>
+              <span v-if="syncStore.syncLogTotal" class="text-xs text-muted tabular-nums">
+                {{ $t('efactura.logCount', { count: formatCount(syncStore.syncLogTotal) }) }}
+              </span>
+            </div>
             <div class="flex items-center gap-1.5 flex-wrap">
               <UInput
                 v-model="syncStore.syncLogSearch"
@@ -206,61 +249,57 @@
             </div>
           </div>
         </template>
-        <div class="space-y-4">
+        <div class="divide-y divide-default">
           <template v-if="syncStore.loading">
-            <div v-for="i in 5" :key="i" class="flex items-start gap-4 pb-4 border-b last:border-b-0">
-              <USkeleton class="w-2 h-2 rounded-full mt-1 shrink-0" />
-              <div class="flex-1 min-w-0">
-                <div class="flex items-center gap-2 mb-1">
-                  <USkeleton class="w-24 h-4" />
-                  <USkeleton class="w-6 h-4 rounded" />
-                  <USkeleton class="w-14 h-4 rounded" />
-                </div>
-                <USkeleton class="w-40 h-4 mt-1" />
-                <USkeleton class="w-28 h-3 mt-1" />
+            <div v-for="i in 5" :key="i" class="flex items-center gap-3 px-4 py-3">
+              <USkeleton class="size-8 rounded-md shrink-0" />
+              <div class="flex-1 min-w-0 space-y-1.5">
+                <USkeleton class="w-40 h-4" />
+                <USkeleton class="w-56 h-3" />
               </div>
-              <USkeleton class="w-20 h-4 shrink-0" />
+              <div class="shrink-0 space-y-1.5">
+                <USkeleton class="w-24 h-4 ml-auto" />
+                <USkeleton class="w-28 h-3" />
+              </div>
             </div>
           </template>
           <template v-else>
-            <div
+            <NuxtLink
               v-for="entry in syncStore.syncLog"
               :key="entry.id"
-              class="flex items-start gap-4 pb-4 border-b last:border-b-0"
+              :to="`/invoices/${entry.id}`"
+              class="flex items-center gap-3 px-4 py-3 hover:bg-elevated/50 transition-colors"
             >
-              <div class="flex-shrink-0 mt-1">
-                <div class="w-2 h-2 rounded-full" :class="statusDotColor(entry.status)" />
+              <div
+                class="size-8 shrink-0 rounded-md flex items-center justify-center"
+                :class="entry.direction === 'incoming' ? 'bg-info/10 text-info' : 'bg-success/10 text-success'"
+                :title="entry.direction === 'incoming' ? $t('common.incoming') : $t('common.outgoing')"
+              >
+                <UIcon
+                  :name="entry.direction === 'incoming' ? 'i-lucide-arrow-down-left' : 'i-lucide-arrow-up-right'"
+                  class="size-4"
+                />
               </div>
               <div class="flex-1 min-w-0">
-                <div class="flex items-center gap-2 mb-1">
-                  <NuxtLink
-                    :to="`/invoices/${entry.id}`"
-                    class="font-medium hover:text-primary"
-                  >
-                    {{ entry.number }}
-                  </NuxtLink>
-                  <UBadge
-                    :color="entry.direction === 'incoming' ? 'info' : 'success'"
-                    variant="subtle"
-                    size="xs"
-                  >
-                    {{ entry.direction === 'incoming' ? '↓' : '↑' }}
-                  </UBadge>
-                  <UBadge :color="statusColor(entry.status)" variant="subtle" size="xs">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-sm font-semibold text-highlighted">{{ entry.number }}</span>
+                  <UBadge :color="statusColor(entry.status)" variant="subtle" size="sm" class="rounded-full">
                     {{ $t(`documentStatus.${entry.status}`) }}
                   </UBadge>
                 </div>
-                <div class="text-sm text-muted">
+                <div class="mt-0.5 text-sm text-muted truncate">
                   {{ entry.senderName || entry.receiverName }}
                 </div>
-                <div class="text-xs text-muted mt-1">
+              </div>
+              <div class="shrink-0 text-right">
+                <div class="text-sm font-semibold text-highlighted tabular-nums">
+                  {{ formatMoney(entry.total, entry.currency) }}
+                </div>
+                <div class="mt-0.5 text-xs text-muted tabular-nums">
                   {{ formatDate(entry.syncedAt) }}
                 </div>
               </div>
-              <div class="flex-shrink-0 font-medium">
-                {{ formatMoney(entry.total, entry.currency) }}
-              </div>
-            </div>
+            </NuxtLink>
             <div v-if="syncStore.hasMoreLog" ref="scrollSentinel" class="flex justify-center py-4">
               <UButton variant="ghost" size="sm" :loading="syncStore.syncLogLoading" @click="syncStore.fetchMoreLog()">
                 {{ $t('common.loadMore') }}
@@ -274,7 +313,7 @@
       </UCard>
       </div>
 
-      <div v-if="activeTab === 'messages'" class="py-6">
+      <div v-if="activeTab === 'messages'" class="shrink-0">
         <EfacturaSpvMessages />
       </div>
     </template>
@@ -357,6 +396,31 @@ function formatDate(date: string | null): string {
   }).format(new Date(date))
 }
 
+function formatDay(date: string): string {
+  return new Intl.DateTimeFormat(intlLocale, { dateStyle: 'medium' }).format(new Date(date))
+}
+
+function formatTime(date: string): string {
+  return new Intl.DateTimeFormat(intlLocale, { timeStyle: 'short' }).format(new Date(date))
+}
+
+function formatCount(n: number): string {
+  return new Intl.NumberFormat(intlLocale).format(n)
+}
+
+const statusLoading = computed(() => syncStore.loading && !syncStore.syncStatus)
+
+const nextSyncLabel = computed(() =>
+  syncStore.isSyncEnabled && syncStore.nextSyncAt ? formatRelativeTime(syncStore.nextSyncAt) : '',
+)
+
+const syncIntervalLabel = computed(() => {
+  const seconds = syncStore.syncStatus?.syncInterval
+  if (!seconds) return ''
+  const minutes = Math.round(seconds / 60)
+  return minutes % 60 === 0 ? `${minutes / 60}h` : `${minutes} min`
+})
+
 function formatRelativeTime(dateStr: string): string {
   const target = new Date(dateStr)
   const now = new Date()
@@ -390,21 +454,6 @@ function statusColor(status: string): BadgeColor {
     cancelled: 'neutral',
   }
   return colors[status] || 'neutral'
-}
-
-function statusDotColor(status: string): string {
-  const colors: Record<string, string> = {
-    synced: 'bg-info',
-    validated: 'bg-success',
-    rejected: 'bg-error',
-    draft: 'bg-neutral',
-    issued: 'bg-info',
-    sent_to_provider: 'bg-warning',
-    paid: 'bg-success',
-    overdue: 'bg-error',
-    cancelled: 'bg-neutral',
-  }
-  return colors[status] || 'bg-neutral'
 }
 
 async function triggerManualSync() {

@@ -271,7 +271,7 @@ const criticalUnread = computed(() => store.items.filter(d => d.severity === 'cr
     </template>
 
     <template #body>
-      <div class="p-4 space-y-4">
+      <div class="space-y-4 shrink-0">
         <UAlert
           v-if="criticalUnread > 0"
           icon="i-lucide-siren"
@@ -287,24 +287,14 @@ const criticalUnread = computed(() => store.items.filter(d => d.severity === 'cr
           <span v-else>{{ $t('spv.neverSynced') }}</span>
         </p>
 
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <UCard>
-            <div class="text-xs text-muted">{{ $t('spv.stats.total') }}</div>
-            <div class="text-2xl font-bold">{{ store.stats?.total ?? '—' }}</div>
-          </UCard>
-          <UCard>
-            <div class="text-xs text-muted">{{ $t('spv.stats.unread') }}</div>
-            <div class="text-2xl font-bold" :class="(store.stats?.unread ?? 0) > 0 ? 'text-primary' : ''">{{ store.stats?.unread ?? '—' }}</div>
-          </UCard>
-          <UCard>
-            <div class="text-xs text-muted">{{ $t('spv.stats.critical') }}</div>
-            <div class="text-2xl font-bold" :class="(store.stats?.bySeverity?.critical ?? 0) > 0 ? 'text-error' : ''">{{ store.stats?.bySeverity?.critical ?? 0 }}</div>
-          </UCard>
-          <UCard>
-            <div class="text-xs text-muted">{{ $t('spv.stats.pendingPdf') }}</div>
-            <div class="text-2xl font-bold">{{ store.stats?.pendingPdf ?? '—' }}</div>
-          </UCard>
-        </div>
+        <SharedStatStrip
+          :items="[
+            { label: $t('spv.stats.total'), value: store.stats?.total ?? '—' },
+            { label: $t('spv.stats.unread'), value: store.stats?.unread ?? '—', tone: (store.stats?.unread ?? 0) > 0 ? 'primary' : 'default' },
+            { label: $t('spv.stats.critical'), value: store.stats?.bySeverity?.critical ?? 0, tone: (store.stats?.bySeverity?.critical ?? 0) > 0 ? 'error' : 'default' },
+            { label: $t('spv.stats.pendingPdf'), value: store.stats?.pendingPdf ?? '—' },
+          ]"
+        />
 
         <div class="flex flex-col sm:flex-row gap-2">
           <UInput v-model="store.search" icon="i-lucide-search" :placeholder="$t('spv.searchPlaceholder')" class="flex-1" />
@@ -330,29 +320,33 @@ const criticalUnread = computed(() => store.items.filter(d => d.severity === 'cr
           </template>
         </UEmpty>
 
-        <div v-else class="rounded-lg border border-default divide-y divide-default overflow-hidden">
+        <div v-else class="rounded-lg border border-default bg-default divide-y divide-default overflow-hidden">
           <div
             v-for="doc in store.items"
             :key="doc.id"
-            class="flex items-start gap-3 px-4 py-3 hover:bg-elevated/50 cursor-pointer"
+            class="flex items-start gap-3 px-4 py-3 hover:bg-elevated/50 transition-colors cursor-pointer"
             :class="!doc.read ? 'bg-primary/5' : ''"
             @click="openDetail(doc)"
           >
-            <UIcon
-              :name="doc.severity === 'critical' ? 'i-lucide-siren' : doc.severity === 'high' ? 'i-lucide-bell-ring' : doc.hasPdf ? 'i-lucide-file-text' : 'i-lucide-file'"
-              class="size-5 shrink-0 mt-0.5"
-              :class="doc.severity === 'critical' ? 'text-error' : doc.severity === 'high' ? 'text-warning' : 'text-muted'"
-            />
+            <div
+              class="size-8 shrink-0 rounded-md flex items-center justify-center"
+              :class="doc.severity === 'critical' ? 'bg-error/10 text-error' : doc.severity === 'high' ? 'bg-warning/10 text-warning' : 'bg-elevated text-muted'"
+            >
+              <UIcon
+                :name="doc.severity === 'critical' ? 'i-lucide-siren' : doc.severity === 'high' ? 'i-lucide-bell-ring' : doc.hasPdf ? 'i-lucide-file-text' : 'i-lucide-file'"
+                class="size-4"
+              />
+            </div>
             <div class="flex-1 min-w-0">
               <div class="flex items-center gap-2 flex-wrap">
-                <span class="font-medium" :class="!doc.read ? 'text-highlighted' : ''">{{ doc.messageType }}</span>
+                <span class="text-sm" :class="!doc.read ? 'font-semibold text-highlighted' : 'font-medium'">{{ doc.messageType }}</span>
                 <UBadge :color="severityColor[doc.severity] ?? 'neutral'" variant="subtle" size="xs">{{ $t(`spv.severity.${doc.severity}`) }}</UBadge>
                 <UBadge color="neutral" variant="outline" size="xs">{{ doc.categoryLabel }}</UBadge>
                 <UBadge v-if="!doc.read" color="primary" variant="soft" size="xs">{{ $t('spv.unread') }}</UBadge>
               </div>
               <p v-if="summaryFor(doc)" class="text-sm mt-0.5 line-clamp-2">{{ summaryFor(doc) }}</p>
               <p class="text-xs text-muted mt-0.5 line-clamp-1">{{ doc.details || '—' }}</p>
-              <div class="text-xs text-dimmed mt-1 flex gap-3 flex-wrap">
+              <div class="text-xs text-dimmed mt-1 flex gap-3 flex-wrap tabular-nums">
                 <span>{{ formatDate(doc.anafCreatedAt ?? doc.createdAt) }}</span>
                 <span v-if="doc.hasPdf">{{ doc.fileName }} {{ formatSize(doc.fileSize) }}</span>
                 <span v-else-if="doc.purgedAt" class="italic">{{ $t('spv.filePurged') }}</span>
@@ -376,25 +370,25 @@ const criticalUnread = computed(() => store.items.filter(d => d.severity === 'cr
         </div>
 
         <!-- Requests to ANAF (solicitari) -->
-        <UCard>
+        <UCard :ui="{ header: 'px-4 py-3 sm:px-4', body: 'p-0 sm:p-0' }">
           <template #header>
             <div class="flex items-center justify-between gap-3">
               <div>
-                <h3 class="font-semibold">{{ $t('spv.requests.title') }}</h3>
+                <h3 class="text-sm font-semibold text-highlighted">{{ $t('spv.requests.title') }}</h3>
                 <p class="text-xs text-muted">{{ $t('spv.requests.description') }}</p>
               </div>
               <UButton icon="i-lucide-send" size="sm" variant="outline" color="neutral" @click="openRequest">{{ $t('spv.requests.new') }}</UButton>
             </div>
           </template>
-          <div v-if="store.requests.length === 0" class="text-sm text-muted py-2">{{ $t('spv.requests.empty') }}</div>
-          <div v-else class="divide-y divide-default -mx-4">
-            <div v-for="req in store.requests" :key="req.id" class="flex items-start gap-3 px-4 py-2.5">
+          <div v-if="store.requests.length === 0" class="text-sm text-muted px-4 py-4">{{ $t('spv.requests.empty') }}</div>
+          <div v-else class="divide-y divide-default">
+            <div v-for="req in store.requests" :key="req.id" class="flex items-start gap-3 px-4 py-3">
               <div class="flex-1 min-w-0">
                 <div class="flex items-center gap-2 flex-wrap">
                   <span class="font-medium text-sm">{{ req.requestType }}</span>
                   <UBadge :color="requestStatusColor[req.status] ?? 'neutral'" variant="subtle" size="xs">{{ $t(`spv.requests.status.${req.status}`) }}</UBadge>
                 </div>
-                <div class="text-xs text-muted mt-0.5">
+                <div class="text-xs text-muted mt-0.5 tabular-nums">
                   <span v-if="Object.keys(req.params).length">{{ describeParams(req.params) }} · </span>
                   <span>{{ formatDate(req.createdAt) }}</span>
                   <span v-if="req.anafRequestId"> · ANAF #{{ req.anafRequestId }}</span>

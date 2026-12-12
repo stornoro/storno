@@ -27,27 +27,19 @@ const status = computed(() => {
 const statusConfig = computed(() => {
   const configs = {
     operational: {
-      accent: 'border-l-success bg-success/5',
-      icon: 'i-lucide-check-circle',
-      iconColor: 'text-success',
+      dot: 'bg-success ring-success/20',
       label: $t('efactura.anafStats.operational'),
     },
     partial: {
-      accent: 'border-l-warning bg-warning/5',
-      icon: 'i-lucide-alert-triangle',
-      iconColor: 'text-warning',
+      dot: 'bg-warning ring-warning/20',
       label: $t('efactura.anafStats.partialOutage'),
     },
     major: {
-      accent: 'border-l-error bg-error/5',
-      icon: 'i-lucide-x-circle',
-      iconColor: 'text-error',
+      dot: 'bg-error ring-error/20',
       label: $t('efactura.anafStats.majorOutage'),
     },
     none: {
-      accent: 'border-l-(--ui-border) bg-(--ui-bg-elevated)',
-      icon: 'i-lucide-minus-circle',
-      iconColor: 'text-(--ui-text-muted)',
+      dot: 'bg-(--ui-text-dimmed) ring-(--ui-border)',
       label: $t('efactura.anafStats.noData'),
     },
   }
@@ -59,6 +51,13 @@ const successRateColorClass = computed(() => {
   if (rate >= 95) return 'text-success'
   if (rate >= 80) return 'text-warning'
   return 'text-error'
+})
+
+// A failure older than the 72h window is history, not an alarm.
+const hasRecentFailure = computed(() => {
+  const at = stats.value?.lastFailureAt
+  if (!at) return false
+  return Date.now() - new Date(at).getTime() < 72 * 3600 * 1000
 })
 
 const uptimePercent = computed(() => {
@@ -128,102 +127,91 @@ onMounted(() => {
 
 <template>
   <!-- Loading skeleton -->
-  <div v-if="loading" class="rounded-lg border border-(--ui-border) bg-(--ui-bg) p-5 space-y-4">
-    <div class="flex items-center justify-between">
+  <div v-if="loading" class="rounded-lg border border-default bg-default overflow-hidden">
+    <div class="flex items-center justify-between px-4 py-3 border-b border-default">
       <USkeleton class="w-40 h-5" />
-      <USkeleton class="w-16 h-5 rounded-full" />
+      <USkeleton class="w-16 h-4" />
     </div>
-    <USkeleton class="w-full h-2 rounded-full" />
-    <div class="grid grid-cols-3 gap-4">
-      <USkeleton v-for="i in 3" :key="i" class="h-20 rounded-lg" />
+    <div class="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-default">
+      <div v-for="i in 3" :key="i" class="p-4 space-y-2">
+        <USkeleton class="w-24 h-3" />
+        <USkeleton class="w-20 h-6" />
+        <USkeleton class="w-28 h-3" />
+      </div>
     </div>
   </div>
 
-  <!-- Content -->
-  <div v-else class="rounded-lg border border-(--ui-border) bg-(--ui-bg) overflow-hidden">
-    <!-- Zone 1 — Status banner -->
-    <div
-      class="flex items-center justify-between px-4 py-3 border-l-4"
-      :class="statusConfig.accent"
-    >
-      <div class="flex items-center gap-2">
-        <UIcon :name="statusConfig.icon" class="size-4" :class="statusConfig.iconColor" />
-        <span class="text-sm font-semibold text-(--ui-text)">{{ statusConfig.label }}</span>
+  <div v-else class="rounded-lg border border-default bg-default overflow-hidden">
+    <!-- Status header -->
+    <div class="flex items-center justify-between gap-3 px-4 py-3 border-b border-default">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span class="size-2 shrink-0 rounded-full ring-4" :class="statusConfig.dot" />
+        <span class="text-sm font-semibold text-highlighted truncate">{{ statusConfig.label }}</span>
       </div>
-      <UBadge variant="subtle" color="neutral" size="xs">
-        {{ $t('efactura.anafStats.period') }}
-      </UBadge>
+      <span class="text-xs text-muted shrink-0">{{ $t('efactura.anafStats.period') }}</span>
     </div>
 
-    <!-- Has data -->
-    <div v-if="stats && stats.totalSubmissions > 0" class="px-5 pb-5 pt-4 space-y-5">
-      <!-- Zone 2 — Stacked uptime bar -->
-      <div>
-        <div class="h-2 bg-(--ui-bg-elevated) rounded-full overflow-hidden flex">
-          <div
-            class="h-full bg-success transition-all"
-            :class="stats.downtimeHours === 0 ? 'rounded-full' : 'rounded-l-full'"
-            :style="{ width: `${uptimePercent}%` }"
-          />
+    <!-- KPI cells -->
+    <div
+      v-if="stats && stats.totalSubmissions > 0"
+      class="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-default"
+    >
+      <!-- Success rate + uptime bar -->
+      <div class="p-4 min-w-0">
+        <div class="text-xs text-muted">{{ $t('efactura.anafStats.successRate') }}</div>
+        <div class="mt-1.5 text-xl font-semibold tabular-nums" :class="successRateColorClass">
+          {{ stats.successRate !== null ? `${stats.successRate}%` : '—' }}
+        </div>
+        <div class="mt-2 h-1 bg-elevated rounded-full overflow-hidden flex">
+          <div class="h-full bg-success transition-all" :style="{ width: `${uptimePercent}%` }" />
           <div
             v-if="stats.downtimeHours > 0"
-            class="h-full rounded-r-full transition-all"
+            class="h-full transition-all"
             :class="status === 'major' ? 'bg-error' : 'bg-warning'"
             :style="{ width: `${100 - uptimePercent}%` }"
           />
         </div>
-        <div class="flex justify-between text-xs text-(--ui-text-muted) mt-1.5">
-          <span class="tabular-nums">{{ stats.uptimeHours }}h {{ $t('efactura.anafStats.uptimeLabel') }}</span>
-          <span v-if="stats.downtimeHours > 0" class="tabular-nums">{{ stats.downtimeHours }}h {{ $t('efactura.anafStats.downtimeLabel') }}</span>
+        <div class="mt-1.5 flex justify-between gap-2 text-xs text-muted tabular-nums">
+          <span>{{ stats.uptimeHours }}h {{ $t('efactura.anafStats.uptimeLabel') }}</span>
+          <span v-if="stats.downtimeHours > 0">{{ stats.downtimeHours }}h {{ $t('efactura.anafStats.downtimeLabel') }}</span>
         </div>
       </div>
 
-      <!-- Zone 3 — KPI grid -->
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <!-- Success rate -->
-        <div class="rounded-lg bg-(--ui-bg-elevated) p-4">
-          <div class="text-2xl font-semibold tabular-nums" :class="successRateColorClass">
-            {{ stats.successRate !== null ? `${stats.successRate}%` : '—' }}
-          </div>
-          <div class="text-xs text-(--ui-text-muted) mt-1 uppercase tracking-wide font-medium">
-            {{ $t('efactura.anafStats.successRate') }}
-          </div>
+      <!-- Last success -->
+      <div class="p-4 min-w-0">
+        <div class="text-xs text-muted">{{ $t('efactura.anafStats.lastSuccess') }}</div>
+        <div class="mt-1.5 text-xl font-semibold tabular-nums text-highlighted">
+          {{ timeAgo(stats.lastSuccessAt) }}
         </div>
-
-        <!-- Last success -->
-        <div class="rounded-lg bg-(--ui-bg-elevated) p-4">
-          <div class="text-2xl font-semibold tabular-nums text-(--ui-text)">
-            {{ timeAgo(stats.lastSuccessAt) }}
-          </div>
-          <div class="text-xs text-(--ui-text-muted) mt-1 uppercase tracking-wide font-medium">
-            {{ $t('efactura.anafStats.lastSuccess') }}
-          </div>
-          <div v-if="stats.lastSuccessAt" class="text-xs text-(--ui-text-muted) mt-0.5">
-            {{ formatAbsoluteDate(stats.lastSuccessAt) }}
-          </div>
+        <div v-if="stats.lastSuccessAt" class="mt-1 text-xs text-muted tabular-nums">
+          {{ formatAbsoluteDate(stats.lastSuccessAt) }}
         </div>
+      </div>
 
-        <!-- Last failure -->
-        <div class="rounded-lg bg-(--ui-bg-elevated) p-4">
-          <div class="text-2xl font-semibold tabular-nums" :class="stats.lastFailureAt ? 'text-error' : 'text-(--ui-text-muted)'">
-            {{ stats.lastFailureAt ? timeAgo(stats.lastFailureAt) : '—' }}
-          </div>
-          <div class="text-xs text-(--ui-text-muted) mt-1 uppercase tracking-wide font-medium">
-            {{ $t('efactura.anafStats.lastFailure') }}
-          </div>
-          <div v-if="!stats.lastFailureAt" class="text-xs text-success mt-0.5">
-            {{ $t('efactura.anafStats.noFailures') }}
-          </div>
-          <div v-else-if="formatRetryCountdown(stats.nextRetryAt)" class="text-xs text-warning mt-0.5">
-            {{ formatRetryCountdown(stats.nextRetryAt) }}
-          </div>
+      <!-- Last failure -->
+      <div class="p-4 min-w-0">
+        <div class="text-xs text-muted">{{ $t('efactura.anafStats.lastFailure') }}</div>
+        <div
+          class="mt-1.5 text-xl font-semibold tabular-nums"
+          :class="!stats.lastFailureAt ? 'text-muted' : hasRecentFailure ? 'text-error' : 'text-highlighted'"
+        >
+          {{ stats.lastFailureAt ? timeAgo(stats.lastFailureAt) : '—' }}
+        </div>
+        <div v-if="!stats.lastFailureAt" class="mt-1 text-xs text-success">
+          {{ $t('efactura.anafStats.noFailures') }}
+        </div>
+        <div v-else-if="formatRetryCountdown(stats.nextRetryAt)" class="mt-1 text-xs text-warning">
+          {{ formatRetryCountdown(stats.nextRetryAt) }}
+        </div>
+        <div v-else class="mt-1 text-xs text-muted tabular-nums">
+          {{ formatAbsoluteDate(stats.lastFailureAt) }}
         </div>
       </div>
     </div>
 
     <!-- No data state -->
-    <div v-else-if="stats" class="px-5 py-8 text-center">
-      <p class="text-sm text-(--ui-text-muted)">{{ $t('efactura.anafStats.noData') }}</p>
+    <div v-else-if="stats" class="px-4 py-8 text-center">
+      <p class="text-sm text-muted">{{ $t('efactura.anafStats.noData') }}</p>
     </div>
   </div>
 </template>
