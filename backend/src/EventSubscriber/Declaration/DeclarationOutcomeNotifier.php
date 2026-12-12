@@ -53,6 +53,12 @@ class DeclarationOutcomeNotifier implements EventSubscriberInterface
         $this->notify($event->getDeclaration(), 'declaration.retry_exhausted', 'retry_exhausted');
     }
 
+    /** Title and message columns hold 255 characters; ANAF's reason can be longer. The full reason stays in data. */
+    private static function fit(string $text): string
+    {
+        return mb_strlen($text) > 255 ? rtrim(mb_substr($text, 0, 254)) . '…' : $text;
+    }
+
     private function notify(TaxDeclaration $declaration, string $type, string $key): void
     {
         try {
@@ -72,13 +78,13 @@ class DeclarationOutcomeNotifier implements EventSubscriberInterface
                     '%type%' => strtoupper($declaration->getType()->value),
                     '%period%' => $period,
                     '%index%' => $declaration->getAnafUploadId() ?? '-',
-                    '%reason%' => mb_substr((string) $declaration->getErrorMessage(), 0, 300),
+                    '%reason%' => mb_substr((string) $declaration->getErrorMessage(), 0, 160),
                 ];
                 $this->notifications->createNotification(
                     $user,
                     $type,
-                    $this->translator->trans('notification.declaration.' . $key . '.title', $params, 'notifications', $locale),
-                    $this->translator->trans('notification.declaration.' . $key . '.message', $params, 'notifications', $locale),
+                    self::fit($this->translator->trans('notification.declaration.' . $key . '.title', $params, 'notifications', $locale)),
+                    self::fit($this->translator->trans('notification.declaration.' . $key . '.message', $params, 'notifications', $locale)),
                     [
                         'declarationId' => $id,
                         'declarationType' => $declaration->getType()->value,

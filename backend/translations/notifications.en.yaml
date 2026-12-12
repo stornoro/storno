@@ -76,7 +76,7 @@ notification:
       message: 'ANAF rejected the %type% return for %period%: %reason% Fix it and file it again.'
     retry_exhausted:
       title: '%company%: %type% %period% could not be filed'
-      message: 'The ANAF server answered with errors on every try, including the 8 automatic retries over the last 24 hours. The return is not filed. %reason%'
+      message: 'The ANAF server answered with errors on every try, including the 8 automatic retries over the last 24 hours. The return is not filed; send it again once ANAF works.'
     oss_draft:
       title: '%company%: D398 Q%quarter% prepared — %amount% EUR due'
       message: 'The special VAT return (OSS) for quarter %quarter% has been prepared from the invoices: %amount% EUR due by %date%, reference %reference%. Review it, file it or hand it to your accountant; it is not filed automatically.'
