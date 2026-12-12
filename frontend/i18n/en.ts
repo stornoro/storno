@@ -1,5 +1,12 @@
 export default defineI18nLocale(async () => {
   return {
+  cookieBanner: {
+    title: 'This site uses cookies',
+    message: 'We use cookies the app needs to work. If you accept, we also use Meta (Facebook, Instagram) cookies to measure our ads.',
+    learnMore: 'Learn more',
+    accept: 'Accept',
+    decline: 'Decline',
+  },
     app: {
       name: 'Storno.ro',
       tagline: 'Invoice your way',

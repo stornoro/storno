@@ -151,18 +151,21 @@ class RegisterController extends AbstractController
         // Report the sign-up to Meta's Conversions API (no-op unless configured).
         // The user id doubles as event_id so a browser pixel firing the same
         // event later is deduplicated instead of counted twice.
-        $this->messageBus->dispatch(new SendMetaConversionMessage(
-            eventName: 'CompleteRegistration',
-            eventId: (string) $user->getId(),
-            eventTime: time(),
-            email: $user->getEmail(),
-            externalId: (string) $user->getId(),
-            clientIp: $request->getClientIp(),
-            clientUserAgent: $request->headers->get('User-Agent'),
-            eventSourceUrl: $attribution['source_url'],
-            fbc: $attribution['fbc'],
-            fbp: $attribution['fbp'],
-        ));
+        // Only with marketing consent from the cookie banner.
+        if ($attribution['consent']) {
+            $this->messageBus->dispatch(new SendMetaConversionMessage(
+                eventName: 'CompleteRegistration',
+                eventId: (string) $user->getId(),
+                eventTime: time(),
+                email: $user->getEmail(),
+                externalId: (string) $user->getId(),
+                clientIp: $request->getClientIp(),
+                clientUserAgent: $request->headers->get('User-Agent'),
+                eventSourceUrl: $attribution['source_url'],
+                fbc: $attribution['fbc'],
+                fbp: $attribution['fbp'],
+            ));
+        }
 
         return $this->json([
             'message' => 'Registration successful. Please check your email to confirm your account.',

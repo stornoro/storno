@@ -51,7 +51,7 @@ class GoogleAuthController extends AbstractController
 
         $data = json_decode($request->getContent(), true);
         $isNewUser = false;
-        $attribution = ['fbc' => null, 'fbp' => null, 'source_url' => null, 'utm' => [], 'referrer' => null];
+        $attribution = ['fbc' => null, 'fbp' => null, 'consent' => false, 'meta_click' => false, 'source_url' => null, 'utm' => [], 'referrer' => null];
         $credential = $data['credential'] ?? null;
 
         if (!$credential) {
@@ -157,18 +157,21 @@ class GoogleAuthController extends AbstractController
 
         if ($isNewUser) {
             // Report the sign-up to Meta's Conversions API (no-op unless configured).
-            $this->messageBus->dispatch(new SendMetaConversionMessage(
-                eventName: 'CompleteRegistration',
-                eventId: (string) $user->getId(),
-                eventTime: time(),
-                email: $user->getEmail(),
-                externalId: (string) $user->getId(),
-                clientIp: $request->getClientIp(),
-                clientUserAgent: $request->headers->get('User-Agent'),
-                eventSourceUrl: $attribution['source_url'],
-                fbc: $attribution['fbc'],
-                fbp: $attribution['fbp'],
-            ));
+            // Only with marketing consent from the cookie banner.
+            if ($attribution['consent']) {
+                $this->messageBus->dispatch(new SendMetaConversionMessage(
+                    eventName: 'CompleteRegistration',
+                    eventId: (string) $user->getId(),
+                    eventTime: time(),
+                    email: $user->getEmail(),
+                    externalId: (string) $user->getId(),
+                    clientIp: $request->getClientIp(),
+                    clientUserAgent: $request->headers->get('User-Agent'),
+                    eventSourceUrl: $attribution['source_url'],
+                    fbc: $attribution['fbc'],
+                    fbp: $attribution['fbp'],
+                ));
+            }
         }
 
         // Check if MFA is required — return challenge instead of JWT

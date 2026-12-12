@@ -24,5 +24,7 @@ useHead({
     <NuxtLayout>
       <NuxtPage />
     </NuxtLayout>
+
+    <CookieConsent />
   </UApp>
 </template>
