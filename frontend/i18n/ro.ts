@@ -1,5 +1,12 @@
 export default defineI18nLocale(async () => {
   return {
+  cookieBanner: {
+    title: 'Acest site folosește cookie-uri',
+    message: 'Folosim cookie-uri necesare pentru funcționarea aplicației. Dacă accepți, folosim și cookie-uri Meta (Facebook, Instagram) ca să măsurăm reclamele.',
+    learnMore: 'Află mai multe',
+    accept: 'Accept',
+    decline: 'Refuz',
+  },
     app: {
       name: 'Storno.ro',
       tagline: 'Factureaza cum vrei tu',

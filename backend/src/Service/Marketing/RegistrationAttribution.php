@@ -11,6 +11,11 @@ use Symfony\Component\HttpFoundation\Request;
  * `_fbc` / `_fbp` cookies its attribution plugin sets on the parent domain);
  * cookies on the request itself are the fallback. Values are validated against
  * Meta's documented formats so nothing arbitrary is forwarded.
+ *
+ * Marketing consent comes from the cookie banner (`attribution.consent` in the
+ * body, or the shared `cookie_consent` cookie). Without it the click ids are
+ * dropped and the sign-up is not reported to Meta; whether the visitor came
+ * from an ad is still kept on the account for our own reports.
  */
 final class RegistrationAttribution
 {
@@ -35,7 +40,7 @@ final class RegistrationAttribution
     ];
 
     /**
-     * @return array{fbc: ?string, fbp: ?string, source_url: ?string, utm: array<string, string>, referrer: ?string, first_touch: array<string, string>}
+     * @return array{fbc: ?string, fbp: ?string, consent: bool, meta_click: bool, source_url: ?string, utm: array<string, string>, referrer: ?string, first_touch: array<string, string>, oauth_client: ?string}
      */
     public static function fromRequest(Request $request, array $payload): array
     {
@@ -48,6 +53,13 @@ final class RegistrationAttribution
         // into the fbc format Meta expects: fb.1.<ms timestamp>.<fbclid>.
         if ($fbc === null && is_string($attribution['fbclid'] ?? null) && preg_match('/^[A-Za-z0-9_\-]{1,512}$/', $attribution['fbclid'])) {
             $fbc = sprintf('fb.1.%d.%s', (int) (microtime(true) * 1000), $attribution['fbclid']);
+        }
+
+        $consent = ($attribution['consent'] ?? null) === true || $request->cookies->get('cookie_consent') === 'accepted';
+        $metaClick = $fbc !== null;
+        if (!$consent) {
+            $fbc = null;
+            $fbp = null;
         }
 
         $sourceUrl = null;
@@ -87,20 +99,20 @@ final class RegistrationAttribution
         $oauthClient = is_string($attribution['oauth_client'] ?? null) && preg_match('/^[A-Za-z0-9_\-]{1,100}$/', $attribution['oauth_client'])
             ? $attribution['oauth_client'] : null;
 
-        return ['fbc' => $fbc, 'fbp' => $fbp, 'source_url' => $sourceUrl, 'utm' => $utm, 'referrer' => $referrer, 'first_touch' => $firstTouch, 'oauth_client' => $oauthClient];
+        return ['fbc' => $fbc, 'fbp' => $fbp, 'consent' => $consent, 'meta_click' => $metaClick, 'source_url' => $sourceUrl, 'utm' => $utm, 'referrer' => $referrer, 'first_touch' => $firstTouch, 'oauth_client' => $oauthClient];
     }
 
     /**
      * What gets stored on the account: no raw click ids, only whether an ad
      * click preceded the sign-up, plus the utm parameters and the landing page.
      *
-     * @param array{fbc: ?string, fbp: ?string, source_url: ?string, utm: array<string, string>, referrer: ?string, first_touch?: array<string, string>} $attribution
+     * @param array{fbc: ?string, fbp: ?string, consent?: bool, meta_click?: bool, source_url: ?string, utm: array<string, string>, referrer: ?string, first_touch?: array<string, string>} $attribution
      * @return array<string, mixed>|null null when nothing is known (organic, direct)
      */
     public static function forStorage(array $attribution): ?array
     {
         $stored = $attribution['utm'];
-        if ($attribution['fbc'] !== null) {
+        if (($attribution['meta_click'] ?? false) || ($attribution['fbc'] ?? null) !== null) {
             $stored['meta_click'] = true;
         }
         if ($attribution['referrer'] !== null) {

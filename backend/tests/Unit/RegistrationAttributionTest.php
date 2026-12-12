@@ -16,6 +16,7 @@ final class RegistrationAttributionTest extends TestCase
         $payload = ['attribution' => [
             'fbc' => 'fb.1.1700000000000.AbC-123',
             'fbp' => 'fb.1.1700000000000.123456',
+            'consent' => true,
             'utm' => ['utm_source' => 'facebook', 'utm_campaign' => 'tofu-gratuit', 'landing' => 'https://storno.ro/', 'junk' => 'x', 'utm_term' => "bad\nvalue"],
         ]];
 
@@ -35,6 +36,47 @@ final class RegistrationAttributionTest extends TestCase
             'channel_group' => 'ads',
         ], $stored);
         self::assertArrayNotHasKey('fbc', $stored);
+    }
+
+    public function testWithoutConsentClickIdsAreDroppedButTheAdVisitIsKept(): void
+    {
+        $payload = ['attribution' => [
+            'fbc' => 'fb.1.1700000000000.AbC-123',
+            'fbp' => 'fb.1.1700000000000.123456',
+            'utm' => ['utm_source' => 'facebook'],
+        ]];
+
+        $attribution = RegistrationAttribution::fromRequest(Request::create('/api/auth/register', 'POST'), $payload);
+
+        self::assertFalse($attribution['consent']);
+        self::assertNull($attribution['fbc']);
+        self::assertNull($attribution['fbp']);
+        self::assertTrue(RegistrationAttribution::forStorage($attribution)['meta_click']);
+    }
+
+    public function testRawFbclidWithoutConsentIsNotTurnedIntoAClickId(): void
+    {
+        $attribution = RegistrationAttribution::fromRequest(Request::create('/api/auth/register', 'POST'), ['attribution' => ['fbclid' => 'IwAR0abc']]);
+
+        self::assertNull($attribution['fbc']);
+        self::assertTrue($attribution['meta_click']);
+    }
+
+    public function testConsentCookieCountsAsConsent(): void
+    {
+        $request = Request::create('/api/auth/register', 'POST', cookies: ['cookie_consent' => 'accepted', '_fbp' => 'fb.1.1700000000000.123456']);
+
+        $attribution = RegistrationAttribution::fromRequest($request, []);
+
+        self::assertTrue($attribution['consent']);
+        self::assertSame('fb.1.1700000000000.123456', $attribution['fbp']);
+    }
+
+    public function testDeclinedCookieIsNotConsent(): void
+    {
+        $request = Request::create('/api/auth/register', 'POST', cookies: ['cookie_consent' => 'declined', '_fbp' => 'fb.1.1700000000000.123456']);
+
+        self::assertNull(RegistrationAttribution::fromRequest($request, [])['fbp']);
     }
 
     public function testOrganicSignupStoresNothing(): void

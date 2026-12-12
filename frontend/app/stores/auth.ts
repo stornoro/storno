@@ -5,8 +5,10 @@ import type { User } from '~/types'
  * Click identifiers the attribution plugin stored as first-party cookies, sent
  * with the registration so the backend can report the sign-up to Meta's
  * Conversions API. Empty on the server and when no ad click preceded the visit.
+ * `consent` is the visitor's answer to the cookie banner: without it the
+ * backend does not report the sign-up to Meta.
  */
-function readAttribution(): { fbc?: string; fbp?: string; fbclid?: string; source_url?: string; utm?: Record<string, string>; first_touch?: Record<string, string>; oauth_client?: string } {
+function readAttribution(): { consent?: boolean; fbc?: string; fbp?: string; fbclid?: string; source_url?: string; utm?: Record<string, string>; first_touch?: Record<string, string>; oauth_client?: string } {
   if (typeof document === 'undefined') return {}
   const cookies = Object.fromEntries(document.cookie.split('; ').filter(Boolean).map((c) => {
     const i = c.indexOf('=')
@@ -18,6 +20,7 @@ function readAttribution(): { fbc?: string; fbp?: string; fbclid?: string; sourc
   try { firstTouch = cookies.storno_ft ? JSON.parse(cookies.storno_ft) : undefined } catch { firstTouch = undefined }
   const fbclid = new URLSearchParams(window.location.search).get('fbclid') ?? undefined
   return {
+    consent: cookies.cookie_consent === 'accepted',
     fbc: cookies._fbc,
     fbp: cookies._fbp,
     fbclid,
