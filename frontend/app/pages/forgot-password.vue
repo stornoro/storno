@@ -1,7 +1,7 @@
 <template>
   <div>
     <div class="mb-8">
-      <h2 class="text-2xl font-bold text-(--ui-text)">{{ $t('auth.forgotPasswordTitle') }}</h2>
+      <h2 class="text-2xl font-semibold tracking-tight text-highlighted">{{ $t('auth.forgotPasswordTitle') }}</h2>
       <p class="mt-1 text-sm text-(--ui-text-muted)">{{ $t('auth.forgotPasswordDescription') }}</p>
     </div>
 
@@ -15,13 +15,13 @@
           size="xl"
           autofocus
           class="w-full"
-          :ui="{ base: 'rounded-xl shadow-sm' }"
+          :ui="{ base: 'rounded-lg' }"
         />
       </UFormField>
 
       <NuxtTurnstile ref="turnstileRef" v-model="turnstileToken" />
 
-      <UButton type="submit" :loading="loading" :disabled="!turnstileToken" size="xl" block :ui="{ base: 'rounded-xl justify-center font-semibold' }">
+      <UButton type="submit" :loading="loading" :disabled="!turnstileToken" size="xl" block :ui="{ base: 'rounded-lg justify-center font-semibold' }">
         {{ $t('auth.sendResetLink') }}
       </UButton>
     </UForm>

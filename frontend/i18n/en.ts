@@ -267,6 +267,9 @@ export default defineI18nLocale(async () => {
     auth: {
       login: 'Log in',
       loginTitle: 'Log in',
+      brandSubtitle: 'Invoices, e-Factura and SPV messages in one place, for one company or several.',
+      brandPointEfactura: 'e-Factura and SPV',
+      brandPointPdf: 'PDF and XML',
       loginDescription: 'Enter your credentials to continue',
       loginError: 'Incorrect email or password',
       captchaRequired: 'Confirm you are not a robot to continue.',
