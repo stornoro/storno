@@ -79,12 +79,12 @@ class MetaConversionsApiTest extends TestCase
     {
         $request = Request::create('/api/auth/register', 'POST', server: ['HTTP_REFERER' => 'https://app.storno.ro/register'], cookies: ['_fbc' => 'fb.1.1700000000000.CookieClick', '_fbp' => 'fb.1.1700000000000.987654321']);
 
-        $a = RegistrationAttribution::fromRequest($request, ['attribution' => ['fbc' => 'fb.1.1700000000000.PayloadClick', 'fbp' => 'not-valid', 'source_url' => 'https://storno.ro/sincronizare-efactura']]);
+        $a = RegistrationAttribution::fromRequest($request, ['attribution' => ['consent' => true, 'fbc' => 'fb.1.1700000000000.PayloadClick', 'fbp' => 'not-valid', 'source_url' => 'https://storno.ro/sincronizare-efactura']]);
         $this->assertSame('fb.1.1700000000000.PayloadClick', $a['fbc']);
         $this->assertSame('fb.1.1700000000000.987654321', $a['fbp'], 'invalid payload fbp falls back to the cookie');
         $this->assertSame('https://storno.ro/sincronizare-efactura', $a['source_url']);
 
-        $b = RegistrationAttribution::fromRequest(Request::create('/api/auth/register', 'POST'), ['attribution' => ['fbclid' => 'IwAR0abc_DEF-123']]);
+        $b = RegistrationAttribution::fromRequest(Request::create('/api/auth/register', 'POST'), ['attribution' => ['consent' => true, 'fbclid' => 'IwAR0abc_DEF-123']]);
         $this->assertMatchesRegularExpression('/^fb\.1\.\d{13}\.IwAR0abc_DEF-123$/', $b['fbc']);
         $this->assertNull($b['fbp']);
         $this->assertNull($b['source_url']);
