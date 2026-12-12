@@ -221,10 +221,16 @@ class DashboardConfigController extends AbstractController
             return $this->json(['error' => 'Field "widgets" must be an array.'], Response::HTTP_BAD_REQUEST);
         }
 
-        $knownIds = $company->isIndividual() ? self::INDIVIDUAL_WIDGET_IDS : array_column(self::WIDGET_CATALOG, 'id');
-        $validationError = $this->validateWidgets($data['widgets'], $knownIds);
+        $validationError = $this->validateWidgets($data['widgets'], array_column(self::WIDGET_CATALOG, 'id'));
         if ($validationError !== null) {
             return $this->json(['error' => $validationError], Response::HTTP_BAD_REQUEST);
+        }
+
+        // The mobile app sends every company widget, also for a person. Widgets a person has no
+        // use for are dropped rather than refused, or such a user could never save the dashboard.
+        if ($company->isIndividual()) {
+            $allowed = self::INDIVIDUAL_WIDGET_IDS;
+            $data['widgets'] = array_values(array_filter($data['widgets'], fn (array $w) => in_array($w['id'], $allowed, true)));
         }
 
         $config = $this->configRepository->findByUserAndCompany($user, $company);
