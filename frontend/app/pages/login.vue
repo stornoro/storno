@@ -1,7 +1,7 @@
 <template>
   <div>
     <div class="mb-8">
-      <h2 class="text-2xl font-bold text-(--ui-text)">{{ $t('auth.loginTitle') }}</h2>
+      <h2 class="text-2xl font-semibold tracking-tight text-highlighted">{{ $t('auth.loginTitle') }}</h2>
       <p class="mt-1 text-sm text-(--ui-text-muted)">{{ $t('auth.loginDescription') }}</p>
     </div>
 
@@ -16,7 +16,7 @@
           autofocus
           class="w-full"
           :ui="{
-            base: 'rounded-xl shadow-sm',
+            base: 'rounded-lg',
           }"
         />
       </UFormField>
@@ -36,7 +36,7 @@
             size="xl"
             class="w-full"
             :ui="{
-              base: 'rounded-xl shadow-sm',
+              base: 'rounded-lg',
               trailing: 'pe-1.5',
             }"
           >
@@ -57,7 +57,7 @@
 
       <NuxtTurnstile v-if="captchaRequired" ref="turnstileRef" v-model="turnstileToken" />
 
-      <UButton type="submit" :loading="loading" :disabled="captchaRequired && !turnstileToken" size="xl" block :ui="{ base: 'rounded-xl justify-center font-semibold' }">
+      <UButton type="submit" :loading="loading" :disabled="captchaRequired && !turnstileToken" size="xl" block :ui="{ base: 'rounded-lg justify-center font-semibold' }">
         {{ $t('auth.login') }}
       </UButton>
     </UForm>
@@ -69,10 +69,10 @@
           <div class="w-full border-t border-(--ui-border)" />
         </div>
         <div class="relative flex justify-center text-xs">
-          <span class="bg-(--ui-bg) px-3 text-(--ui-text-muted) uppercase tracking-wider">{{ $t('auth.orSeparator') }}</span>
+          <span class="bg-(--ui-bg) px-3 text-(--ui-text-muted)">{{ $t('auth.orSeparator') }}</span>
         </div>
       </div>
-      <div class="space-y-2">
+      <div class="grid gap-2" :class="providers.length === 2 ? 'sm:grid-cols-2' : ''">
         <UButton
           v-for="provider in providers"
           :key="provider.label"

@@ -1,7 +1,7 @@
 <template>
   <div>
     <div class="mb-8">
-      <h2 class="text-2xl font-bold text-(--ui-text)">{{ $t('auth.mfaTitle') }}</h2>
+      <h2 class="text-2xl font-semibold tracking-tight text-highlighted">{{ $t('auth.mfaTitle') }}</h2>
       <p class="mt-1 text-sm text-(--ui-text-muted)">{{ $t('auth.mfaDescription') }}</p>
     </div>
 
@@ -23,7 +23,7 @@
         :loading="loading"
         size="xl"
         block
-        :ui="{ base: 'rounded-xl justify-center font-semibold' }"
+        :ui="{ base: 'rounded-lg justify-center font-semibold' }"
         @click="onVerifyPasskey"
       >
         {{ $t('auth.mfaPasskeyVerify') }}
@@ -43,7 +43,7 @@
           autofocus
           size="xl"
           class="w-full font-mono text-center text-lg tracking-widest"
-          :ui="{ base: 'rounded-xl shadow-sm' }"
+          :ui="{ base: 'rounded-lg' }"
           @keydown.enter="onVerify"
         />
       </UFormField>
@@ -53,7 +53,7 @@
         :disabled="totpCode.length !== 6"
         size="xl"
         block
-        :ui="{ base: 'rounded-xl justify-center font-semibold' }"
+        :ui="{ base: 'rounded-lg justify-center font-semibold' }"
         @click="onVerify"
       >
         {{ $t('auth.mfaVerify') }}
@@ -70,7 +70,7 @@
           autofocus
           size="xl"
           class="w-full font-mono text-center text-lg tracking-widest"
-          :ui="{ base: 'rounded-xl shadow-sm' }"
+          :ui="{ base: 'rounded-lg' }"
           @keydown.enter="onVerifyBackup"
         />
       </UFormField>
@@ -80,7 +80,7 @@
         :disabled="backupCode.length < 8"
         size="xl"
         block
-        :ui="{ base: 'rounded-xl justify-center font-semibold' }"
+        :ui="{ base: 'rounded-lg justify-center font-semibold' }"
         @click="onVerifyBackup"
       >
         {{ $t('auth.mfaVerify') }}
@@ -99,7 +99,7 @@
           :loading="emailOtpSending"
           size="xl"
           block
-          :ui="{ base: 'rounded-xl justify-center font-semibold' }"
+          :ui="{ base: 'rounded-lg justify-center font-semibold' }"
           @click="onSendEmailOtp"
         >
           {{ $t('auth.mfaEmailOtpSend') }}
@@ -121,7 +121,7 @@
           autofocus
           size="xl"
           class="w-full font-mono text-center text-lg tracking-widest"
-          :ui="{ base: 'rounded-xl shadow-sm' }"
+          :ui="{ base: 'rounded-lg' }"
           @keydown.enter="onVerifyEmailOtp"
         />
 
@@ -130,7 +130,7 @@
           :disabled="emailOtpCode.length !== 6"
           size="xl"
           block
-          :ui="{ base: 'rounded-xl justify-center font-semibold' }"
+          :ui="{ base: 'rounded-lg justify-center font-semibold' }"
           @click="onVerifyEmailOtp"
         >
           {{ $t('auth.mfaVerify') }}
