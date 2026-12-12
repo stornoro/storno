@@ -272,6 +272,28 @@ class DashboardConfigControllerTest extends TestCase
         $this->assertSame($newWidgets, $data['widgets']);
     }
 
+    public function testPutConfigForAnIndividualDropsCompanyOnlyWidgets(): void
+    {
+        // The mobile app sends every company widget, also when the active company is a person.
+        $this->company->method('isIndividual')->willReturn(true);
+        $this->organizationContext->method('resolveCompany')->willReturn($this->company);
+        $this->configRepository->method('findByUserAndCompany')->willReturn(null);
+
+        $request = new Request(content: json_encode([
+            'widgets' => [
+                ['id' => 'sync-status', 'position' => 0, 'visible' => true],
+                ['id' => 'sales-card', 'position' => 1, 'visible' => true],
+                ['id' => 'expenses-card', 'position' => 2, 'visible' => false],
+            ],
+        ]));
+
+        $response = $this->controller->putConfig($request);
+        $data = json_decode($response->getContent(), true);
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame(['sync-status', 'expenses-card'], array_column($data['widgets'], 'id'));
+    }
+
     public function testPutConfigRejectsUnknownWidgetId(): void
     {
         $this->organizationContext->method('resolveCompany')->willReturn($this->company);
