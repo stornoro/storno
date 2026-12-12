@@ -164,6 +164,18 @@ class InsightsTest extends ApiTestCase
         $this->assertSame('250.00', $data['priceWatch']['impact']);
         $this->assertCount(4, $data['priceWatch']['history']);
 
+        // Price trend over the window: the service rose 25%, Transport stayed at 50.
+        $prices = $data['prices'];
+        $this->assertSame(['up' => 1, 'down' => 0, 'stable' => 1], ['up' => $prices['up'], 'down' => $prices['down'], 'stable' => $prices['stable']]);
+        $this->assertSame([$service['hash'], $data['topItems'][1]['hash']], array_column($prices['items'], 'hash'), 'items keep the order of what was spent on them');
+        $this->assertSame('100.00', $prices['items'][0]['firstPrice']);
+        $this->assertSame('125.00', $prices['items'][0]['lastPrice']);
+        $this->assertSame(25.0, (float) $prices['items'][0]['changePercent']);
+        $this->assertSame('up', $prices['items'][0]['direction']);
+        $this->assertCount(4, $prices['items'][0]['history']);
+        $this->assertSame('stable', $prices['items'][1]['direction']);
+        $this->assertSame(23.9, (float) $prices['avgChangePercent'], 'weighted by what was spent: 25% on 4250, 0% on 200');
+
         $this->assertSame($service['hash'], $data['periods']['hash']);
         $this->assertSame([$this->monthStart(3)->format('Y-m')], $data['periods']['missing']);
         $this->assertSame([], $data['periods']['repeated']);

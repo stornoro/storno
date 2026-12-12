@@ -33,6 +33,7 @@ final class InsightsService
     private const TOP_ITEMS = 5;
     /** A unit price counts as changed from this many percent up. */
     private const PRICE_CHANGE_PERCENT = 1.0;
+    private const PRICE_TREND_ITEMS = 10;
     /** Thresholds of the "increases to check" list of the expenses report. */
     private const SIGNAL_TOTAL_PERCENT = 25.0;
     private const SIGNAL_TOTAL_RON = 1000.0;
@@ -114,7 +115,8 @@ final class InsightsService
         $lastMonth = (float) $monthly[self::MONTHS - 2]['net'];
 
         $topItems = $this->topItems($companyId, InsightsAggregator::SUPPLIER, $supplierId, $from, $to, $net, $money, 30);
-        $priceWatch = $this->priceWatch($companyId, $supplierId, array_column($topItems, 'hash'), $from, $to, array_column($topItems, 'name', 'hash'));
+        $series = $this->priceSeries($companyId, $supplierId, array_column($topItems, 'hash'), $from, $to);
+        $priceWatch = $this->priceWatch($series, array_column($topItems, 'name', 'hash'));
         if ($priceWatch !== null) {
             $priceWatch['unit'] = array_column($topItems, 'unit', 'hash')[$priceWatch['hash']] ?? null;
         }
@@ -137,6 +139,7 @@ final class InsightsService
             'monthly' => $monthly,
             'topItems' => array_slice($topItems, 0, self::TOP_ITEMS),
             'priceWatch' => $priceWatch,
+            'prices' => $this->priceTrends($series, $topItems),
             'periods' => $this->billedPeriods(array_slice($topItems, 0, self::TOP_ITEMS), $from, $to),
         ];
     }
@@ -509,21 +512,20 @@ final class InsightsService
     // ── Supplier ────────────────────────────────────────────────────────
 
     /**
-     * The item whose unit price rose the most between its last two months of purchases, weighted
-     * by what the rise costs at the latest quantity. Prices are compared inside one currency.
+     * Unit price per month of each item bought from a supplier, one series per item and currency,
+     * oldest month first. Months without a quantity or a positive net are left out.
      *
-     * @param list<string>          $hashes
-     * @param array<string, string> $names
+     * @param list<string> $hashes
      *
-     * @return array<string, mixed>|null
+     * @return array<string, list<array<string, mixed>>> keyed "hash|currency"
      */
-    private function priceWatch(string $companyId, string $supplierId, array $hashes, string $from, string $to, array $names): ?array
+    private function priceSeries(string $companyId, string $supplierId, array $hashes, string $from, string $to): array
     {
         if ($hashes === []) {
-            return null;
+            return [];
         }
         $rows = $this->conn->fetchAllAssociative(
-            "SELECT item_hash, month, currency, quantity, net FROM item_month_stats
+            "SELECT item_hash, month, currency, quantity, net, net_ron FROM item_month_stats
              WHERE company_id = :c AND party_type = 'supplier' AND party_id = :p AND item_hash IN (:hashes) AND month >= :from AND month <= :to AND quantity > 0 AND net > 0
              ORDER BY item_hash, currency, month",
             ['c' => $companyId, 'p' => $supplierId, 'hashes' => $hashes, 'from' => $from, 'to' => $to],
@@ -534,6 +536,19 @@ final class InsightsService
             $series[$row['item_hash'] . '|' . $row['currency']][] = $row;
         }
 
+        return $series;
+    }
+
+    /**
+     * The item whose unit price rose the most in money terms between its last two months.
+     *
+     * @param array<string, list<array<string, mixed>>> $series
+     * @param array<string, string>                     $names
+     *
+     * @return array<string, mixed>|null
+     */
+    private function priceWatch(array $series, array $names): ?array
+    {
         $best = null;
         foreach ($series as $key => $points) {
             if (count($points) < 2) {
@@ -573,6 +588,75 @@ final class InsightsService
         unset($best['impactValue']);
 
         return $best;
+    }
+
+    /**
+     * How the supplier's prices moved over the window: for each item bought in at least two
+     * months, its first and last unit price, the change between them and the change at the last
+     * invoice, plus how many items went up, down or stayed, and the change across all of them
+     * weighted by what was spent on each. Items keep the order of what was spent on them.
+     *
+     * @param array<string, list<array<string, mixed>>> $series
+     * @param list<array<string, mixed>>                $topItems
+     *
+     * @return array<string, mixed>|null
+     */
+    private function priceTrends(array $series, array $topItems): ?array
+    {
+        $items = [];
+        $weighted = 0.0;
+        $weights = 0.0;
+        $counts = ['up' => 0, 'down' => 0, 'stable' => 0];
+        foreach ($topItems as $item) {
+            foreach ($series as $key => $points) {
+                [$hash, $currency] = explode('|', $key);
+                if ($hash !== $item['hash'] || count($points) < 2) {
+                    continue;
+                }
+                $price = static fn (array $p): float => (float) $p['net'] / (float) $p['quantity'];
+                $first = $points[0];
+                $last = $points[count($points) - 1];
+                $before = $points[count($points) - 2];
+                $changePercent = $this->change($price($last), $price($first));
+                if ($changePercent === null) {
+                    continue;
+                }
+                $direction = $changePercent >= self::PRICE_CHANGE_PERCENT ? 'up' : ($changePercent <= -self::PRICE_CHANGE_PERCENT ? 'down' : 'stable');
+                ++$counts[$direction];
+                // weights in RON, so items billed in different currencies add up
+                $spent = array_sum(array_map(static fn (array $p): float => (float) $p['net_ron'], $points));
+                $weighted += $changePercent * $spent;
+                $weights += $spent;
+                $items[] = [
+                    'hash' => $hash,
+                    'name' => $item['name'],
+                    'unit' => $item['unit'],
+                    'currency' => $currency,
+                    'firstMonth' => substr($first['month'], 0, 7),
+                    'firstPrice' => number_format($price($first), 2, '.', ''),
+                    'lastMonth' => substr($last['month'], 0, 7),
+                    'lastPrice' => number_format($price($last), 2, '.', ''),
+                    'changePercent' => $changePercent,
+                    'lastChangePercent' => $this->change($price($last), $price($before)),
+                    'direction' => $direction,
+                    'history' => array_map(static fn (array $p): array => [
+                        'month' => substr($p['month'], 0, 7),
+                        'unitPrice' => number_format((float) $p['net'] / (float) $p['quantity'], 2, '.', ''),
+                    ], $points),
+                ];
+            }
+        }
+        if ($items === []) {
+            return null;
+        }
+
+        return [
+            'items' => array_slice($items, 0, self::PRICE_TREND_ITEMS),
+            'up' => $counts['up'],
+            'down' => $counts['down'],
+            'stable' => $counts['stable'],
+            'avgChangePercent' => $weights > 0 ? round($weighted / $weights, 1) : null,
+        ];
     }
 
     /**

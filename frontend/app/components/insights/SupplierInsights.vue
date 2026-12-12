@@ -103,6 +103,30 @@
         </p>
       </InsightsBlock>
 
+      <!-- How the prices moved over the window, item by item -->
+      <InsightsBlock
+        v-if="prices && prices.items.length"
+        :title="$t('insights.supplier.pricesTitle')"
+        :takeaway="pricesTakeaway"
+        :caption="$t('insights.supplier.pricesCaption')"
+      >
+        <ul class="divide-y divide-default rounded-lg border border-default">
+          <li v-for="item in prices.items" :key="item.hash + item.currency" class="flex items-center justify-between gap-3 px-3 py-2">
+            <div class="min-w-0">
+              <p class="text-sm text-highlighted truncate">{{ item.name || '-' }}</p>
+              <p class="text-xs text-muted tabular-nums">
+                {{ money(item.firstPrice, item.currency) }} ({{ monthShort(item.firstMonth, true) }})
+                &rarr; {{ money(item.lastPrice, item.currency) }} ({{ monthShort(item.lastMonth, true) }})<template v-if="item.unit"> / {{ item.unit }}</template>
+              </p>
+            </div>
+            <span
+              class="shrink-0 rounded-md px-2 py-0.5 text-sm font-semibold tabular-nums"
+              :class="item.direction === 'up' ? 'bg-error/10 text-error' : item.direction === 'down' ? 'bg-success/10 text-success' : 'bg-elevated text-muted'"
+            >{{ signedPercent(item.changePercent) }}</span>
+          </li>
+        </ul>
+      </InsightsBlock>
+
       <!-- Unit price history of the watched item -->
       <InsightsBlock
         v-if="pw && pw.history.length >= 2"
@@ -158,6 +182,14 @@ watch(() => props.supplierId, load)
 
 const noData = computed(() => !!data.value && data.value.purchases.invoiceCount === 0 && data.value.monthly.every(m => Number(m.net) === 0))
 const pw = computed(() => data.value?.priceWatch ?? null)
+const prices = computed(() => data.value?.prices ?? null)
+
+const pricesTakeaway = computed(() => {
+  const p = prices.value!
+  const counts = $t('insights.supplier.pricesCounts', { up: p.up, down: p.down, stable: p.stable })
+  if (p.avgChangePercent === null || p.avgChangePercent === 0) return `${$t('insights.supplier.pricesFlat')} ${counts}`
+  return `${$t(p.avgChangePercent > 0 ? 'insights.supplier.pricesUp' : 'insights.supplier.pricesDown', { percent: percent(Math.abs(p.avgChangePercent)) })} ${counts}`
+})
 
 const unitLabel = computed(() => {
   const w = pw.value

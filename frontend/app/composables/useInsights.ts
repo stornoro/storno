@@ -69,6 +69,29 @@ export interface PriceWatch {
   history: { month: string, unitPrice: string, quantity: number }[]
 }
 
+export interface PriceTrendItem {
+  hash: string
+  name: string
+  unit: string | null
+  currency: string
+  firstMonth: string
+  firstPrice: string
+  lastMonth: string
+  lastPrice: string
+  changePercent: number
+  lastChangePercent: number | null
+  direction: 'up' | 'down' | 'stable'
+  history: { month: string, unitPrice: string }[]
+}
+
+export interface PriceTrends {
+  items: PriceTrendItem[]
+  up: number
+  down: number
+  stable: number
+  avgChangePercent: number | null
+}
+
 export interface BilledPeriods {
   hash: string
   name: string
@@ -113,6 +136,7 @@ export interface SupplierInsights {
   monthly: InsightsMonthPoint[]
   topItems: InsightsTopItem[]
   priceWatch: PriceWatch | null
+  prices?: PriceTrends | null
   periods: BilledPeriods | null
 }
 

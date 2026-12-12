@@ -30,7 +30,15 @@ class DashboardIndividualTest extends ApiTestCase
         $this->assertTrue($config['widgets'][0]['visible']);
         $this->assertNotContains('sales-card', array_column($config['widgets'], 'id'));
 
-        $this->apiPut('/api/v1/dashboard/config', ['widgets' => [['id' => 'sales-card', 'position' => 0, 'visible' => true]]], $h);
+        // The mobile app sends every company widget; the ones a person has no use for are dropped.
+        $saved = $this->apiPut('/api/v1/dashboard/config', ['widgets' => [
+            ['id' => 'sync-status', 'position' => 0, 'visible' => true],
+            ['id' => 'sales-card', 'position' => 1, 'visible' => true],
+        ]], $h);
+        $this->assertResponseStatusCodeSame(200);
+        $this->assertSame(['sync-status'], array_column($saved['widgets'], 'id'));
+
+        $this->apiPut('/api/v1/dashboard/config', ['widgets' => [['id' => 'no-such-widget', 'position' => 0, 'visible' => true]]], $h);
         $this->assertResponseStatusCodeSame(400);
 
         $company = $this->apiGet('/api/v1/dashboard/widgets/catalog', ['X-Company' => $this->getFirstCompanyId()]);
