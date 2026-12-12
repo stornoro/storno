@@ -185,16 +185,16 @@ const nextYear = computed(() => {
     </template>
 
     <template #body>
-      <div class="p-4 space-y-6">
+      <div class="space-y-4 shrink-0">
         <p class="text-sm text-muted">{{ $t('dosare.subtitle') }}</p>
 
         <!-- Action row -->
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-3">
-          <UCard v-for="col in (['todo', 'inProgress', 'answers'] as const)" :key="col">
+          <UCard v-for="col in (['todo', 'inProgress', 'answers'] as const)" :key="col" :ui="{ header: 'px-4 py-3 sm:px-4', body: 'p-4 sm:p-4' }">
             <template #header>
               <div class="flex items-center justify-between">
-                <span class="font-semibold text-sm">{{ $t(`dosare.${col}`) }}</span>
-                <UBadge :color="col === 'todo' && (store.actions?.todo.length ?? 0) > 0 ? 'warning' : 'neutral'" variant="subtle" size="xs">{{ store.actions?.[col].length ?? 0 }}</UBadge>
+                <span class="font-semibold text-sm text-highlighted">{{ $t(`dosare.${col}`) }}</span>
+                <UBadge :color="col === 'todo' && (store.actions?.todo.length ?? 0) > 0 ? 'warning' : 'neutral'" variant="subtle" size="sm" class="rounded-full tabular-nums">{{ store.actions?.[col].length ?? 0 }}</UBadge>
               </div>
             </template>
             <div v-if="store.actionsLoading" class="space-y-2">
@@ -218,29 +218,38 @@ const nextYear = computed(() => {
         <UAlert v-if="store.error" color="error" variant="soft" icon="i-lucide-alert-circle" :title="store.error" />
 
         <!-- Rental portfolio -->
-        <UCard v-if="store.stats && store.stats.properties.length">
+        <UCard v-if="store.stats && store.stats.properties.length" :ui="{ header: 'px-4 py-3 sm:px-4', body: 'p-0 sm:p-0' }">
           <template #header>
             <div class="flex items-center justify-between">
-              <span class="font-semibold text-sm">{{ $t('dosare.stats.title') }}</span>
+              <span class="font-semibold text-sm text-highlighted">{{ $t('dosare.stats.title') }}</span>
               <UButton size="xs" variant="ghost" color="neutral" icon="i-lucide-download" @click="exportCsv">{{ $t('dosare.exportCsv') }}</UButton>
             </div>
           </template>
-          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div><div class="text-xs text-muted">{{ $t('dosare.stats.activeContracts') }}</div><div class="text-2xl font-bold">{{ store.stats.activeContracts }}</div></div>
-            <div><div class="text-xs text-muted">{{ $t('dosare.stats.expiring') }}</div><div class="text-2xl font-bold" :class="store.stats.expiringWithin60Days > 0 ? 'text-warning' : ''">{{ store.stats.expiringWithin60Days }}</div></div>
-            <div><div class="text-xs text-muted">{{ $t('dosare.stats.monthlyRent') }}</div><div class="text-2xl font-bold">{{ Object.entries(store.stats.monthlyRent).map(([c, v]) => `${v.toLocaleString('ro-RO')} ${c}`).join(' + ') || '—' }}</div></div>
-            <div>
-              <div class="text-xs text-muted">{{ store.stats.landlordIsCompany ? $t('dosare.stats.expectedVsInvoiced') : $t('dosare.stats.expectedVsDeclared') }}</div>
-              <ul class="text-sm mt-1 space-y-0.5">
-                <li v-for="(byCur, year) in store.stats.expectedGrossByYear" :key="year" class="flex items-center gap-2">
-                  <span class="text-muted w-10">{{ year }}</span>
-                  <span>{{ Object.entries(byCur).map(([c, v]) => `${Number(v).toLocaleString('ro-RO')} ${c}`).join(' + ') }} {{ $t('dosare.stats.expected') }}</span>
-                  <UBadge v-if="store.stats.invoicedByYear[year]" color="primary" variant="subtle" size="xs">{{ Object.entries(store.stats.invoicedByYear[year]).map(([c, v]) => `${Number(v).toLocaleString('ro-RO')} ${c}`).join(' + ') }} {{ $t('dosare.stats.invoiced') }}</UBadge>
-                  <UBadge v-if="store.stats.declaredByIncomeYear[year]" :color="store.stats.declaredByIncomeYear[year].status === 'accepted' ? 'success' : 'primary'" variant="subtle" size="xs">{{ store.stats.declaredByIncomeYear[year].venitBrut.toLocaleString('ro-RO') }} RON {{ $t('dosare.stats.declared') }} · {{ $t(`dosare.declStatus.${store.stats.declaredByIncomeYear[year].status}`) }}</UBadge>
-                  <UBadge v-else-if="!store.stats.landlordIsCompany && Number(year) < new Date().getFullYear()" color="warning" variant="subtle" size="xs">{{ $t('dosare.stats.notDeclared') }}</UBadge>
-                </li>
-              </ul>
+          <div class="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-default">
+            <div class="p-4 min-w-0">
+              <div class="text-xs text-muted">{{ $t('dosare.stats.activeContracts') }}</div>
+              <div class="mt-1.5 text-xl font-semibold tabular-nums text-highlighted">{{ store.stats.activeContracts }}</div>
             </div>
+            <div class="p-4 min-w-0">
+              <div class="text-xs text-muted">{{ $t('dosare.stats.expiring') }}</div>
+              <div class="mt-1.5 text-xl font-semibold tabular-nums" :class="store.stats.expiringWithin60Days > 0 ? 'text-warning' : 'text-highlighted'">{{ store.stats.expiringWithin60Days }}</div>
+            </div>
+            <div class="p-4 min-w-0">
+              <div class="text-xs text-muted">{{ $t('dosare.stats.monthlyRent') }}</div>
+              <div class="mt-1.5 text-xl font-semibold tabular-nums text-highlighted">{{ Object.entries(store.stats.monthlyRent).map(([c, v]) => `${v.toLocaleString('ro-RO')} ${c}`).join(' + ') || '—' }}</div>
+            </div>
+          </div>
+          <div class="border-t border-default px-4 py-3">
+            <div class="text-xs text-muted">{{ store.stats.landlordIsCompany ? $t('dosare.stats.expectedVsInvoiced') : $t('dosare.stats.expectedVsDeclared') }}</div>
+            <ul class="text-sm mt-1.5 space-y-1 tabular-nums">
+              <li v-for="(byCur, year) in store.stats.expectedGrossByYear" :key="year" class="flex items-center gap-2 flex-wrap">
+                <span class="text-muted w-10">{{ year }}</span>
+                <span>{{ Object.entries(byCur).map(([c, v]) => `${Number(v).toLocaleString('ro-RO')} ${c}`).join(' + ') }} {{ $t('dosare.stats.expected') }}</span>
+                <UBadge v-if="store.stats.invoicedByYear[year]" color="primary" variant="subtle" size="xs">{{ Object.entries(store.stats.invoicedByYear[year]).map(([c, v]) => `${Number(v).toLocaleString('ro-RO')} ${c}`).join(' + ') }} {{ $t('dosare.stats.invoiced') }}</UBadge>
+                <UBadge v-if="store.stats.declaredByIncomeYear[year]" :color="store.stats.declaredByIncomeYear[year].status === 'accepted' ? 'success' : 'primary'" variant="subtle" size="xs">{{ store.stats.declaredByIncomeYear[year].venitBrut.toLocaleString('ro-RO') }} RON {{ $t('dosare.stats.declared') }} · {{ $t(`dosare.declStatus.${store.stats.declaredByIncomeYear[year].status}`) }}</UBadge>
+                <UBadge v-else-if="!store.stats.landlordIsCompany && Number(year) < new Date().getFullYear()" color="warning" variant="subtle" size="xs">{{ $t('dosare.stats.notDeclared') }}</UBadge>
+              </li>
+            </ul>
           </div>
         </UCard>
 
@@ -259,21 +268,23 @@ const nextYear = computed(() => {
           </div>
         </UCard>
         <div v-for="g in groups" v-else :key="g.type" class="space-y-2">
-          <h2 class="text-xs font-semibold uppercase tracking-wide text-muted">{{ $t(`dosare.types.${g.type}`) }} ({{ g.items.length }})</h2>
+          <h2 class="flex items-baseline gap-2 text-sm font-semibold text-highlighted">{{ $t(`dosare.types.${g.type}`) }}<span class="text-xs font-normal text-muted tabular-nums">{{ g.items.length }}</span></h2>
           <UCard :ui="{ body: 'p-0 sm:p-0' }">
             <ul class="divide-y divide-default">
-              <li v-for="d in g.items" :key="d.id" class="p-3 sm:p-4 flex items-start gap-3 cursor-pointer hover:bg-elevated/50" @click="router.push(`/dosare/${d.id}`)">
-                <UIcon :name="g.type === 'rental_contract' ? 'i-lucide-house' : g.type === 'annual_return' ? 'i-lucide-calendar-check' : g.type === 'fiscal_status' ? 'i-lucide-landmark' : 'i-lucide-folder'" class="text-xl text-muted mt-0.5 shrink-0" />
+              <li v-for="d in g.items" :key="d.id" class="px-4 py-3 flex items-start gap-3 cursor-pointer hover:bg-elevated/50 transition-colors" @click="router.push(`/dosare/${d.id}`)">
+                <div class="size-8 shrink-0 rounded-md flex items-center justify-center bg-elevated text-muted">
+                  <UIcon :name="g.type === 'rental_contract' ? 'i-lucide-house' : g.type === 'annual_return' ? 'i-lucide-calendar-check' : g.type === 'fiscal_status' ? 'i-lucide-landmark' : 'i-lucide-folder'" class="size-4" />
+                </div>
                 <div class="flex-1 min-w-0">
                   <div class="flex flex-wrap items-center gap-2">
-                    <span class="font-medium">{{ d.title }}</span>
+                    <span class="text-sm font-semibold text-highlighted">{{ d.title }}</span>
                     <UBadge :color="statusColor[d.status] ?? 'neutral'" variant="subtle" size="xs">{{ $t(`dosare.statuses.${d.status}`) }}</UBadge>
                     <UBadge v-if="deadlineText(d)" :color="deadlineColor(d)" variant="outline" size="xs">{{ d.deadlineLabel ?? $t('dosare.deadline') }} · {{ deadlineText(d) }}</UBadge>
                   </div>
                   <p class="text-xs text-muted mt-0.5 truncate">{{ subjectLine(d) }}</p>
                   <p v-if="d.nextStep && d.type !== 'generic'" class="text-xs mt-1"><span class="text-muted">{{ $t('dosare.nextStep') }}:</span> {{ d.nextStep }}</p>
                 </div>
-                <div class="text-xs text-muted text-right shrink-0 hidden sm:block">
+                <div class="text-xs text-muted text-right shrink-0 hidden sm:block tabular-nums">
                   {{ $t('dosare.counts', { declarations: store.counts[d.id]?.declarations ?? 0, requests: store.counts[d.id]?.requests ?? 0, documents: store.counts[d.id]?.documents ?? 0 }) }}
                   <div>{{ formatDate(d.updatedAt) }}</div>
                 </div>

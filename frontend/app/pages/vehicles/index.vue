@@ -98,24 +98,17 @@ function daysText(days: number): string {
     </template>
 
     <template #body>
-      <div class="p-4 space-y-4">
+      <div class="space-y-4 shrink-0">
         <p class="text-sm text-muted">{{ $t('fleet.subtitle') }}</p>
 
         <!-- Summary of the next 60 days -->
-        <div class="grid grid-cols-3 gap-3">
-          <UCard :ui="{ body: 'p-3 sm:p-4' }">
-            <div class="text-xs text-muted">{{ $t('fleet.counts.expired') }}</div>
-            <div class="text-2xl font-bold" :class="store.upcomingCounts.expired ? 'text-error' : ''">{{ store.upcomingCounts.expired }}</div>
-          </UCard>
-          <UCard :ui="{ body: 'p-3 sm:p-4' }">
-            <div class="text-xs text-muted">{{ $t('fleet.counts.due60') }}</div>
-            <div class="text-2xl font-bold" :class="store.upcomingCounts.due ? 'text-warning' : ''">{{ store.upcomingCounts.due }}</div>
-          </UCard>
-          <UCard :ui="{ body: 'p-3 sm:p-4' }">
-            <div class="text-xs text-muted">{{ $t('fleet.counts.vehicles') }}</div>
-            <div class="text-2xl font-bold">{{ store.vehicles.filter(v => v.active).length }}</div>
-          </UCard>
-        </div>
+        <SharedStatStrip
+          :items="[
+            { label: $t('fleet.counts.expired'), value: store.upcomingCounts.expired, tone: store.upcomingCounts.expired ? 'error' : 'default' },
+            { label: $t('fleet.counts.due60'), value: store.upcomingCounts.due, tone: store.upcomingCounts.due ? 'warning' : 'default' },
+            { label: $t('fleet.counts.vehicles'), value: store.vehicles.filter(v => v.active).length },
+          ]"
+        />
 
         <div class="flex flex-wrap items-center gap-3">
           <UInput v-model="search" icon="i-lucide-search" :placeholder="$t('fleet.search')" class="w-64" />
@@ -134,12 +127,14 @@ function daysText(days: number): string {
         </UCard>
         <UCard v-else :ui="{ body: 'p-0 sm:p-0' }">
           <ul class="divide-y divide-default">
-            <li v-for="v in shown" :key="v.id" class="p-3 sm:p-4 flex items-start gap-3 cursor-pointer hover:bg-elevated/50" @click="router.push(`/vehicles/${v.id}`)">
-              <UIcon name="i-lucide-car" class="text-xl text-muted mt-0.5 shrink-0" />
+            <li v-for="v in shown" :key="v.id" class="px-4 py-3 flex items-start gap-3 cursor-pointer hover:bg-elevated/50 transition-colors" @click="router.push(`/vehicles/${v.id}`)">
+              <div class="size-8 shrink-0 rounded-md flex items-center justify-center bg-elevated text-muted">
+                <UIcon name="i-lucide-car" class="size-4" />
+              </div>
               <div class="flex-1 min-w-0">
                 <div class="flex flex-wrap items-center gap-2">
-                  <span class="font-medium">{{ v.displayName || v.plate }}</span>
-                  <span v-if="v.make || v.model" class="text-muted">{{ [v.make, v.model].filter(Boolean).join(' ') }}</span>
+                  <span class="text-sm font-semibold text-highlighted">{{ v.displayName || v.plate }}</span>
+                  <span v-if="v.make || v.model" class="text-sm text-muted">{{ [v.make, v.model].filter(Boolean).join(' ') }}</span>
                   <UBadge v-if="!v.active" color="neutral" variant="subtle" size="xs">{{ $t('fleet.inactive') }}</UBadge>
                   <UBadge v-if="v.ownership !== 'own'" color="neutral" variant="outline" size="xs">{{ $t(`fleet.ownership.${v.ownership}`) }}</UBadge>
                   <template v-if="store.vehicleExpiries[v.id]?.nextExpiry">
@@ -149,12 +144,12 @@ function daysText(days: number): string {
                   </template>
                   <UBadge v-else color="neutral" variant="outline" size="xs">{{ $t('fleet.noExpiries') }}</UBadge>
                 </div>
-                <p class="text-xs text-muted mt-0.5 truncate">
+                <p class="text-xs text-muted mt-0.5 truncate tabular-nums">
                   {{ [v.year, v.fuel ? $t(`fleet.fuel.${v.fuel}`) : null, v.driverName].filter(Boolean).join(' · ') }}
                   <span v-if="store.vehicleExpiries[v.id]?.nextExpiry"> · {{ $t('fleet.nextExpiry') }}: {{ formatDate(store.vehicleExpiries[v.id]!.nextExpiry!.expiresAt) }}</span>
                 </p>
               </div>
-              <div class="text-xs text-muted text-right shrink-0 hidden sm:block" @click.stop>
+              <div class="text-xs text-muted text-right shrink-0 hidden sm:block tabular-nums" @click.stop>
                 <div v-if="store.vehicleExpiries[v.id]" class="flex gap-2 justify-end">
                   <span v-if="store.vehicleExpiries[v.id]!.counts.expired" class="text-error">{{ store.vehicleExpiries[v.id]!.counts.expired }} {{ $t('fleet.status.expired').toLowerCase() }}</span>
                   <span v-if="store.vehicleExpiries[v.id]!.counts.due" class="text-warning">{{ store.vehicleExpiries[v.id]!.counts.due }} {{ $t('fleet.status.due').toLowerCase() }}</span>
