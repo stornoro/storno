@@ -50,6 +50,13 @@ class DeclarationFilingQueueTest extends ApiTestCase
         $this->assertNull($after['nextAttemptAt']);
         $this->assertStringContainsString('8 ori', $after['errorMessage']);
 
+        // the company's users are told, even though ANAF's reason is longer than a notification line
+        $notified = static::getContainer()->get('doctrine')->getConnection()->fetchOne(
+            "SELECT COUNT(*) FROM notification WHERE type = 'declaration.retry_exhausted' AND data LIKE ?",
+            ['%' . $id . '%'],
+        );
+        $this->assertGreaterThan(0, (int) $notified);
+
         // a failed declaration can be queued again by hand
         $again = $this->apiPost('/api/v1/declarations/' . $id . '/submit', [], $h);
         $this->assertResponseStatusCodeSame(200);
