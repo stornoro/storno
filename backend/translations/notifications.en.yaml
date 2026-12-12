@@ -68,6 +68,15 @@ notification:
     new_documents_multi:
       message: 'You have %count% new documents (%incoming% incoming, %outgoing% outgoing)'
   declaration:
+    accepted:
+      title: '%company%: %type% %period% accepted by ANAF'
+      message: 'The %type% return for %period% was accepted (index %index%). The receipt is in Storno, on the return.'
+    rejected:
+      title: '%company%: %type% %period% rejected by ANAF'
+      message: 'ANAF rejected the %type% return for %period%: %reason% Fix it and file it again.'
+    retry_exhausted:
+      title: '%company%: %type% %period% could not be filed'
+      message: 'The ANAF server answered with errors on every try, including the 8 automatic retries over the last 24 hours. The return is not filed. %reason%'
     oss_draft:
       title: '%company%: D398 Q%quarter% prepared — %amount% EUR due'
       message: 'The special VAT return (OSS) for quarter %quarter% has been prepared from the invoices: %amount% EUR due by %date%, reference %reference%. Review it, file it or hand it to your accountant; it is not filed automatically.'

@@ -876,7 +876,8 @@ useHead({ title: computed(() => declaration.value ? `${declaration.value.type.to
 // ── Computed ────────────────────────────────────────────────────────
 const isDraft = computed(() => declaration.value?.status === 'draft')
 const isValidated = computed(() => declaration.value?.status === 'validated')
-const canSubmit = computed(() => isDraft.value || isValidated.value)
+// queued and error can be filed right away from here when the agent runs in this browser
+const canSubmit = computed(() => isDraft.value || isValidated.value || ['queued', 'error'].includes(declaration.value?.status))
 // filed outside Storno (portal by hand, another program, at the counter): record ANAF's number and follow it
 const canRecordExternal = computed(() => ['draft', 'validated', 'rejected', 'error'].includes(declaration.value?.status))
 const externalOpen = ref(false)

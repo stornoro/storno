@@ -44,6 +44,9 @@ function channelIcon(notification: BackendNotification): string {
     'fiscal.deadline': 'i-lucide-calendar-days',
     'declaration.draft_ready': 'i-lucide-file-check',
     'declaration.payment_due': 'i-lucide-banknote-arrow-up',
+    'declaration.accepted': 'i-lucide-file-check-2',
+    'declaration.rejected': 'i-lucide-file-x-2',
+    'declaration.retry_exhausted': 'i-lucide-server-crash',
     'spv.unpaid_balance': 'i-lucide-alert-octagon',
     'partner.status_changed': 'i-lucide-shield-alert',
     'expiry.due': 'i-lucide-car',
@@ -53,9 +56,9 @@ function channelIcon(notification: BackendNotification): string {
 
 function iconColor(notification: BackendNotification): string {
   if (notification.isRead) return 'text-(--ui-text-muted)'
-  const errorTypes = ['sync.error', 'invoice.rejected', 'token.refresh_failed', 'spv.unpaid_balance']
+  const errorTypes = ['sync.error', 'invoice.rejected', 'token.refresh_failed', 'spv.unpaid_balance', 'declaration.rejected', 'declaration.retry_exhausted']
   const warnTypes = ['invoice.overdue', 'invoice.due_today', 'invoice.due_soon', 'token.expiring_soon', 'proforma.expiring_soon', 'proforma.expired', 'fiscal.deadline', 'declaration.payment_due', 'partner.status_changed', 'expiry.due']
-  const successTypes = ['invoice.validated', 'payment.received', 'efactura.new_documents', 'sync.completed']
+  const successTypes = ['invoice.validated', 'payment.received', 'efactura.new_documents', 'sync.completed', 'declaration.accepted']
   if (errorTypes.includes(notification.type)) return 'text-error'
   if (warnTypes.includes(notification.type)) return 'text-warning'
   if (successTypes.includes(notification.type)) return 'text-success'

@@ -1,0 +1,64 @@
+{% extends 'emails/notification_base.html.twig' %}
+
+{# accepted is green, rejected and retry_exhausted are red #}
+{% set outcome = data.outcome|default('accepted') %}
+{% set good = outcome == 'accepted' %}
+{% set c1 = good ? '#16a34a' : '#dc2626' %}
+{% set c2 = good ? '#22c55e' : '#ef4444' %}
+{% set tint = good ? '#f0fdf4' : '#fef2f2' %}
+{% set line = good ? '#bbf7d0' : '#fecaca' %}
+{% set ink = good ? '#14532d' : '#7f1d1d' %}
+
+{% block accent_gradient %}background: linear-gradient(90deg, {{ c1 }} 0%, {{ c2 }} 100%);{% endblock %}
+
+{% block icon_emoji %}
+    <div style="display: inline-block; width: 64px; height: 64px; border-radius: 50%; background: {{ tint }}; text-align: center; line-height: 64px; font-size: 30px; color: {{ c1 }}; font-weight: 700;">
+        {{ good ? '&#10003;' : '!' }}
+    </div>
+{% endblock %}
+
+{% block heading %}{{ ('notifications.declaration_outcome.heading_' ~ outcome)|trans({}, 'emails', locale) }}{% endblock %}
+
+{% block content %}
+    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background-color: {{ tint }}; border: 1px solid {{ line }}; border-radius: 10px; margin-bottom: 20px;">
+        <tr>
+            <td style="padding: 18px 20px; font-size: 14px; color: {{ ink }}; line-height: 1.5;">{{ message }}</td>
+        </tr>
+    </table>
+
+    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border: 1px solid #e5e7eb; border-radius: 10px; overflow: hidden;">
+        <tr style="background-color: #f9fafb;">
+            <td style="padding: 13px 20px; font-size: 14px; color: #6b7280;">{{ 'notifications.declaration_outcome.declaration'|trans({}, 'emails', locale) }}</td>
+            <td style="padding: 13px 20px; font-size: 14px; color: #111827; font-weight: 600; text-align: right;">{{ data.declarationType|default('')|upper }}</td>
+        </tr>
+        <tr>
+            <td style="padding: 13px 20px; font-size: 14px; color: #6b7280; border-top: 1px solid #e5e7eb;">{{ 'notifications.declaration_outcome.period'|trans({}, 'emails', locale) }}</td>
+            <td style="padding: 13px 20px; font-size: 14px; color: #111827; font-weight: 600; text-align: right; border-top: 1px solid #e5e7eb;">{{ data.periodLabel|default('-') }}</td>
+        </tr>
+        {% if data.index is defined and data.index %}
+        <tr style="background-color: #f9fafb;">
+            <td style="padding: 13px 20px; font-size: 14px; color: #6b7280; border-top: 1px solid #e5e7eb;">{{ 'notifications.declaration_outcome.index'|trans({}, 'emails', locale) }}</td>
+            <td style="padding: 13px 20px; font-size: 14px; color: #111827; font-weight: 600; text-align: right; border-top: 1px solid #e5e7eb; font-family: monospace;">{{ data.index }}</td>
+        </tr>
+        {% endif %}
+        {% if data.companyName is defined and data.companyName %}
+        <tr>
+            <td style="padding: 13px 20px; font-size: 14px; color: #6b7280; border-top: 1px solid #e5e7eb;">{{ 'notifications.company'|trans({}, 'emails', locale) }}</td>
+            <td style="padding: 13px 20px; font-size: 14px; color: #111827; font-weight: 600; text-align: right; border-top: 1px solid #e5e7eb;">{{ data.companyName }}</td>
+        </tr>
+        {% endif %}
+    </table>
+{% endblock %}
+
+{% block cta %}
+    {% if data.companyId is defined %}
+    <tr>
+        <td style="padding: 0 36px 32px 36px;" align="center">
+            <a href="{{ frontendUrl }}{{ data.url|default('/declarations') }}?company={{ data.companyId }}" target="_blank"
+               style="display: inline-block; background: linear-gradient(135deg, {{ c1 }} 0%, {{ c2 }} 100%); color: #ffffff; font-size: 15px; font-weight: 600; text-decoration: none; padding: 14px 40px; border-radius: 8px;">
+                {{ 'notifications.declaration_outcome.cta'|trans({}, 'emails', locale) }}
+            </a>
+        </td>
+    </tr>
+    {% endif %}
+{% endblock %}

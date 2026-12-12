@@ -26,6 +26,9 @@ class NotificationService
         'report.monthly_summary',
         'declaration.draft_ready',
         'declaration.payment_due',
+        'declaration.accepted',
+        'declaration.rejected',
+        'declaration.retry_exhausted',
         'spv.unpaid_balance',
     ];
 

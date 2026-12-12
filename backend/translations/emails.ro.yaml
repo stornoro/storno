@@ -247,6 +247,14 @@ notifications:
     reference: 'Referinta platii'
     hint: 'Declaratia este o ciorna: verifica sumele, apoi depune-o din Storno sau trimite-o contabilului. Nu se depune automat.'
     cta: 'Deschide declaratia'
+  declaration_outcome:
+    heading_accepted: 'Declaratie acceptata de ANAF'
+    heading_rejected: 'Declaratie respinsa de ANAF'
+    heading_retry_exhausted: 'Declaratia nu a putut fi depusa'
+    declaration: 'Declaratie'
+    period: 'Perioada'
+    index: 'Index ANAF'
+    cta: 'Deschide declaratia'
   declaration_payment_due:
     heading: 'Plata unei declaratii depuse'
     declaration: 'Declaratie'

@@ -16,6 +16,7 @@ use Symfony\Component\Uid\Uuid;
 #[ORM\Entity(repositoryClass: TaxDeclarationRepository::class)]
 #[ORM\Index(name: 'idx_declaration_company_type', columns: ['company_id', 'type'])]
 #[ORM\Index(name: 'idx_declaration_status', columns: ['status'])]
+#[ORM\Index(name: 'idx_declaration_queue', columns: ['company_id', 'status', 'next_attempt_at'])]
 #[ORM\Index(name: 'idx_declaration_period', columns: ['company_id', 'year', 'month'])]
 class TaxDeclaration
 {
@@ -75,6 +76,16 @@ class TaxDeclaration
     #[ORM\Column(type: 'text', nullable: true)]
     #[Groups(['declaration:detail'])]
     private ?string $errorMessage = null;
+
+    /** Automatic filings tried after an ANAF server error (0 for the first filing). */
+    #[ORM\Column(options: ['default' => 0])]
+    #[Groups(['declaration:list', 'declaration:detail'])]
+    private int $submitAttempts = 0;
+
+    /** When a queued declaration is due for the agent; null when nothing is queued. */
+    #[ORM\Column(nullable: true)]
+    #[Groups(['declaration:list', 'declaration:detail'])]
+    private ?\DateTimeImmutable $nextAttemptAt = null;
 
     #[ORM\Column(nullable: true)]
     #[Groups(['declaration:list', 'declaration:detail'])]
@@ -330,6 +341,30 @@ class TaxDeclaration
     public function setErrorMessage(?string $errorMessage): static
     {
         $this->errorMessage = $errorMessage;
+
+        return $this;
+    }
+
+    public function getSubmitAttempts(): int
+    {
+        return $this->submitAttempts;
+    }
+
+    public function setSubmitAttempts(int $submitAttempts): static
+    {
+        $this->submitAttempts = $submitAttempts;
+
+        return $this;
+    }
+
+    public function getNextAttemptAt(): ?\DateTimeImmutable
+    {
+        return $this->nextAttemptAt;
+    }
+
+    public function setNextAttemptAt(?\DateTimeImmutable $nextAttemptAt): static
+    {
+        $this->nextAttemptAt = $nextAttemptAt;
 
         return $this;
     }

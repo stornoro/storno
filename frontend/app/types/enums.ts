@@ -134,6 +134,7 @@ export enum DeclarationType {
 export enum DeclarationStatus {
   DRAFT = 'draft',
   VALIDATED = 'validated',
+  QUEUED = 'queued',
   SUBMITTED = 'submitted',
   PROCESSING = 'processing',
   ACCEPTED = 'accepted',
@@ -144,6 +145,7 @@ export enum DeclarationStatus {
 export const DeclarationStatusColor: Record<DeclarationStatus, string> = {
   [DeclarationStatus.DRAFT]: 'neutral',
   [DeclarationStatus.VALIDATED]: 'info',
+  [DeclarationStatus.QUEUED]: 'warning',
   [DeclarationStatus.SUBMITTED]: 'warning',
   [DeclarationStatus.PROCESSING]: 'warning',
   [DeclarationStatus.ACCEPTED]: 'success',

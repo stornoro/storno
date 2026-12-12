@@ -10,6 +10,17 @@
  *   5. POST {api}/api/v1/spv/documents/{id}/agent-document
  * The backend classifies, archives and pushes notifications (somatii etc.).
  *
+ * The same tick also files declarations the backend has queued (status `queued`,
+ * API and MCP calls, ANAF server errors re-queued with backoff). ANAF takes
+ * declarations only with the qualified certificate over mTLS, so only the agent
+ * can file them. This runs on every tick for every enabled company, independent
+ * of the sync interval, and before the sync:
+ *   1. GET  {api}/api/v1/declarations/agent-queue          → declarations due now
+ *   2. GET  {api}/api/v1/declarations/{id}/prepare?operation=submit
+ *   3. sign the PDF and upload it to the declarations portal (signing/submit-declaration.ts)
+ *   4. POST {api}/api/v1/declarations/{id}/agent-result    → {statusCode, body} or {error}
+ * Cloud certificates that need a person to approve each signature are skipped.
+ *
  * Credentials: the Storno API key (scopes declaration.view + declaration.submit)
  * and the token PIN live in the OS secret store (see secrets.ts); the rest of
  * the enrollment is in ~/.storno-agent/monitor.json.
@@ -20,6 +31,7 @@ import { join } from 'node:path';
 import type { AgentConfig } from '../config.js';
 import { getConfigDir } from '../config.js';
 import { curlProxy, curlBatch, type ProxyResponse } from '../proxy/curl-proxy.js';
+import { submitSignedDeclaration, type SubmitDeclarationInput } from '../signing/submit-declaration.js';
 import { getSecret, setSecret, deleteSecret, secretStoreName, certPinAccount } from './secrets.js';
 import { certificateKind, isPinlessCertificate } from '../certificates/discovery.js';
 
@@ -40,6 +52,15 @@ export interface MonitorEntry {
   lastResult: SpvSyncResult | null;
   lastError: string | null;
   consecutiveFailures: number;
+  /** Declaration queue (1.9.0+). Missing on files written by older agents. */
+  lastQueueRunAt?: string | null;
+  lastQueueResult?: DeclarationQueueResult | null;
+}
+
+export interface DeclarationQueueResult {
+  filed: number;
+  failed: number;
+  skipped: number;
 }
 
 export interface SpvSyncResult {
@@ -159,6 +180,8 @@ export function enroll(input: EnrollInput, config?: AgentConfig): MonitorEntry {
     lastResult: existing?.lastResult ?? null,
     lastError: existing?.lastError ?? null,
     consecutiveFailures: existing?.consecutiveFailures ?? 0,
+    lastQueueRunAt: existing?.lastQueueRunAt ?? null,
+    lastQueueResult: existing?.lastQueueResult ?? null,
   };
 
   data.entries = [...data.entries.filter((e) => e.companyId !== entry.companyId), entry];
@@ -407,6 +430,189 @@ export async function runSync(companyId: string, config: AgentConfig): Promise<S
   }
 }
 
+// ── Declaration queue ──────────────────────────────────────────────
+
+export interface QueuedDeclaration {
+  id: string;
+  type: string;
+  year: number;
+  month: number | null;
+  attempt: number;
+}
+
+export interface PreparedDeclaration {
+  pdfBase64: string;
+  anafUrl: string;
+  uploadMode?: 'multipart';
+  uploadField?: string;
+  fileName?: string;
+  sessionUrl?: string;
+  declarationType?: string;
+  cif?: string;
+}
+
+export type AgentResultPayload = { statusCode: number; body: string } | { error: string };
+
+export interface DeclarationQueueDeps {
+  fetchQueue(): Promise<QueuedDeclaration[]>;
+  prepare(id: string): Promise<PreparedDeclaration>;
+  submit(prepared: PreparedDeclaration): Promise<ProxyResponse>;
+  report(id: string, payload: AgentResultPayload): Promise<unknown>;
+  /** Token and network retries around one submit; tests pass the function straight through. */
+  retry<T>(label: string, fn: () => Promise<T>): Promise<T>;
+  log?(line: string): void;
+}
+
+/** The backend keeps a declaration queued while the C168 form is still being processed. */
+export function isC168InProcessing(message: string): boolean {
+  return /HTTP 409/.test(message) && /C168_IN_PROCESSING/.test(message);
+}
+
+export function isPinError(message: string): boolean {
+  return /PIN verification failed|Failed to set PIN|CKR_PIN_INCORRECT|CKR_PIN_LOCKED|PIN_REQUIRED/i.test(message);
+}
+
+/** Message posted to the backend when the agent got no answer from ANAF. */
+export function describeQueueError(err: unknown): string {
+  const raw = redactPin((err as Error).message ?? String(err));
+  return isTransientTokenError(raw) && !raw.startsWith('Token-ul nu a raspuns') ? describeTokenError(raw) : raw;
+}
+
+/**
+ * File every declaration that is due, one at a time. A failure on one never
+ * stops the others, except a wrong PIN: each further try would count against
+ * the token's retry counter, so the rest of the list is left for later.
+ */
+export async function processDeclarationQueue(
+  deps: DeclarationQueueDeps,
+): Promise<DeclarationQueueResult & { pinFailed: boolean }> {
+  const log = deps.log ?? ((line: string) => console.log(line));
+  const result = { filed: 0, failed: 0, skipped: 0, pinFailed: false };
+  const queue = await deps.fetchQueue();
+  for (let i = 0; i < queue.length; i++) {
+    const item = queue[i];
+    const label = `declaration ${item.id} (${item.type} ${item.year}${item.month ? '/' + item.month : ''}, attempt ${item.attempt})`;
+    let prepared: PreparedDeclaration;
+    try {
+      prepared = await deps.prepare(item.id);
+    } catch (err) {
+      const message = redactPin((err as Error).message);
+      if (isC168InProcessing(message)) {
+        result.skipped++;
+        log(`${label}: C168 still processing, left in the queue`);
+      } else {
+        result.failed++;
+        log(`${label}: prepare failed: ${message}`);
+      }
+      continue;
+    }
+
+    let payload: AgentResultPayload;
+    let pinProblem = false;
+    try {
+      const answer = await deps.retry(label, () => deps.submit(prepared));
+      payload = { statusCode: answer.statusCode, body: answer.body };
+    } catch (err) {
+      const message = describeQueueError(err);
+      pinProblem = isPinError(message);
+      payload = { error: message };
+    }
+
+    try {
+      await deps.report(item.id, payload);
+      if ('error' in payload) {
+        result.failed++;
+        log(`${label}: not filed: ${payload.error.split('\n')[0]}`);
+      } else {
+        result.filed++;
+        log(`${label}: uploaded, ANAF answered HTTP ${payload.statusCode}`);
+      }
+    } catch (err) {
+      result.failed++;
+      log(`${label}: could not report the result: ${redactPin((err as Error).message)}`);
+    }
+
+    if (pinProblem) {
+      result.pinFailed = true;
+      result.skipped += queue.length - i - 1;
+      log(`${label}: the token refused the PIN; ${queue.length - i - 1} more left for later so the token is not locked`);
+      break;
+    }
+  }
+  return result;
+}
+
+/** Why the queue is not attempted for a company, or null when it can run. */
+export function queueSkipReason(o: { pinless: boolean; hasApiKey: boolean; pin?: string; refusedPin?: string }): 'pinless' | 'no-credentials' | 'pin-refused' | null {
+  if (o.pinless) return 'pinless';
+  if (!o.hasApiKey || !o.pin) return 'no-credentials';
+  if (o.refusedPin === o.pin) return 'pin-refused';
+  return null;
+}
+
+/** Pinless cloud certificates already explained in the log. */
+const pinlessLogged = new Set<string>();
+/** PIN that the token refused, per company; the queue waits until the stored PIN changes. */
+const refusedPins = new Map<string, string>();
+
+/**
+ * Run the declaration queue of one enrolled company. Returns null when nothing
+ * was attempted (no credentials, cloud certificate, refused PIN, a sync running).
+ */
+export async function runDeclarationQueue(companyId: string, config: AgentConfig): Promise<DeclarationQueueResult | null> {
+  const entry = loadMonitor().entries.find((e) => e.companyId === companyId);
+  if (!entry) throw new Error(`Company ${companyId} is not enrolled`);
+  if (runningCompany) return null;
+
+  const apiKey = getSecret(`apikey:${companyId}`);
+  const pin = getSecret(`pin:${companyId}`) ?? undefined;
+  const skip = queueSkipReason({ pinless: isPinlessCertificate(entry.certificateId, config), hasApiKey: !!apiKey, pin, refusedPin: refusedPins.get(companyId) });
+  if (skip) {
+    if (skip === 'pinless' && !pinlessLogged.has(companyId)) {
+      pinlessLogged.add(companyId);
+      console.log(`[spv-monitor] ${entry.cif}: declaration queue skipped, this certificate needs a person to approve each signature`);
+    }
+    return null;
+  }
+  if (!apiKey || !pin) return null;
+  refusedPins.delete(companyId);
+
+  runningCompany = companyId;
+  const startedAt = new Date().toISOString();
+  try {
+    const outcome = await processDeclarationQueue({
+      fetchQueue: async () => (await api<{ declarations?: QueuedDeclaration[] }>(entry, apiKey, 'GET', '/declarations/agent-queue')).declarations ?? [],
+      prepare: (id) => api<PreparedDeclaration>(entry, apiKey, 'GET', `/declarations/${encodeURIComponent(id)}/prepare?operation=submit`),
+      submit: (p) => {
+        const input: SubmitDeclarationInput = {
+          pdf: Buffer.from(p.pdfBase64, 'base64'),
+          certificateId: entry.certificateId,
+          pin,
+          uploadUrl: p.anafUrl,
+          uploadMode: p.uploadMode ?? 'multipart',
+          uploadField: p.uploadField,
+          fileName: p.fileName,
+          sessionUrl: p.sessionUrl,
+        };
+        return submitSignedDeclaration(input, config);
+      },
+      report: (id, payload) => api(entry, apiKey, 'POST', `/declarations/${encodeURIComponent(id)}/agent-result`, payload),
+      retry: (label, fn) => withTokenRetry(label, fn),
+      log: (line) => console.log(`[spv-monitor] ${entry.cif}: ${line}`),
+    });
+    if (outcome.pinFailed) refusedPins.set(companyId, pin);
+    const summary: DeclarationQueueResult = { filed: outcome.filed, failed: outcome.failed, skipped: outcome.skipped };
+    persistRun(companyId, { lastQueueRunAt: startedAt, lastQueueResult: summary });
+    return summary;
+  } catch (err) {
+    console.error(`[spv-monitor] ${entry.cif}: declaration queue failed: ${redactPin((err as Error).message)}`);
+    persistRun(companyId, { lastQueueRunAt: startedAt });
+    return null;
+  } finally {
+    runningCompany = null;
+  }
+}
+
 function persistRun(companyId: string, patch: Partial<MonitorEntry>): void {
   const data = loadMonitor();
   data.entries = data.entries.map((e) => (e.companyId === companyId ? { ...e, ...patch } : e));
@@ -430,11 +636,20 @@ export function startSpvMonitor(config: AgentConfig): void {
       const now = Date.now();
       const slept = lastTickAt > 0 && now - lastTickAt > TICK_MS * 2;
       lastTickAt = now;
-      const due = loadMonitor().entries.filter((e) => e.enabled && isDue(e));
-      if (due.length === 0) return;
+      const enabled = loadMonitor().entries.filter((e) => e.enabled);
+      if (enabled.length === 0) return;
+      const due = enabled.filter((e) => isDue(e));
       if (slept) {
         console.log(`[spv-monitor] resumed after sleep; waiting ${WAKE_SETTLE_MS / 1000}s for the token`);
         await sleep(WAKE_SETTLE_MS);
+      }
+      // Filing first: a declaration waiting in the queue matters more than the inbox.
+      for (const entry of enabled) {
+        try {
+          await runDeclarationQueue(entry.companyId, config);
+        } catch {
+          // already logged
+        }
       }
       for (const entry of due) {
         try {

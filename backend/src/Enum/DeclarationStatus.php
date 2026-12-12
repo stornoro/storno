@@ -6,6 +6,8 @@ enum DeclarationStatus: string
 {
     case DRAFT = 'draft';
     case VALIDATED = 'validated';
+    /** Waiting for the local agent to file it: just queued, or queued again after an ANAF server error. */
+    case QUEUED = 'queued';
     case SUBMITTED = 'submitted';
     case PROCESSING = 'processing';
     case ACCEPTED = 'accepted';
@@ -25,6 +27,7 @@ enum DeclarationStatus: string
         return match ($this) {
             self::DRAFT => 'Ciorna',
             self::VALIDATED => 'Validata',
+            self::QUEUED => 'In asteptare (agent)',
             self::SUBMITTED => 'Trimisa',
             self::PROCESSING => 'In procesare',
             self::ACCEPTED => 'Acceptata',
@@ -38,6 +41,7 @@ enum DeclarationStatus: string
         return match ($this) {
             self::DRAFT => 'gray',
             self::VALIDATED => 'blue',
+            self::QUEUED => 'yellow',
             self::SUBMITTED => 'yellow',
             self::PROCESSING => 'orange',
             self::ACCEPTED => 'green',

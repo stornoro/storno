@@ -10,7 +10,6 @@ use App\Enum\DeclarationType;
 use App\Event\Declaration\DeclarationCreatedEvent;
 use App\Message\Declaration\RefreshDeclarationStatusesMessage;
 use App\Message\Declaration\CheckDeclarationStatusMessage;
-use App\Message\Declaration\SubmitDeclarationMessage;
 use App\Message\Declaration\SyncDeclarationsMessage;
 use App\Repository\TaxDeclarationRepository;
 use App\Service\Declaration\DeclarationDataPopulatorInterface;
@@ -43,6 +42,7 @@ class TaxDeclarationManager
         private readonly DeclarationValidator $validator,
         private readonly DeclarationNamespaceResolver $namespaces,
         private readonly \League\Flysystem\FilesystemOperator $defaultStorage,
+        private readonly \App\Service\Declaration\DeclarationFilingQueue $filingQueue,
         #[AutowireIterator('app.declaration_data_populator')]
         iterable $dataPopulators,
         #[AutowireIterator('app.declaration_xml_generator')]
@@ -294,10 +294,16 @@ class TaxDeclarationManager
         return $declaration;
     }
 
+    /**
+     * Queues the declaration for the local agent: ANAF accepts declarations only with the
+     * taxpayer's qualified certificate, which never leaves the agent. The agent's monitor files
+     * it on its next round (every 15 minutes) and the result comes back through agent-result.
+     * A declaration that ran out of automatic retries (status error) can be queued again.
+     */
     public function submit(TaxDeclaration $declaration): void
     {
-        if (!in_array($declaration->getStatus(), [DeclarationStatus::DRAFT, DeclarationStatus::VALIDATED], true)) {
-            throw new \InvalidArgumentException('Only draft or validated declarations can be submitted.');
+        if (!in_array($declaration->getStatus(), [DeclarationStatus::DRAFT, DeclarationStatus::VALIDATED, DeclarationStatus::ERROR], true)) {
+            throw new \InvalidArgumentException('Only draft, validated or failed declarations can be submitted.');
         }
 
         // Prevent duplicate: check if another declaration for the same type+period is already in-flight
@@ -308,7 +314,7 @@ class TaxDeclarationManager
             $declaration->getMonth()
         );
         if ($existing !== null && $existing->getId() !== $declaration->getId()
-            && in_array($existing->getStatus(), [DeclarationStatus::SUBMITTED, DeclarationStatus::PROCESSING], true)
+            && in_array($existing->getStatus(), [DeclarationStatus::SUBMITTED, DeclarationStatus::PROCESSING, DeclarationStatus::QUEUED], true)
         ) {
             throw new \InvalidArgumentException(sprintf(
                 'A %s declaration for %d-%02d is already submitted and awaiting response.',
@@ -318,14 +324,8 @@ class TaxDeclarationManager
             ));
         }
 
-        $declaration->setStatus(DeclarationStatus::SUBMITTED);
+        $this->filingQueue->queue($declaration);
         $this->entityManager->flush();
-
-        $this->messageBus->dispatch(
-            new SubmitDeclarationMessage(
-                declarationId: (string) $declaration->getId(),
-            )
-        );
     }
 
     public function createFromXml(Company $company, string $xmlContent, User $user, string $source = 'xml_upload'): TaxDeclaration
@@ -391,17 +391,11 @@ class TaxDeclarationManager
     {
         $count = 0;
         foreach ($declarations as $declaration) {
-            if (!in_array($declaration->getStatus(), [DeclarationStatus::DRAFT, DeclarationStatus::VALIDATED], true)) {
+            if (!in_array($declaration->getStatus(), [DeclarationStatus::DRAFT, DeclarationStatus::VALIDATED, DeclarationStatus::ERROR], true)) {
                 continue;
             }
 
-            $declaration->setStatus(DeclarationStatus::SUBMITTED);
-
-            $this->messageBus->dispatch(
-                new SubmitDeclarationMessage(
-                    declarationId: (string) $declaration->getId(),
-                )
-            );
+            $this->filingQueue->queue($declaration);
 
             $count++;
         }

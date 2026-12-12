@@ -165,7 +165,7 @@ const hasSelectedDrafts = computed(() =>
 )
 
 const hasSelectedSubmittable = computed(() =>
-  store.items.some((d: any) => selectedIds.value.includes(d.id) && ['draft', 'validated'].includes(d.status)),
+  store.items.some((d: any) => selectedIds.value.includes(d.id) && ['draft', 'validated', 'queued', 'error'].includes(d.status)),
 )
 
 async function handleBulkValidate() {
@@ -417,6 +417,7 @@ const typeOptions = [
 const statusOptions = [
   { label: $t('declarations.statuses.draft'), value: 'draft' },
   { label: $t('declarations.statuses.validated'), value: 'validated' },
+  { label: $t('declarations.statuses.queued'), value: 'queued' },
   { label: $t('declarations.statuses.submitted'), value: 'submitted' },
   { label: $t('declarations.statuses.processing'), value: 'processing' },
   { label: $t('declarations.statuses.accepted'), value: 'accepted' },
