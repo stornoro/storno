@@ -52,6 +52,7 @@ class TaxDeclarationController extends AbstractController
         private readonly LicenseManager $licenseManager,
         private readonly \App\Service\Spv\SpvDocumentIngestionService $spvIngestion,
         private readonly DeclarationValidator $declarationValidator,
+        private readonly \App\Service\Declaration\DeclarationFilingQueue $filingQueue,
     ) {}
 
     /**
@@ -412,7 +413,18 @@ class TaxDeclarationController extends AbstractController
         try {
             $this->manager->submit($declaration);
 
-            return $this->json($declaration, context: ['groups' => ['declaration:detail']]);
+            // Queued for the local agent: say whether one is listening, so an API or MCP caller
+            // knows the filing will happen on its own or needs the agent started.
+            $payload = json_decode($this->json($declaration, context: ['groups' => ['declaration:detail']])->getContent(), true);
+            $polled = $this->filingQueue->lastPolledAt($declaration->getCompany());
+            $payload['filing'] = [
+                'queued' => true,
+                'agentListening' => $this->filingQueue->agentListening($declaration->getCompany()),
+                'agentLastSeenAt' => $polled?->format(DATE_ATOM),
+                'note' => 'ANAF accepta declaratii doar cu certificatul calificat, prin agentul Storno. Agentul cu monitorizarea pornita o depune in cel mult 15 minute; la erori de server ANAF o retrimite automat.',
+            ];
+
+            return new JsonResponse($payload);
         } catch (\InvalidArgumentException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST);
         }
@@ -755,9 +767,9 @@ class TaxDeclarationController extends AbstractController
                 continue;
             }
 
-            // Only draft/validated can be submitted
-            if (!in_array($declaration->getStatus(), [DeclarationStatus::DRAFT, DeclarationStatus::VALIDATED], true)) {
-                $errors[] = ['declarationId' => $id, 'error' => 'Declaration status must be draft or validated.'];
+            // draft, validated, queued for the agent, or failed earlier
+            if (!in_array($declaration->getStatus(), [DeclarationStatus::DRAFT, DeclarationStatus::VALIDATED, DeclarationStatus::QUEUED, DeclarationStatus::ERROR], true)) {
+                $errors[] = ['declarationId' => $id, 'error' => 'Declaration status must be draft, validated, queued or error.'];
                 continue;
             }
 
@@ -893,63 +905,103 @@ class TaxDeclarationController extends AbstractController
                 continue;
             }
 
-            $statusCode = $result['statusCode'] ?? null;
-            $body = $result['body'] ?? '';
-            $error = $result['error'] ?? null;
-
-            // Agent-level error (curl failed)
-            if ($error) {
-                $declaration->setStatus(DeclarationStatus::ERROR);
-                $declaration->setErrorMessage('Agent error: ' . substr($error, 0, 500));
-                $errors[] = ['declarationId' => $declarationId, 'error' => $error];
-                $this->entityManager->flush();
+            $outcome = $this->applyAgentResult($declaration, $result);
+            if ($outcome !== null) {
+                $errors[] = ['declarationId' => $declarationId, 'error' => $outcome];
                 continue;
-            }
-
-            // ANAF HTTP error
-            if ($statusCode && $statusCode >= 400) {
-                $declaration->setStatus(DeclarationStatus::ERROR);
-                $declaration->setErrorMessage(sprintf('ANAF returned HTTP %d: %s', $statusCode, substr($body, 0, 500)));
-                $errors[] = ['declarationId' => $declarationId, 'error' => sprintf('ANAF HTTP %d', $statusCode)];
-                $this->entityManager->flush();
-                continue;
-            }
-
-            // Parse ANAF response
-            $parsed = json_decode($body, true);
-            if (json_last_error() !== JSON_ERROR_NONE) {
-                $xml = @simplexml_load_string($body);
-                if ($xml !== false) {
-                    $parsed = json_decode(json_encode($xml), true);
-                } else {
-                    $parsed = ['raw' => $body];
-                }
-            }
-
-            $uploadId = $parsed['id_solicitare'] ?? $parsed['index_incarcare'] ?? $parsed['id_incarcare'] ?? null;
-            if ($uploadId) {
-                $declaration->setAnafUploadId((string) $uploadId);
-            }
-
-            $declaration->setStatus(DeclarationStatus::PROCESSING);
-            $declaration->setMetadata(array_merge($declaration->getMetadata() ?? [], [
-                'uploadResult' => $parsed,
-                'submittedViaAgent' => true,
-            ]));
-            $this->entityManager->flush();
-
-            if ($uploadId) {
-                $this->messageBus->dispatch(
-                    new CheckDeclarationStatusMessage(
-                        declarationId: (string) $declaration->getId(),
-                    )
-                );
             }
 
             $processed++;
         }
 
         return $this->json(['processed' => $processed, 'errors' => $errors]);
+    }
+
+    /**
+     * Declarations the local agent should file now for the company in X-Company: queued from the
+     * API, MCP or web, or queued again after an ANAF server error. The agent's monitor asks every
+     * 15 minutes, then calls prepare, files with the certificate and posts agent-result.
+     */
+    #[Route('/declarations/agent-queue', methods: ['GET'], priority: 5)]
+    public function agentQueue(Request $request): JsonResponse
+    {
+        $company = $this->resolveCompany($request);
+        if (!$company) {
+            return $this->json(['error' => 'Company not found.'], Response::HTTP_NOT_FOUND);
+        }
+        if (!$this->organizationContext->hasPermission(Permission::DECLARATION_SUBMIT)) {
+            return $this->json(['error' => 'Permission denied.'], Response::HTTP_FORBIDDEN);
+        }
+
+        $this->filingQueue->markPolled($company);
+
+        return $this->json(['declarations' => array_map(static fn (TaxDeclaration $d): array => [
+            'id' => (string) $d->getId(),
+            'type' => $d->getType()->value,
+            'year' => $d->getYear(),
+            'month' => $d->getMonth(),
+            'attempt' => $d->getSubmitAttempts(),
+        ], $this->filingQueue->due($company))]);
+    }
+
+    /**
+     * Applies what the agent got back from the ANAF portal: an index moves the declaration to
+     * processing, an ANAF server error queues it again (see DeclarationFilingQueue), anything
+     * else is an error a retry would not fix. Returns null on success, else a short error for
+     * the batch answer.
+     *
+     * @param array<string, mixed> $data statusCode + body from the upload, or error when the agent got no answer
+     */
+    private function applyAgentResult(TaxDeclaration $declaration, array $data): ?string
+    {
+        $statusCode = isset($data['statusCode']) ? (int) $data['statusCode'] : null;
+        $body = is_string($data['body'] ?? null) ? $data['body'] : '';
+        $agentError = is_string($data['error'] ?? null) ? $data['error'] : null;
+        $outcome = \App\Service\Declaration\AnafFilingOutcome::classify($statusCode, $body, $agentError);
+
+        if ($outcome->kind === \App\Service\Declaration\AnafFilingOutcome::TRANSIENT) {
+            $this->filingQueue->retryLater($declaration, (string) $outcome->reason);
+
+            return (string) $outcome->reason;
+        }
+        if ($outcome->kind === \App\Service\Declaration\AnafFilingOutcome::PERMANENT) {
+            $declaration->setStatus(DeclarationStatus::ERROR);
+            $declaration->setNextAttemptAt(null);
+            $declaration->setErrorMessage(mb_substr((string) $outcome->reason, 0, 1000));
+            $this->entityManager->flush();
+
+            return (string) $outcome->reason;
+        }
+
+        $uploadId = $outcome->index;
+        $parsed = $uploadId !== null ? ['index' => $uploadId, 'source' => 'was6dus'] : null;
+        if ($parsed === null) {
+            // JSON or XML answers of the older SPV upload path.
+            $parsed = json_decode($body, true);
+            if (!is_array($parsed)) {
+                $xml = @simplexml_load_string($body);
+                $parsed = $xml !== false ? json_decode((string) json_encode($xml), true) : ['raw' => mb_substr($body, 0, 2000)];
+            }
+            $uploadId = $parsed['id_solicitare'] ?? $parsed['index_incarcare'] ?? $parsed['id_incarcare'] ?? null;
+        }
+
+        if ($uploadId) {
+            $declaration->setAnafUploadId((string) $uploadId);
+        }
+        $declaration->setStatus(DeclarationStatus::PROCESSING);
+        $declaration->setErrorMessage(null);
+        $this->filingQueue->clear($declaration);
+        $declaration->setMetadata(array_merge($declaration->getMetadata() ?? [], [
+            'uploadResult' => $parsed,
+            'submittedViaAgent' => true,
+        ]));
+        $this->entityManager->flush();
+
+        if ($uploadId) {
+            $this->messageBus->dispatch(new CheckDeclarationStatusMessage(declarationId: (string) $declaration->getId()));
+        }
+
+        return null;
     }
 
     #[Route('/declarations/{uuid}/agent-result', methods: ['POST'])]
@@ -969,69 +1021,7 @@ class TaxDeclarationController extends AbstractController
             return $this->json(['error' => 'Invalid JSON body.'], Response::HTTP_BAD_REQUEST);
         }
 
-        $statusCode = $data['statusCode'] ?? null;
-        $body = $data['body'] ?? '';
-
-        // If the ANAF request itself failed
-        if ($statusCode && $statusCode >= 400) {
-            $declaration->setStatus(DeclarationStatus::ERROR);
-            $declaration->setErrorMessage(sprintf('ANAF returned HTTP %d: %s', $statusCode, substr($body, 0, 500)));
-            $this->entityManager->flush();
-
-            return $this->json($declaration, context: ['groups' => ['declaration:detail']]);
-        }
-
-        // Parse ANAF response
-        $parsed = json_decode($body, true);
-        if (json_last_error() !== JSON_ERROR_NONE) {
-            $xml = @simplexml_load_string($body);
-            if ($xml !== false) {
-                $parsed = json_decode(json_encode($xml), true);
-            } else {
-                $parsed = ['raw' => $body];
-            }
-        }
-
-        $uploadId = $parsed['id_solicitare'] ?? $parsed['index_incarcare'] ?? $parsed['id_incarcare'] ?? null;
-
-        // e-guvernare portal (WAS6DUS) answers with HTML: success carries "Indexul este <n>",
-        // failure "Ne cerem scuze … Motivul: <span …>reason</span>".
-        if ($uploadId === null && is_string($body) && preg_match('/Indexul\s+este\s*(?:<[^>]+>\s*)*(\d+)/iu', $body, $m)) {
-            $uploadId = $m[1];
-            $parsed = ['index' => $uploadId, 'source' => 'was6dus'];
-        } elseif ($uploadId === null && is_string($body) && preg_match('/Motivul:\s*(?:<[^>]+>\s*)*([^<]+)/iu', $body, $m)) {
-            $declaration->setStatus(DeclarationStatus::ERROR);
-            $declaration->setErrorMessage('ANAF: ' . trim(html_entity_decode($m[1])));
-            $this->entityManager->flush();
-
-            return $this->json($declaration, context: ['groups' => ['declaration:detail']]);
-        } elseif ($uploadId === null && is_string($body) && (stripos($body, 'my.policy') !== false || stripos($body, 'Prezentare certificat') !== false)) {
-            $declaration->setStatus(DeclarationStatus::ERROR);
-            $declaration->setErrorMessage('ANAF nu a acceptat certificatul (pagina de autentificare). Verifica inrolarea certificatului pentru acest CUI.');
-            $this->entityManager->flush();
-
-            return $this->json($declaration, context: ['groups' => ['declaration:detail']]);
-        }
-
-        if ($uploadId) {
-            $declaration->setAnafUploadId((string) $uploadId);
-        }
-
-        $declaration->setStatus(DeclarationStatus::PROCESSING);
-        $declaration->setMetadata(array_merge($declaration->getMetadata() ?? [], [
-            'uploadResult' => $parsed,
-            'submittedViaAgent' => true,
-        ]));
-        $this->entityManager->flush();
-
-        // Dispatch status check
-        if ($uploadId) {
-            $this->messageBus->dispatch(
-                new CheckDeclarationStatusMessage(
-                    declarationId: (string) $declaration->getId(),
-                )
-            );
-        }
+        $this->applyAgentResult($declaration, $data);
 
         return $this->json($declaration, context: ['groups' => ['declaration:detail']]);
     }

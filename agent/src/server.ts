@@ -10,6 +10,7 @@ import { startCertificateCache, getCachedCertificates } from './certificates/cac
 import { submitSpvWebRequest } from './spv-web.js';
 import { startSpvMonitor, statusList as monitorStatus, enroll as monitorEnroll, unenroll as monitorUnenroll, runSync as monitorRun } from './monitor/spv-monitor.js';
 import { signPdf, type SignPdfOptions } from './signing/pdf-signer.js';
+import { submitSignedDeclaration, ALLOWED_HOSTS } from './signing/submit-declaration.js';
 import { certificateKind } from './certificates/discovery.js';
 import { isPinlessKind } from './certificates/kinds.js';
 import { checkForUpdate, applyUpdate, type UpdateInfo } from './updater.js';
@@ -18,8 +19,6 @@ import { isOriginAllowed } from './origin.js';
 declare const __VERSION__: string;
 const VERSION = typeof __VERSION__ !== 'undefined' ? __VERSION__ : 'dev';
 
-/** Allowed proxy target hosts. */
-const ALLOWED_HOSTS = ['webserviced.anaf.ro', 'epatrim.anaf.ro', 'api.anaf.ro', 'decl.anaf.mfinante.gov.ro', 'www.anaf.ro', 'login.anaf.ro'];
 
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -559,68 +558,18 @@ async function handleSignAndSubmit(req: IncomingMessage, res: ServerResponse, co
   }
 
   try {
-    // Step 1: Sign the PDF
-    console.log(`[sign-and-submit] Signing PDF for cert ${payload.certificateId.substring(0, 8)}...`);
-    const unsignedPdf = Buffer.from(payload.pdf, 'base64');
-    const signedPdf = await signPdf(unsignedPdf, payload.certificateId, payload.pin, config);
-    console.log(`[sign-and-submit] PDF signed (${signedPdf.length} bytes)`);
-
-    // Step 2: Upload signed PDF to ANAF via curl mTLS
-    console.log(`[sign-and-submit] Uploading to ${payload.uploadUrl}`);
-    let uploadResult;
-    if (payload.uploadMode === 'multipart') {
-      // e-guvernare declarations portal: the F5 APM in front of it needs the
-      // certificate handshake on the entry page first (sets MRHSession/F5_ST/
-      // JSESSIONID in the cookie jar), then the multipart POST rides that session.
-      // Login choreography (verified live): GET the app → APM login page with the
-      // "vhost=standard" form → POST it (curl follows the redirects, the certificate is
-      // presented on the TLS handshake) → the app page with the upload form appears.
-      const browser = { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:154.0) Gecko/20100101 Firefox/154.0', 'Accept': 'text/html,application/xhtml+xml' };
-      if (payload.sessionUrl) {
-        const origin = new URL(payload.sessionUrl).origin;
-        const auth = { certificateId: payload.certificateId, pin: payload.pin, web: true as const };
-        let page = await curlProxy({ url: payload.sessionUrl, method: 'GET', headers: browser, body: '', ...auth }, config);
-        if (page.body.includes('vhost')) {
-          page = await curlProxy({ url: `${origin}/my.policy`, method: 'POST', headers: { ...browser, 'Content-Type': 'application/x-www-form-urlencoded', Referer: `${origin}/my.policy` }, body: 'vhost=standard', ...auth }, config);
-        }
-        if (!page.body.includes(payload.uploadField || 'linkdoc')) {
-          page = await curlProxy({ url: payload.sessionUrl, method: 'GET', headers: browser, body: '', ...auth }, config);
-        }
-        console.log(`[sign-and-submit] portal session: HTTP ${page.statusCode}, upload form ${page.body.includes(payload.uploadField || 'linkdoc') ? 'present' : 'MISSING'}`);
-        if (!page.body.includes(payload.uploadField || 'linkdoc')) {
-          throw new Error('ANAF portal did not show the upload form after the certificate login');
-        }
-      }
-      uploadResult = await curlProxy({
-        url: payload.uploadUrl,
-        method: 'POST',
-        headers: { ...browser, ...(payload.uploadHeaders ?? {}), Referer: payload.sessionUrl || payload.uploadUrl },
-        body: '',
-        multipart: {
-          field: payload.uploadField || 'linkdoc',
-          fileName: payload.fileName || 'declaratie.pdf',
-          contentBase64: signedPdf.toString('base64'),
-          contentType: 'application/pdf',
-        },
-        certificateId: payload.certificateId,
-        pin: payload.pin,
-        web: true,
-      }, config);
-    } else {
-      uploadResult = await curlProxy({
-        url: payload.uploadUrl,
-        method: 'POST',
-        headers: {
-          ...payload.uploadHeaders,
-          'Content-Type': payload.uploadContentType || 'application/pdf',
-        },
-        body: signedPdf.toString('base64'),
-        certificateId: payload.certificateId,
-        pin: payload.pin,
-      }, config);
-    }
-
-    console.log(`[sign-and-submit] ANAF response: ${uploadResult.statusCode}`);
+    const uploadResult = await submitSignedDeclaration({
+      pdf: Buffer.from(payload.pdf, 'base64'),
+      certificateId: payload.certificateId,
+      pin: payload.pin,
+      uploadUrl: payload.uploadUrl,
+      uploadHeaders: payload.uploadHeaders,
+      uploadContentType: payload.uploadContentType,
+      uploadMode: payload.uploadMode,
+      uploadField: payload.uploadField,
+      fileName: payload.fileName,
+      sessionUrl: payload.sessionUrl,
+    }, config);
 
     json(res, 200, {
       statusCode: uploadResult.statusCode,

@@ -264,6 +264,14 @@ notifications:
     reference: 'Payment reference'
     hint: 'The return is a draft: check the amounts, then file it from Storno or hand it to your accountant. It is not filed automatically.'
     cta: 'Open the return'
+  declaration_outcome:
+    heading_accepted: 'Return accepted by ANAF'
+    heading_rejected: 'Return rejected by ANAF'
+    heading_retry_exhausted: 'The return could not be filed'
+    declaration: 'Return'
+    period: 'Period'
+    index: 'ANAF index'
+    cta: 'Open the return'
   declaration_payment_due:
     heading: 'Payment of a filed return'
     declaration: 'Return'

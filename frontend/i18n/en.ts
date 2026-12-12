@@ -4053,6 +4053,9 @@ export default defineI18nLocale(async () => {
       declaration: {
         draft_ready: 'Return prepared automatically from invoices (D398 OSS, after each quarter)',
         payment_due: 'Payment of a filed return (the day before and on the due date)',
+        accepted: 'Return accepted by ANAF',
+        rejected: 'Return rejected by ANAF',
+        retry_exhausted: 'Return not filed after every automatic retry (ANAF server errors)',
       },
       partner: {
         status_changed: 'Partner became inactive / lost VAT registration / VAT on collection',
@@ -5236,7 +5239,7 @@ export default defineI18nLocale(async () => {
       prefillNotes: 'Check before filing',
       deadlineHint: 'The annual return is due by 25 May for last year\'s income.',
     },
-    declStatus: { draft: 'Draft', validated: 'Validated', submitted: 'Filed', processing: 'Processing', accepted: 'Accepted', rejected: 'Rejected', error: 'Error' },
+    declStatus: { draft: 'Draft', validated: 'Validated', queued: 'Queued', submitted: 'Filed', processing: 'Processing', accepted: 'Accepted', rejected: 'Rejected', error: 'Error' },
     stats: {
       invoiced: 'invoiced',
       expectedVsInvoiced: 'Expected from contracts vs invoiced',
@@ -5839,6 +5842,7 @@ export default defineI18nLocale(async () => {
     statuses: {
       draft: 'Draft',
       validated: 'Validated',
+      queued: 'Waiting for the agent',
       submitted: 'Submitted',
       processing: 'Processing',
       accepted: 'Accepted',

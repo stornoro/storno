@@ -83,7 +83,7 @@ const categories = [
   {
     key: 'fiscal',
     label: $t('notificationPreferences.categories.fiscal'),
-    events: ['fiscal.deadline', 'declaration.draft_ready', 'declaration.payment_due'],
+    events: ['fiscal.deadline', 'declaration.draft_ready', 'declaration.payment_due', 'declaration.accepted', 'declaration.rejected', 'declaration.retry_exhausted'],
   },
   {
     key: 'partners',

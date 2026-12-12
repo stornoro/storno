@@ -46,6 +46,7 @@ class TaxDeclarationManagerValidateTest extends TestCase
             new DeclarationValidator($dukService, $namespaces, new NullLogger()),
             $namespaces,
             $this->createMock(FilesystemOperator::class),
+            $this->createMock(\App\Service\Declaration\DeclarationFilingQueue::class),
             [], // populators
             $generators,
         );

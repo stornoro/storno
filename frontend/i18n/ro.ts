@@ -4052,6 +4052,9 @@ export default defineI18nLocale(async () => {
         declaration: {
           draft_ready: 'Declaratie pregatita automat din facturi (D398 OSS, dupa fiecare trimestru)',
           payment_due: 'Plata unei declaratii depuse (cu o zi inainte si in ziua scadentei)',
+          accepted: 'Declaratie acceptata de ANAF',
+          rejected: 'Declaratie respinsa de ANAF',
+          retry_exhausted: 'Declaratie nedepusa dupa toate reincercarile automate (erori de server ANAF)',
         },
         partner: {
           status_changed: 'Partener devenit inactiv / neplătitor TVA / TVA la încasare',
@@ -5237,7 +5240,7 @@ export default defineI18nLocale(async () => {
       prefillNotes: 'Verifica inainte de depunere',
       deadlineHint: 'Declaratia unica se depune pana la 25 mai pentru veniturile anului trecut.',
     },
-    declStatus: { draft: 'Ciorna', validated: 'Validata', submitted: 'Depusa', processing: 'In prelucrare', accepted: 'Acceptata', rejected: 'Respinsa', error: 'Eroare' },
+    declStatus: { draft: 'Ciorna', validated: 'Validata', queued: 'In asteptare', submitted: 'Depusa', processing: 'In prelucrare', accepted: 'Acceptata', rejected: 'Respinsa', error: 'Eroare' },
     stats: {
       invoiced: 'facturat',
       expectedVsInvoiced: 'Asteptat din contracte vs facturat',
@@ -5840,6 +5843,7 @@ export default defineI18nLocale(async () => {
     statuses: {
       draft: 'Ciorna',
       validated: 'Validata',
+      queued: 'In asteptare (agent)',
       submitted: 'Trimisa',
       processing: 'In procesare',
       accepted: 'Acceptata',
