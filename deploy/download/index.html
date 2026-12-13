@@ -1,792 +1,666 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Storno ANAF Agent — Download</title>
-  <meta name="description" content="Download Storno ANAF Agent — a local mTLS proxy for ANAF digital signatures using hardware USB tokens." />
-  <style>
-    *, *::before, *::after {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
+<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Conectează Storno la ANAF cu certificatul tău digital calificat."><title>Storno Agent — Descărcare</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,500;0,550;0,600;1,550&amp;family=Manrope:wght@400;500;600;650;700;750;800&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet"><style>:root{--primary:#2563EB;--onPrimary:#FFFFFF;--background:#F8FAFC;--surface:#FFFFFF;--surfaceVariant:#F1F5F9;--text:#0F172A;--muted:#475569;--border:#E2E8F0;--controlBorder:#64748B;--success:#15803D;--warning:#B45309;--danger:#DC2626;--info:#0369A1;--tint:#DBEAFE;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--primary:#60A5FA;--onPrimary:#0F172A;--background:#0F172A;--surface:#1E293B;--surfaceVariant:#283548;--text:#F1F5F9;--muted:#B6C5D8;--border:#334155;--controlBorder:#64748B;--success:#4ADE80;--warning:#FBBF24;--danger:#F87171;--info:#7DD3FC;--tint:#1E3A5F;color-scheme:dark}}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:var(--background);color:var(--text);font:16px/1.65 'Manrope',sans-serif}
+button,a,summary{-webkit-tap-highlight-color:transparent}
+a{color:inherit;text-decoration:none}
+a:hover{text-decoration:underline;text-underline-offset:5px}
+button{font:inherit;cursor:pointer}
+button,summary,a{touch-action:manipulation}
+:focus-visible{outline:3px solid var(--primary);outline-offset:4px}
+::selection{background:var(--tint);color:var(--text)}
+[hidden]{display:none!important}
+.wrap{max-width:1184px;margin:auto;padding:0 24px}
+.skip{position:absolute;top:-100px;left:20px;z-index:20;background:var(--surface);padding:12px}
+.skip:focus{top:12px}
+.header{height:88px;display:flex;align-items:center;justify-content:space-between;gap:24px;border-bottom:1px solid var(--border)}
+.brand{display:inline-flex;align-items:center;gap:9px;min-height:44px;white-space:nowrap}
+.brand img{object-fit:contain}
+.brand strong{font-size:23px;letter-spacing:-1px}
+.brand span{font-weight:500}
+.nav,.account,.actions{display:flex;align-items:center;gap:24px}
+.nav a,.account a{font-size:13px;font-weight:650;min-height:44px;display:inline-flex;align-items:center}
+.account{gap:16px}
+.language{font-size:13px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:10px 18px;border:1px solid var(--controlBorder);border-radius:8px;font-size:14px;font-weight:750;background:transparent;color:var(--text);text-align:center}
+.btn.primary{background:var(--primary);color:var(--onPrimary);border-color:var(--primary)}
+.btn:hover{text-decoration:none;box-shadow:0 3px 12px #0f172a15}
+.mobile-menu{display:none}
+.eyebrow{font-size:12px;line-height:1.5;font-weight:800;letter-spacing:1.6px;text-transform:uppercase;color:var(--primary);margin:0 0 20px}
+h1,h2{font-family:'Fraunces',serif;font-weight:550;letter-spacing:-1.6px;line-height:1.08;margin:0}
+h1{font-size:62px}
+h1 em{font-weight:550;color:var(--primary)}
+h2{font-size:42px}
+h3{font-size:19px;line-height:1.4;margin:0 0 10px}
+p{margin:0 0 20px}
+.muted{color:var(--muted)}
+.lead{font-size:18px;line-height:1.7;color:var(--muted)}
+.hero{display:grid;grid-template-columns:1fr 1.12fr;gap:56px;align-items:center;padding:80px 0 52px}
+.hero h1{margin-bottom:26px}
+.hero .lead{max-width:440px;margin-bottom:28px}
+.hero .actions{gap:16px;flex-wrap:wrap}
+.text-link{color:var(--primary);font-size:14px;font-weight:750;display:inline-flex;align-items:center;min-height:44px}
+.hero-note{font-size:13px;color:var(--muted);margin:18px 0 0}
+.terminal{min-width:0;background:#0B1220;color:#E2E8F0;border:1px solid #334155;border-radius:12px;box-shadow:0 22px 50px #0f172a12;overflow:hidden}
+.terminal-top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:13px 20px;background:#111C30;border-bottom:1px solid #334155;color:#B5C4D8;font:12px 'JetBrains Mono',monospace}
+.terminal .codebox{border:0;border-bottom:1px solid #334155;border-radius:0;margin:0}
+.terminal .codebar{padding:10px 20px 0}
+.terminal pre{padding:12px 20px 22px}
+.codebox{min-width:0;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin:16px 0;overflow:hidden}
+.codebar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 16px 0;color:var(--muted);font:12px 'JetBrains Mono',monospace}
+.copy{min-width:80px;min-height:44px;padding:7px 10px;border:1px solid var(--controlBorder);border-radius:6px;color:var(--text);background:transparent;font:12px 'Manrope',sans-serif;font-weight:750}
+.copy:hover{background:var(--tint)}
+pre{margin:0;padding:14px 16px 20px;max-width:100%;overflow-x:auto;font:13px/1.8 'JetBrains Mono',monospace;tab-size:2}
+code{font-family:'JetBrains Mono',monospace;font-size:.86em;overflow-wrap:anywhere}
+pre code{font-size:inherit;overflow-wrap:normal}
+.ink{background:#0B1220;color:#E2E8F0;border-color:#334155}
+.ink .codebar{color:#B5C4D8}
+.ink .copy{color:#E2E8F0;border-color:#64748B}
+.ink .copy:hover{background:#1E293B}
+.output{padding:20px;font:12px/2 'JetBrains Mono',monospace}
+.output span{color:#86EFAC;margin-right:10px}
+.terminal-foot{padding:13px 20px;border-top:1px solid #334155;color:#B5C4D8;font-size:12px}
+.terminal-foot strong{color:#F1F5F9}
+.spec-strip{display:flex;justify-content:space-between;gap:16px;padding:22px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border);font-size:13px;color:var(--muted)}
+.spec-strip strong{color:var(--text);font-weight:750}
+.section{padding:80px 0;border-bottom:1px solid var(--border)}
+.section-head{display:flex;align-items:flex-end;justify-content:space-between;gap:48px;margin-bottom:36px}
+.section-head .eyebrow{margin-bottom:16px}
+.section-head p:last-child{max-width:360px;margin:0;color:var(--muted)}
+.section-head h2{max-width:650px}
+.trust-grid{display:grid;grid-template-columns:1fr 1fr;gap:48px}
+.local-list{margin:20px 0 28px}
+.local-item{border-top:1px solid var(--border);padding:18px 0;display:grid;grid-template-columns:24px 1fr;gap:12px}
+.local-item .check{color:var(--primary);font-size:20px}
+.local-item strong{display:block;font-size:15px;margin-bottom:4px}
+.local-item p{font-size:14px;color:var(--muted);margin:0}
+.outbound{padding:24px;background:var(--surface);border:1px solid var(--border);border-radius:12px}
+.outbound h3{margin-bottom:6px}
+.outbound>p{font-size:14px;color:var(--muted)}
+.pill{display:inline-flex;font-size:11px;font-weight:800;letter-spacing:.6px;padding:3px 8px;border:1px solid var(--controlBorder);border-radius:5px;margin-bottom:12px;color:var(--muted)}
+.json{margin-bottom:0}
+.json pre{font-size:12px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
+.json pre code{overflow-wrap:anywhere}
+.json-key{color:#93C5FD}
+.json-string{color:#C4D8F3}
+.small{font-size:13px;color:var(--muted)}
+.callout{border-left:3px solid var(--primary);padding:0 0 0 18px;margin:24px 0}
+.callout p{font-size:14px;margin:0}
+.tabs{display:flex;gap:8px;border-bottom:1px solid var(--border);padding-bottom:12px}
+.tab{min-height:48px;padding:10px 22px;border:1px solid transparent;border-radius:8px;font:700 14px 'Manrope',sans-serif;color:var(--muted);background:transparent}
+.tab[aria-selected=true]{color:var(--onPrimary);background:var(--primary);border-color:var(--primary)}
+.tab:not([aria-selected=true]){border-color:var(--controlBorder)}
+.install-panel{display:grid;grid-template-columns:.82fr 1.18fr;gap:48px;padding-top:32px;min-height:270px}
+.install-panel p{color:var(--muted);font-size:15px}
+.install-panel .codebox{margin:0 0 12px}
+.install-panel h3{font-size:23px}
+.prereq{font-size:13px;color:var(--muted);border-top:1px solid var(--border);padding-top:20px;margin-top:24px}
+.architecture{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:32px}
+.arch-top{text-align:center}
+.arch-top .node{display:inline-block;min-width:48%}
+.node{position:relative;background:var(--background);border:1px solid var(--controlBorder);border-radius:8px;padding:15px 18px;text-align:center;min-width:0}
+.node strong{display:block;font-size:16px}
+.node small{font-size:12px;color:var(--muted);display:block}
+.node code{font-size:12px}
+.node.accent{border-color:var(--primary);background:var(--tint)}
+.connector{text-align:center;color:var(--primary);height:34px;font-size:23px;line-height:34px}
+.arch-label{text-align:center;font-size:12px;color:var(--muted);margin:0 0 14px}
+.server-boundary{border:1px dashed var(--controlBorder);border-radius:10px;padding:24px;margin-top:6px}
+.boundary-label{font:12px 'JetBrains Mono',monospace;color:var(--muted);margin-bottom:22px;display:flex;justify-content:space-between;gap:12px}
+.service-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:24px;position:relative}
+.service-row.routes:before{content:'';position:absolute;top:-12px;left:16.5%;right:16.5%;height:1px;background:var(--primary)}
+.routes .node:before{content:'';position:absolute;top:-12px;left:50%;height:11px;border-left:1px solid var(--primary)}
+.data-row{display:grid;grid-template-columns:1fr 1fr;gap:24px;max-width:70%;margin:auto}
+.flow-note{text-align:center;font-size:12px;color:var(--muted);padding:16px 0 10px}
+.outgoing{margin-top:24px;padding-top:20px;border-top:1px dashed var(--controlBorder)}
+.external-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px}
+.external-row .node{background:var(--surface);text-align:left}
+.external-row strong{font-size:14px}
+.external-row small{line-height:1.6;margin-top:5px}
+.arch-caption{font-size:13px;color:var(--muted);margin:20px 0 0}
+.edition-layout{display:grid;grid-template-columns:1fr 1.15fr;gap:64px}
+.edition-layout .lead{margin-top:22px;font-size:16px}
+.edition-table{width:100%;border-collapse:collapse;font-size:14px}
+.edition-table th,.edition-table td{padding:16px 12px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
+.edition-table thead th{color:var(--primary);font-size:15px;background:var(--surface)}
+.edition-table tbody th{font-weight:650;padding-left:0}
+.switch-license{margin-top:26px}
+.switch-license summary{font-size:14px}
+.ops-row{display:grid;grid-template-columns:.55fr 1fr 1.2fr;gap:32px;padding:26px 0;border-top:1px solid var(--border);align-items:start}
+.ops-row p{font-size:14px;color:var(--muted);margin:0}
+.ops-row .codebox{margin:0}
+.ops-row pre{font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.ops-row pre code{overflow-wrap:anywhere}
+.ops-row h3{font-size:18px}
+.faq{display:grid;grid-template-columns:.8fr 1.2fr;gap:64px}
+.faq h2{max-width:350px}
+.faq details{border-top:1px solid var(--border)}
+details summary{display:flex;justify-content:space-between;gap:20px;cursor:pointer;min-height:56px;align-items:center;font-size:15px;font-weight:750;list-style:none;padding:15px 0}
+summary::-webkit-details-marker{display:none}
+summary::after{content:'+';font:24px 'Manrope',sans-serif;color:var(--primary);flex-shrink:0}
+details[open]>summary::after{content:'−'}
+details p{font-size:14px;color:var(--muted);margin:0;padding:0 28px 20px 0}
+.final-cta{margin:72px 0;padding:40px 48px;background:var(--primary);color:var(--onPrimary);border-radius:12px;display:flex;align-items:center;justify-content:space-between;gap:32px}
+.final-cta h2{max-width:570px;font-size:36px}
+.final-cta p{margin:12px 0 0;font-size:14px}
+.final-cta .btn{background:var(--onPrimary);color:var(--primary);border-color:var(--onPrimary);white-space:nowrap}
+.footer{border-top:1px solid var(--border);padding:40px 0 20px}
+.footer-main{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:32px}
+.footer p{font-size:13px;color:var(--muted);margin:12px 0}
+.footer h3{font-size:13px;margin:10px 0 6px}
+.footer nav a{display:flex;align-items:center;min-height:32px;color:var(--muted);font-size:12px}
+.footer-bottom{display:flex;justify-content:space-between;gap:20px;border-top:1px solid var(--border);margin-top:28px;padding-top:16px;color:var(--muted);font-size:11px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 
-    :root {
-      --brand: #6366f1;
-      --brand-dark: #4f46e5;
-      --brand-light: #eef2ff;
-      --brand-border: #c7d2fe;
-      --text-primary: #111827;
-      --text-secondary: #6b7280;
-      --text-muted: #9ca3af;
-      --surface: #ffffff;
-      --surface-alt: #f9fafb;
-      --border: #e5e7eb;
-      --icon-color: #374151;
-      --code-bg: #1e1e2e;
-      --code-text: #cdd6f4;
-      --code-label: #6c7086;
-      --radius: 10px;
-      --shadow-sm: 0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.04);
-      --shadow-md: 0 4px 12px rgba(0,0,0,0.08), 0 2px 4px rgba(0,0,0,0.04);
-      --shadow-focus: 0 0 0 3px rgba(99,102,241,0.25);
-    }
+@media(max-width:1000px){.hero{gap:28px}
+h1{font-size:50px}
+.nav{gap:15px}
+.account .language{display:none}
+.trust-grid{gap:28px}
+.hero .lead{font-size:16px}
+.ops-row{grid-template-columns:.6fr 1fr}
+.ops-row .codebox{grid-column:2}
+.section-head{gap:24px}
+.install-panel{gap:28px}
+.edition-layout{gap:32px}
+}
 
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --brand: #818cf8;
-        --brand-dark: #6366f1;
-        --brand-light: rgba(99,102,241,0.15);
-        --brand-border: rgba(99,102,241,0.3);
-        --text-primary: #f1f5f9;
-        --text-secondary: #94a3b8;
-        --text-muted: #64748b;
-        --surface: #0f172a;
-        --surface-alt: #1e293b;
-        --border: #334155;
-        --icon-color: #cbd5e1;
-        --code-bg: #1e293b;
-        --code-text: #e2e8f0;
-        --code-label: #64748b;
-        --shadow-sm: 0 1px 3px rgba(0,0,0,0.3), 0 1px 2px rgba(0,0,0,0.2);
-        --shadow-md: 0 4px 12px rgba(0,0,0,0.3), 0 2px 4px rgba(0,0,0,0.2);
-        --shadow-focus: 0 0 0 3px rgba(129,140,248,0.3);
+@media(max-width:760px){.wrap{padding:0 20px}
+.header{height:76px;gap:12px}
+.brand strong{font-size:21px}
+.brand img{width:42px;height:22px}
+.nav,.account{display:none}
+.mobile-menu{display:block;position:relative}
+.mobile-menu summary{border:1px solid var(--controlBorder);border-radius:8px;padding:8px 12px;min-height:44px;font-size:13px;gap:10px}
+.mobile-menu summary::after{font-size:19px}
+.mobile-menu nav{position:absolute;right:0;top:54px;width:210px;padding:12px;background:var(--surface);border:1px solid var(--controlBorder);border-radius:8px;z-index:5;box-shadow:0 8px 30px #0002}
+.mobile-menu nav a{display:flex;align-items:center;min-height:44px;padding:8px;font-size:14px}
+.hero{grid-template-columns:1fr;padding:44px 0 28px;gap:28px}
+.eyebrow{font-size:11px;margin-bottom:18px}
+h1{font-size:46px;letter-spacing:-1.6px}
+h2{font-size:34px;letter-spacing:-1px}
+.hero h1{margin-bottom:22px}
+.hero .lead{font-size:16px;margin-bottom:20px}
+.hero .actions{gap:12px}
+.hero-note{font-size:12px;margin-top:12px}
+.terminal-top{padding:12px 14px;font-size:11px}
+.terminal .codebar{padding:8px 14px 0}
+.terminal pre{padding:12px 14px 18px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
+.terminal pre code{overflow-wrap:anywhere}
+.output{padding:16px 14px;font-size:11px;line-height:2}
+.output div{overflow-wrap:anywhere}
+.terminal-foot{font-size:11px;padding:12px 14px}
+.spec-strip{display:grid;grid-template-columns:1fr 1fr;font-size:12px;gap:12px;padding:20px 0}
+.section{padding:48px 0}
+.section-head{display:block;margin-bottom:26px}
+.section-head p:last-child{margin-top:18px;font-size:15px}
+.trust-grid{grid-template-columns:1fr;gap:24px}
+.outbound{padding:18px}
+.local-list{margin-bottom:16px}
+.local-item{padding:16px 0}
+.callout{margin:20px 0}
+.codebar{padding-left:12px;padding-right:12px}
+.json pre{padding:12px;font-size:11px}
+.tabs{gap:6px}
+.tab{padding:9px 10px;flex:1;font-size:12px}
+.install-panel{display:block;min-height:0;padding-top:24px}
+.install-panel>div+div{margin-top:20px}
+.install-panel pre{font-size:12px}
+.prereq{font-size:12px}
+.architecture{padding:16px}
+.arch-top .node{min-width:100%}
+.server-boundary{padding:20px 12px}
+.boundary-label{font-size:10px;display:block}
+.boundary-label span{display:block;margin-top:6px}
+.service-row{grid-template-columns:1fr;gap:16px}
+.service-row.routes:before{left:-7px;top:-12px;bottom:40px;width:1px;height:auto;right:auto}
+.routes .node:before{left:-8px;top:50%;width:7px;height:1px;border-left:0;border-top:1px solid var(--primary)}
+.data-row{max-width:none;gap:10px}
+.node{padding:12px 10px}
+.node strong{font-size:14px}
+.node small,.node code{font-size:11px}
+.external-row{grid-template-columns:1fr;gap:10px}
+.flow-note{font-size:11px}
+.arch-caption{font-size:12px}
+.edition-layout{display:block}
+.edition-table{font-size:12px;table-layout:fixed;margin-top:24px}
+.edition-table th,.edition-table td{padding:12px 8px;overflow-wrap:anywhere}
+.edition-table thead th{font-size:12px}
+.ops-row{display:block;padding:24px 0}
+.ops-row p{margin:12px 0 16px}
+.faq{display:block}
+.faq h2{margin-bottom:28px}
+.faq details p{font-size:14px}
+.final-cta{margin:48px 0;padding:28px 24px;display:block}
+.final-cta h2{font-size:32px}
+.final-cta .btn{margin-top:24px}
+.footer-main{grid-template-columns:1fr 1fr;gap:24px}
+.footer-brand{grid-column:1/-1}
+.footer nav a{min-height:44px;font-size:13px}
+.footer-bottom{display:block;font-size:11px}
+.footer-bottom span{display:block;margin-bottom:12px}
+pre:focus-visible{outline-offset:-4px}
+}
+
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}
+*,*::before,*::after{animation:none!important;transition:none!important}
+}
+
+/* Page-specific composition; typography, palette, controls and motion come from shared. */
+.agent-header nav{display:flex;align-items:center;gap:24px;font-size:13px;font-weight:700}
+.agent-lang{display:flex;gap:2px;border:1px solid var(--border);padding:3px;border-radius:8px}
+.agent-lang button{border:0;border-radius:5px;background:transparent;color:var(--muted);font:700 12px Manrope,sans-serif;min-height:36px;min-width:36px;cursor:pointer}
+.agent-lang button[aria-pressed=true]{background:var(--tint);color:var(--tintText)}
+.agent-header .btn{font-size:13px;min-height:42px}
+.agent-hero{grid-template-columns:1fr 1.08fr;gap:48px;padding:72px 0 48px}
+.agent-hero h1{font-size:58px;letter-spacing:-2px}
+.agent-hero .lead{font-size:17px;margin-bottom:16px;max-width:470px}
+.agent-explain{font-size:14px;color:var(--muted);line-height:1.75;max-width:465px;margin-bottom:28px}
+.agent-primary{gap:10px}.agent-primary>span:first-child{font-size:20px}
+.agent-dot{margin:0 7px}.agent-hero .hero-note{font-size:12px;line-height:1.7}
+#detection-note{font-size:12px;max-width:460px;margin:6px 0 0}
+.agent-scene{margin:0;min-width:0;padding:24px 0 0;position:relative}
+.agent-scene-top{display:flex;justify-content:space-between;align-items:center;margin:0 26px 24px;position:relative}
+.agent-cloud,.agent-endpoint{display:flex;align-items:center;gap:10px;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px 18px;font-size:16px;font-weight:800;z-index:1}
+.agent-cloud{color:var(--primary)}.agent-endpoint small{font:10px 'JetBrains Mono',monospace;color:var(--muted)}
+.agent-path{color:var(--primary);flex:1;text-align:center;border-bottom:1px dashed var(--controlBorder);line-height:0;margin:0 16px}
+.agent-scene-top::before,.agent-scene-top::after{content:'';position:absolute;top:100%;height:42px;width:1px;background:var(--primary);opacity:.5;left:62px}
+.agent-scene-top::after{left:auto;right:62px}
+.agent-local{background:var(--tint);border:1px dashed var(--controlBorder);border-radius:16px;padding:20px 20px 16px;position:relative}
+.agent-boundary{font:9px 'JetBrains Mono',monospace;letter-spacing:1.2px;color:var(--tintText);text-align:center;margin-bottom:18px}
+.agent-laptop{background:var(--surface);border:1px solid var(--controlBorder);border-radius:10px 10px 3px 3px;box-shadow:0 12px 28px #0f172a12;position:relative;z-index:1}
+.agent-windowbar{display:flex;justify-content:space-between;align-items:center;padding:11px 14px;border-bottom:1px solid var(--border);font:10px 'JetBrains Mono',monospace;color:var(--muted)}
+.agent-windowdots{font-size:7px;letter-spacing:3px;opacity:.5}
+.agent-screen{padding:22px 18px 16px}
+.agent-connected{display:inline-flex;align-items:center;gap:7px;font-size:11px;font-weight:750;color:var(--success);margin-bottom:25px}
+.agent-connected i,.agent-token i{width:6px;height:6px;background:var(--success);border-radius:50%}
+.agent-company{display:flex;justify-content:space-between;font-size:11px;font-weight:800;margin-bottom:11px}
+.agent-company>span{font:9px 'JetBrains Mono',monospace;color:var(--muted)}
+.agent-document{display:flex;align-items:center;gap:10px;padding:15px 11px;background:var(--background);border:1px solid var(--border);border-radius:7px}
+.agent-file{font-size:21px;color:var(--primary);border:1px solid var(--border);padding:0 7px;background:var(--surface);border-radius:4px}
+.agent-document strong{display:block;font-size:11px}.agent-document small{display:block;font-size:9px;color:var(--muted);margin-top:4px}
+.agent-status{margin-left:auto;font-size:10px;white-space:nowrap;position:relative;color:var(--success);font-weight:800}
+.agent-filed{display:inline-block;animation:agent-filed 180ms var(--motion-ease) 1600ms backwards}
+.agent-queued{position:absolute;inset:0;color:var(--warning);opacity:0;animation:agent-queued 1600ms step-end;white-space:nowrap}
+@keyframes agent-queued{0%{opacity:1}100%{opacity:0}}
+@keyframes agent-filed{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.agent-screenfoot{display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:9px;margin-top:25px}.agent-screenfoot code{font-size:9px}
+.agent-laptopbase{height:9px;background:var(--surfaceVariant);border:1px solid var(--controlBorder);border-radius:0 0 12px 12px;margin:0 -9px;position:relative;z-index:2}
+.agent-laptopbase:before{content:'';display:block;width:60px;height:3px;background:var(--controlBorder);margin:auto;border-radius:0 0 3px 3px}
+.agent-usbline{height:20px;width:1px;background:var(--primary);margin:auto}
+.agent-token{display:flex;align-items:center;justify-content:center;gap:10px;background:#1E293B;color:#F1F5F9;border:1px solid #475569;border-radius:6px;width:148px;margin:auto;padding:8px 10px;font:10px 'JetBrains Mono',monospace;box-shadow:0 3px 10px #0f172a20}
+.agent-usbplug{color:#CBD5E1;font-size:20px;line-height:1}.agent-token i{background:#4ADE80}
+.agent-token-caption{font-size:10px;color:var(--tintText);text-align:center;margin-top:9px}
+.agent-route{font:10px 'JetBrains Mono',monospace;text-align:center;margin:15px 0 9px;color:var(--muted)}
+.agent-scene figcaption{font-size:10px;line-height:1.7;color:var(--muted);text-align:center;max-width:410px;margin:auto}
+.agent-context{border-block:1px solid var(--border);padding:20px 0;font-size:13px;color:var(--muted)}.agent-context strong{color:var(--text)}
+.agent-download-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:18px}
+.agent-download{position:relative;display:flex;flex-direction:column;align-items:flex-start;padding:24px 20px 38px;border:1px solid var(--controlBorder);border-radius:12px;background:var(--surface);color:var(--text)}
+.agent-download:hover{border-color:var(--primary)}.agent-download.recommended{border:2px solid var(--primary);padding:23px 19px 37px;background:var(--tint)}
+.agent-os-icon{font:26px 'JetBrains Mono',monospace;color:var(--primary);margin-bottom:14px;height:36px}
+.agent-download strong{font-size:18px}.agent-download .small{font-size:12px;margin-top:4px}
+.agent-card-version{font:10px 'JetBrains Mono',monospace;color:var(--muted);margin-top:18px}
+.agent-recommended{font-size:10px;color:var(--tintText);font-weight:800;margin-top:9px;visibility:hidden}
+.agent-download.recommended .agent-recommended{visibility:visible}.agent-dl-arrow{position:absolute;right:18px;top:26px;color:var(--primary)}
+.agent-setup .install-panel{display:block;min-height:280px}.agent-steps{counter-reset:agent-step;list-style:none;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:32px;margin:0}
+.agent-steps li{counter-increment:agent-step;display:flex;gap:12px;min-width:0}.agent-steps li::before{content:'0' counter(agent-step);color:var(--primary);font:11px 'JetBrains Mono',monospace;padding-top:6px}
+.agent-steps li>div{min-width:0}.agent-steps h3{font-size:17px}.agent-steps p{font-size:14px;line-height:1.8}.agent-steps pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px}.agent-steps pre code{overflow-wrap:anywhere}
+.agent-setup-end{display:flex;align-items:center;gap:24px;border-top:1px solid var(--border);padding-top:24px}.agent-setup-end p{margin:0;max-width:500px}
+.agent-token-list{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:32px}.agent-token-list>span{padding:10px 14px;border:1px solid var(--border);background:var(--surface);border-radius:6px;font-size:13px;font-weight:750}.agent-token-list small{font-weight:500;color:var(--muted)}
+.agent-driver-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:32px}.agent-driver-grid p{font-size:14px;color:var(--muted);line-height:1.8}.agent-driver-grid h3{font-size:17px}
+.agent-detail{border-top:1px solid var(--border);border-bottom:1px solid var(--border);font-size:14px}.agent-detail>div{padding-bottom:18px;max-width:760px}.agent-detail p{color:var(--muted);overflow-wrap:anywhere}
+.agent-cloud-note{display:grid;grid-template-columns:1fr 1.7fr;gap:36px;padding:28px;background:var(--surface);border:1px solid var(--border);border-radius:12px;margin-top:32px}
+.agent-cloud-note .eyebrow{font-size:10px;margin-bottom:12px}.agent-cloud-note p{font-size:14px;color:var(--muted)}.agent-cloud-note p:last-child{margin-bottom:0}.agent-cloud-note strong{color:var(--text)}
+.agent-feature-grid{display:grid;grid-template-columns:1fr 1fr;gap:32px 48px}.agent-feature-grid article{padding-top:20px;border-top:1px solid var(--border)}.agent-feature-num{font:11px 'JetBrains Mono',monospace;color:var(--primary);display:block;margin-bottom:16px}.agent-feature-grid p{font-size:14px;color:var(--muted);max-width:480px;line-height:1.8}.agent-feature-grid h3{font-size:20px}
+.agent-security-grid{display:grid;grid-template-columns:1fr 1.4fr;gap:48px;align-items:start}.agent-loopback{border:1px solid var(--border);border-radius:12px;padding:32px;background:var(--surface)}
+.agent-lock{font-size:34px;color:var(--primary)}.agent-loopback>p{margin:14px 0 10px}.agent-loopback>strong{display:block;font:22px 'JetBrains Mono',monospace;letter-spacing:-1px;margin-bottom:18px}.agent-loopback>code{color:var(--primary);font-size:11px}.agent-loopback .small{font-size:13px;margin-top:24px}.agent-security-copy p{font-size:14px;color:var(--muted);line-height:1.8}.agent-security-copy strong{color:var(--text)}
+.agent-faq{grid-template-columns:1fr 1.4fr;gap:48px}.agent-faq h2{margin-bottom:20px}.agent-faq details p{font-size:14px}.agent-faq pre{white-space:pre-wrap;overflow-wrap:anywhere}.agent-faq pre code{overflow-wrap:anywhere}
+.agent-footer{display:flex;align-items:center;gap:24px;justify-content:space-between;padding:32px 0}.agent-footer p,.agent-footer>a:last-child{font-size:11px;color:var(--muted);margin:0}.agent-footer .brand strong{font-size:18px}
+@media(min-width:761px) and (max-width:1050px){.agent-hero{gap:28px}.agent-hero h1{font-size:48px}.agent-screen{padding:18px 12px}.agent-local{padding-inline:14px}.agent-screenfoot{flex-wrap:wrap}.agent-header nav{gap:16px}}
+@media(max-width:760px){
+.agent-header{height:auto;min-height:80px;gap:12px;flex-wrap:wrap;padding:16px 0}.agent-header .brand{margin-right:auto}.agent-header .brand strong{font-size:19px}.agent-header nav{gap:10px;flex-wrap:wrap}.agent-header .agent-doc-link{font-size:11px}.agent-header nav>.btn{font-size:11px;min-height:38px;padding:8px 10px}.agent-lang{padding:1px}.agent-lang button{min-width:30px;min-height:36px;font-size:11px}
+.agent-hero{display:flex;flex-direction:column;align-items:stretch;padding:44px 0 32px;gap:24px}.agent-hero h1{font-size:43px;letter-spacing:-1.6px}.agent-hero .lead{font-size:16px}.agent-hero .eyebrow{font-size:10px}.agent-hero .actions{gap:12px}.agent-hero .actions .text-link{font-size:12px}.agent-hero .actions .btn{font-size:13px}.agent-hero .hero-note{font-size:11px}.agent-scene{padding-top:6px}.agent-scene-top{margin:0 16px 20px}.agent-cloud,.agent-endpoint{font-size:13px;padding:10px 12px}.agent-local{padding:16px 12px 14px;border-radius:12px}.agent-screen{padding:18px 12px 15px}.agent-screenfoot{font-size:8px;gap:6px}.agent-screenfoot code{font-size:8px}.agent-document{gap:8px;padding:13px 8px}.agent-document strong{font-size:10px}.agent-status{font-size:9px}.agent-route{font-size:8px}.agent-scene figcaption{font-size:9px;max-width:300px}.agent-context{font-size:12px;line-height:1.8}.agent-context strong{display:block}
+.agent-download-grid{grid-template-columns:1fr 1fr;gap:12px}.agent-download{padding:18px 14px 24px}.agent-download.recommended{padding:17px 13px 23px}.agent-download strong{font-size:16px}.agent-download .small{font-size:10px}.agent-recommended{font-size:9px}.agent-card-version{font-size:9px}.agent-dl-arrow{right:14px;top:20px}.agent-os-icon{font-size:24px;margin-bottom:6px}.agent-downloads .section-head{gap:20px}
+.agent-setup .install-panel{min-height:0;padding-top:28px}.agent-steps{grid-template-columns:1fr;gap:14px}.agent-steps li{gap:14px}.agent-steps h3{font-size:17px}.agent-steps p{margin-bottom:10px}.agent-setup-end{flex-direction:column;align-items:flex-start;gap:12px;margin-top:20px}.agent-setup-end .small{font-size:12px}.agent-setup .tab{padding:10px 18px}
+.agent-token-list{gap:8px}.agent-token-list>span{font-size:11px;padding:8px 10px}.agent-driver-grid{grid-template-columns:1fr;gap:12px}.agent-cloud-note{grid-template-columns:1fr;gap:12px;padding:22px}.agent-cloud-note h3{margin:0}.agent-feature-grid{grid-template-columns:1fr;gap:8px}.agent-feature-grid h3{font-size:19px}.agent-security-grid{grid-template-columns:1fr;gap:28px}.agent-loopback{padding:26px}.agent-faq{grid-template-columns:1fr;gap:24px}.agent-footer{flex-wrap:wrap;gap:16px;padding:28px 0}.agent-footer p{width:100%;order:3;font-size:10px}.agent-footer>a:last-child{font-size:10px}
+}
+@media(max-width:440px){.agent-header nav{width:100%;justify-content:space-between}.agent-header{row-gap:8px}.agent-hero h1{font-size:40px}}
+@media(prefers-reduced-motion:reduce){.agent-queued{display:none}.agent-filed{animation:none}}
+
+:root{--motion-fast:120ms;--motion-normal:180ms;--motion-slow:320ms;--motion-enter:480ms;--motion-ease:cubic-bezier(.2,.8,.2,1)}
+.output div{animation:none}
+html{scroll-padding-top:96px}
+.btn,button,.text-link,.nav a,.account a,summary{transition:transform var(--motion-fast) var(--motion-ease),color var(--motion-fast)}
+.btn,button,.text-link{position:relative}
+.btn:is(:hover,:focus-visible),button:is(:hover,:focus-visible),.text-link:is(:hover,:focus-visible){transform:translateY(-1px)}
+.btn:active,button:active{transform:scale(.98);transition:none}
+.btn.primary{isolation:isolate;overflow:hidden}
+.btn.primary::before{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:0 6px 18px #2563eb40;opacity:0;pointer-events:none;transition:opacity var(--motion-fast)}
+.btn.primary:is(:hover,:focus-visible){box-shadow:0 6px 18px #2563eb40}
+.btn.primary::after{content:'';position:absolute;inset:-40% -70%;background:linear-gradient(110deg,transparent 35%,#ffffff38 50%,transparent 65%);transform:translateX(-70%);opacity:0;pointer-events:none}
+.btn.primary:is(:hover,:focus-visible)::after{animation:motion-sheen var(--motion-enter) var(--motion-ease)}
+@keyframes motion-sheen{0%{transform:translateX(-70%);opacity:0}20%{opacity:1}100%{transform:translateX(70%);opacity:0}}
+a:not(.btn):not(.brand):not(.skip){position:relative}
+a:not(.btn):not(.brand):not(.skip)::after{content:'';position:absolute;bottom:3px;left:0;right:0;height:1px;background:currentColor;transform:scaleX(0);transform-origin:left;transition:transform var(--motion-fast) var(--motion-ease);pointer-events:none}
+a:not(.btn):is(:hover,:focus-visible){text-decoration:none}
+a:not(.btn):is(:hover,:focus-visible)::after{transform:scaleX(1)}
+.motion-arrow{display:inline-block;transition:transform var(--motion-fast) var(--motion-ease)}
+a:is(:hover,:focus-visible) .motion-arrow{transform:translateX(3px)}
+:focus-visible{outline:3px solid var(--primary);outline-offset:4px;animation:motion-focus var(--motion-normal) var(--motion-ease)}
+@keyframes motion-focus{from{opacity:.65}to{opacity:1}}
+summary::after{transition:transform var(--motion-normal) var(--motion-ease)}
+details[open]>summary::after{content:'+';transform:rotate(45deg)}
+.header{position:sticky;top:0;z-index:30;isolation:isolate}
+.header::before{content:'';position:absolute;inset:0 -16px;background:var(--background);opacity:0;z-index:-1;pointer-events:none}
+.header.motion-compact{transform:translateY(-8px)}
+.header.motion-compact::before{opacity:.94;backdrop-filter:blur(12px);box-shadow:0 8px 24px #0f172a18}
+.motion-progress{position:fixed;top:0;left:0;width:100%;height:2px;background:var(--primary);transform-origin:left;z-index:50;pointer-events:none}
+.hero{position:relative;isolation:isolate}
+.motion-glow{position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden}
+.motion-glow::before{content:'';position:absolute;inset:-15%;background:radial-gradient(ellipse at center,#2563eb0a,transparent 65%);transform:translate(var(--gx,0px),var(--gy,0px));transition:transform var(--motion-slow) var(--motion-ease)}
+.motion-card{position:relative;isolation:isolate;transition:transform var(--motion-normal) var(--motion-ease)}
+.motion-card::after{content:'';position:absolute;inset:0;border:1px solid transparent;border-radius:inherit;background:radial-gradient(160px circle at var(--x,50%) var(--y,50%),var(--primary),transparent) border-box;mask:linear-gradient(#fff 0 0) padding-box,linear-gradient(#fff 0 0);mask-composite:exclude;opacity:0;pointer-events:none;transition:opacity var(--motion-fast)}
+.motion-card:is(:hover,:focus-within){transform:translateY(-3px)}
+.motion-card:is(:hover,:focus-within)::after{opacity:.5}
+.motion-indicator{position:absolute;left:0;top:0;width:1px;height:2px;background:var(--primary);transform-origin:left;pointer-events:none}
+.tabs,.billing{position:relative}
+.motion-word{display:inline-block;clip-path:inset(-15% -3% -15% -3%)}
+.motion-word>span{display:inline-block}
+.motion-visual{position:absolute!important;pointer-events:none!important;margin:0!important;z-index:2}
+.motion-cursor::after{content:'▎';animation:motion-cursor 320ms steps(1) infinite}
+@keyframes motion-cursor{50%{opacity:0}}
+.flow.motion-draw li::before{transform-origin:top left;animation:motion-line 480ms var(--motion-ease) backwards;animation-delay:calc(var(--step)*50ms)}
+@keyframes motion-line{from{clip-path:inset(0 100% 100% 0)}to{clip-path:inset(0)}}
+.architecture{position:relative}
+.architecture.motion-draw .connector,.architecture.motion-draw .routes::before,.architecture.motion-draw .routes .node::before{animation:motion-line 480ms var(--motion-ease) backwards}
+.motion-dot{position:absolute;top:0;left:0;width:6px;height:6px;border-radius:50%;background:var(--primary);box-shadow:0 0 10px var(--primary);pointer-events:none}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}.motion-glow,.motion-progress,.motion-indicator,.motion-dot{display:none!important}.btn:is(:hover,:focus-visible),button:is(:hover,:focus-visible),.text-link:is(:hover,:focus-visible),.motion-card:is(:hover,:focus-within),.motion-arrow{transform:none!important}details[open]>summary::after{content:'−';transform:none}}
+</style></head><body><a class="skip" href="#main">Sari la conținut</a><div class="wrap"><header class="header agent-header"><a class="brand" href="https://storno.ro" aria-label="Storno.ro — Acasă"><img src="data:image/png;base64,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" alt="" width="48" height="25"><strong>storno<span> .ro</span></strong></a><nav aria-label="Navigare principală"><a class="agent-doc-link" href="https://docs.storno.ro/agent"><span data-i18n="docs">Documentație</span></a><div class="agent-lang" role="group" aria-label="Limba paginii"><button type="button" data-lang="ro" aria-pressed="true">RO</button><button type="button" data-lang="en" aria-pressed="false">EN</button></div><a class="btn secondary" href="https://app.storno.ro"><span data-i18n="open">Deschide Storno ↗</span></a></nav></header><main id="main"><section class="hero agent-hero" aria-labelledby="agent-title"><div><p data-i18n="eyebrow" class="eyebrow">STORNO AGENT · PENTRU ANAF</p><h1 id="agent-title"><span data-i18n="heroTitle">Storno, conectat.<br><em>Cu certificatul tău.</em></span></h1><p data-i18n="heroLead" class="lead">Pentru declarații și SPV, ANAF cere certificatul tău digital calificat. Agentul face legătura cu ANAF, de pe calculatorul tău.</p><p data-i18n="heroWhy" class="agent-explain">Cheia privată nu poate fi exportată din tokenul USB sau din cloud-ul emitentului. De aceea, Storno are nevoie de un program local care să folosească certificatul.</p><div class="actions"><a class="btn primary agent-primary" id="primary-download" href="https://github.com/stornoro/storno/releases"><span aria-hidden="true">↓</span><span id="primary-label"><span data-i18n="choose">Alege descărcarea</span></span></a><a href="#downloads" class="text-link"><span data-i18n="allVersions">Toate variantele ↗</span></a></div><p class="hero-note"><span id="release-version" aria-live="polite"><span data-i18n="releaseLoading">Versiunea se verifică…</span></span><span class="agent-dot">·</span><span data-i18n="free">Gratuit · macOS, Windows, Linux</span></p><p id="detection-note" class="small"></p></div><figure class="agent-scene"><div class="agent-scene-top"><span class="agent-cloud">☁ Storno</span><span class="agent-path" aria-hidden="true">→</span><span class="agent-endpoint">ANAF <small>SPV</small></span></div><div class="agent-local"><div class="agent-boundary"><span data-i18n="local">PE CALCULATORUL TĂU</span></div><div class="agent-laptop"><div class="agent-windowbar"><span class="agent-windowdots" aria-hidden="true">● ● ●</span><span>Storno Agent</span><span aria-hidden="true">−</span></div><div class="agent-screen"><div class="agent-connected"><i></i><span data-i18n="connected">Agent conectat · v1.9.0</span></div><div class="agent-company">Exemplu SRL <span>ANAF / D300</span></div><div class="agent-document"><span class="agent-file" aria-hidden="true">↗</span><div><strong><span data-i18n="declaration">Decont de TVA</span></strong><small><span data-i18n="period">Noiembrie 2026</span></small></div><div class="agent-status"><span class="agent-queued" aria-hidden="true"><span data-i18n="queued">În coadă</span></span><span class="agent-filed"><span data-i18n="filed">Depusă</span> ✓</span></div></div><div class="agent-screenfoot"><code>127.0.0.1:17394</code><span><span data-i18n="keyLocal">Cheia rămâne pe token</span></span></div></div></div><div class="agent-laptopbase"></div><div class="agent-usbline" aria-hidden="true"></div><div class="agent-token"><span class="agent-usbplug" aria-hidden="true">▥</span><span>USB TOKEN</span><i></i></div><div class="agent-token-caption"><span data-i18n="yourCert">Certificatul tău digital calificat</span></div></div><div class="agent-route"><span data-i18n="route">Storno → agent local → token USB → ANAF</span></div><figcaption><span data-i18n="demo">Demonstrație · firmă și stări fictive. Depunerea nu înseamnă validare ANAF.</span></figcaption></figure></section><div class="agent-context"><span data-i18n="noAgent"><strong>Ai nevoie de el pentru declarații și inboxul SPV.</strong> e-Factura, facturarea și celelalte funcții Storno merg și fără agent.</span></div><section id="downloads" class="section agent-downloads"><div class="section-head"><div><p class="eyebrow"><span data-i18n="downloadEye">01 / DESCARCĂ</span></p><h2><span data-i18n="downloadTitle">Agentul potrivit<br>calculatorului tău.</span></h2></div><p><span data-i18n="downloadLead">Versiunea publicată pe GitHub, direct de la Storno.</span></p></div><div class="agent-download-grid"><a class="agent-download" id="card-macos-arm" href="https://github.com/stornoro/storno/releases" data-asset="storno-agent-macos-arm64.zip"><span class="agent-os-icon" aria-hidden="true">⌘</span><strong>macOS</strong><span class="small">Apple Silicon · ARM64</span><span class="agent-card-version"><span data-i18n="releaseLink">Vezi release-urile</span></span><span class="agent-recommended"><span data-i18n="recommended">Pentru sistemul tău</span></span><span class="agent-dl-arrow" aria-hidden="true">↓</span></a><a class="agent-download" id="card-macos-x64" href="https://github.com/stornoro/storno/releases" data-asset="storno-agent-macos-x64.zip"><span class="agent-os-icon" aria-hidden="true">⌘</span><strong>macOS</strong><span class="small">Intel · x64</span><span class="agent-card-version"><span data-i18n="releaseLink">Vezi release-urile</span></span><span class="agent-recommended"><span data-i18n="recommended">Pentru sistemul tău</span></span><span class="agent-dl-arrow" aria-hidden="true">↓</span></a><a class="agent-download" id="card-windows" href="https://github.com/stornoro/storno/releases" data-asset="storno-agent-win-x64.exe"><span class="agent-os-icon" aria-hidden="true">⊞</span><strong>Windows</strong><span class="small">x64</span><span class="agent-card-version"><span data-i18n="releaseLink">Vezi release-urile</span></span><span class="agent-recommended"><span data-i18n="recommended">Pentru sistemul tău</span></span><span class="agent-dl-arrow" aria-hidden="true">↓</span></a><a class="agent-download" id="card-linux" href="https://github.com/stornoro/storno/releases" data-asset="storno-agent-linux-x64"><span class="agent-os-icon" aria-hidden="true">>_</span><strong>Linux</strong><span class="small">x64</span><span class="agent-card-version"><span data-i18n="releaseLink">Vezi release-urile</span></span><span class="agent-recommended"><span data-i18n="recommended">Pentru sistemul tău</span></span><span class="agent-dl-arrow" aria-hidden="true">↓</span></a></div><p id="release-note" class="small" role="status"><span data-i18n="releaseNote">Dacă versiunea nu poate fi verificată, butoanele deschid pagina de release-uri.</span></p></section><section id="setup" class="section agent-setup"><div class="section-head"><div><p class="eyebrow"><span data-i18n="setupEye">02 / PORNEȘTE ȘI CONECTEAZĂ</span></p><h2><span data-i18n="setupTitle">Trei pași.<br>Apoi, înapoi în Storno.</span></h2></div><p><span data-i18n="setupLead">Alege sistemul pentru instrucțiunile de pornire.</span></p></div><div class="tabs" role="tablist" aria-label="Sistem de operare"><button class="tab" type="button" id="tab-setup-mac" role="tab" aria-selected="true" aria-controls="panel-setup-mac" tabindex="0">macOS</button><button class="tab" type="button" id="tab-setup-win" role="tab" aria-selected="false" aria-controls="panel-setup-win" tabindex="-1">Windows</button><button class="tab" type="button" id="tab-setup-linux" role="tab" aria-selected="false" aria-controls="panel-setup-linux" tabindex="-1">Linux</button></div><div class="install-panel" id="panel-setup-mac" role="tabpanel" aria-labelledby="tab-setup-mac" tabindex="0"><ol class="agent-steps"><li><div><h3 data-i18n="macStart">Dezarhivează și mută aplicația.</h3><p data-i18n="macStartText">Mută „Storno Agent.app” în Applications și deschide-o. La prima pornire, permite accesul din System Settings → Privacy & Security → Open Anyway.</p></div></li><li><div><h3 data-i18n="macToken">Conectează tokenul.</h3><p data-i18n="macTokenText">Introdu tokenul USB și verifică dacă certificatul apare în aplicația furnizorului. Pe Windows, pentru un certificat cloud, autentifică-te în aplicația emitentului.</p></div></li><li><div><h3 data-i18n="macLink">Alege certificatul în Storno.</h3><p data-i18n="macLinkText">Deschide <strong>Companie → ANAF → Agent</strong>, selectează certificatul și introdu PIN-ul tokenului. Agentul rămâne în bara de meniu / tray.</p></div></li></ol></div><div class="install-panel" id="panel-setup-win" role="tabpanel" aria-labelledby="tab-setup-win" tabindex="0" hidden><ol class="agent-steps"><li><div><h3 data-i18n="winStart">Deschide fișierul descărcat.</h3><p data-i18n="winStartText">Pornește storno-agent-win-x64.exe. Instalează și middleware-ul tokenului sau aplicația furnizorului certificatului cloud.</p></div></li><li><div><h3 data-i18n="winToken">Conectează tokenul.</h3><p data-i18n="winTokenText">Introdu tokenul USB și verifică dacă certificatul apare în aplicația furnizorului. Pe Windows, pentru un certificat cloud, autentifică-te în aplicația emitentului.</p></div></li><li><div><h3 data-i18n="winLink">Alege certificatul în Storno.</h3><p data-i18n="winLinkText">Deschide <strong>Companie → ANAF → Agent</strong>, selectează certificatul și introdu PIN-ul tokenului. Agentul rămâne în bara de meniu / tray.</p></div></li></ol></div><div class="install-panel" id="panel-setup-linux" role="tabpanel" aria-labelledby="tab-setup-linux" tabindex="0" hidden><ol class="agent-steps"><li><div><h3 data-i18n="linuxStart">Dă-i permisiunea de rulare.</h3><p data-i18n="linuxStartText">În directorul în care ai descărcat fișierul, rulează comanda de mai jos. Instalează și biblioteca PKCS#11 a tokenului.</p><div class="codebox "><div class="codebar"><span>Terminal</span><button type="button" class="copy" aria-label="Copiază: Terminal">Copiază</button></div><pre tabindex="0" aria-label="Terminal"><code>chmod +x storno-agent-linux-x64 &amp;&amp; ./storno-agent-linux-x64 start</code></pre></div></div></li><li><div><h3 data-i18n="linuxToken">Conectează tokenul.</h3><p data-i18n="linuxTokenText">Introdu tokenul USB și verifică dacă certificatul apare în aplicația furnizorului. Pe Windows, pentru un certificat cloud, autentifică-te în aplicația emitentului.</p></div></li><li><div><h3 data-i18n="linuxLink">Alege certificatul în Storno.</h3><p data-i18n="linuxLinkText">Deschide <strong>Companie → ANAF → Agent</strong>, selectează certificatul și introdu PIN-ul tokenului. Agentul rămâne în bara de meniu / tray.</p></div></li></ol></div><div class="agent-setup-end"><a class="btn secondary" href="https://app.storno.ro"><span data-i18n="open">Deschide Storno ↗</span></a><p data-i18n="protocol" class="small">După instalare, Storno poate porni agentul printr-un link storno-agent://.</p></div></section><section class="section agent-compat"><div class="section-head"><div><p class="eyebrow"><span data-i18n="compatEye">03 / CERTIFICATUL TĂU</span></p><h2><span data-i18n="compatTitle">Tokenul tău.<br>Cu driverul potrivit.</span></h2></div><p><span data-i18n="compatLead">Agentul folosește certificatul prin software-ul furnizorului.</span></p></div><div class="agent-token-list"><span>SafeNet eToken <small>Thales</small></span><span>Feitian ePass</span><span>certSIGN</span><span>Bit4id miniLector</span><span>Longmai mToken CryptoID</span></div><div class="agent-driver-grid"><article><h3>macOS</h3><p data-i18n="driverMac">Instalează middleware-ul emitentului. Tokenurile cu driver CryptoTokenKit (de exemplu, multe SafeNet eToken) apar în Keychain. Pentru tokenuri exclusiv PKCS#11, instalează biblioteca furnizorului și uneltele de aceeași arhitectură.</p></article><article><h3>Windows</h3><p data-i18n="driverWin">Instalează middleware-ul tokenului: SafeNet Authentication Client, Feitian, certSIGN sau Longmai, după caz. Agentul folosește certificatul din Windows Certificate Store.</p></article><article><h3>Linux</h3><p data-i18n="driverLinux">Instalează biblioteca PKCS#11 .so a furnizorului, opensc, curl cu suport PKCS#11, libp11 și openssl. Agentul detectează căile uzuale; pentru altele, configurează modulul manual.</p></article></div><details class="agent-detail"><summary><span data-i18n="longmaiTitle">Longmai pe macOS: ce bibliotecă instalezi?</span></summary><div><p data-i18n="longmaiText">Pentru mToken CryptoID standard, folosește kitul Trans Sped „macOS Sonoma” (CryptoIDE_UserTools_Mac_v2.2.23.1017), cu libcryptoide_pkcs11.dylib universal. Copiază biblioteca în ~/.storno-agent/lib/ sau instalează aplicația kitului. Evită kitul CertDigital vechi, doar Intel, și kiturile FIPS pentru tokenul standard.</p><div class="codebox "><div class="codebar"><span>Terminal</span><button type="button" class="copy" aria-label="Copiază: Terminal">Copiază</button></div><pre tabindex="0" aria-label="Terminal"><code>brew install curl libp11 opensc</code></pre></div><p data-i18n="archNote">Biblioteca și uneltele trebuie să aibă aceeași arhitectură. Comanda <code>storno-agent certificates</code> arată modulul detectat și ce lipsește.</p></div></details><aside class="agent-cloud-note"><div><p data-i18n="cloudEye" class="eyebrow">FĂRĂ TOKEN USB · WINDOWS</p><h3 data-i18n="cloudTitle">Ai certificatul în cloud?</h3></div><div><p><strong>Trans Sped EasySign · certSIGN cloud · DigiSign cloud</strong></p><p data-i18n="cloudText">Din agent 1.8.0: instalează driverul sau aplicația emitentului și autentifică-te. Nu introduci PIN în Storno; aprobi fiecare operație la furnizor, în cel mult 3 minute. Agentul trebuie să ruleze în sesiunea desktop.</p><p data-i18n="cloudLimit"><strong>Doar Windows. Fără monitorizare SPV nesupravegheată și fără depunere automată din coadă.</strong> Aplicația web și instrumentele MCP rămân disponibile.</p></div></aside></section><section class="section agent-capabilities"><div class="section-head"><div><p class="eyebrow"><span data-i18n="featuresEye">04 / CE FACE PENTRU TINE</span></p><h2><span data-i18n="featuresTitle">De la „în coadă”<br>la depunere.</span></h2></div><p><span data-i18n="featuresLead">Aceeași legătură locală, pentru declarații, SPV și semnare.</span></p></div><div class="agent-feature-grid"><article><span class="agent-feature-num">01</span><h3 data-i18n="queueTitle">Depune declarațiile din coadă.</h3><p data-i18n="queueText">Din v1.9.0, cu monitorizarea activă, verifică la fiecare 15 minute declarațiile pregătite în Storno, le semnează, le trimite la ANAF și raportează răspunsul. Un PIN refuzat oprește coada firmei până îl schimbi.</p></article><article><span class="agent-feature-num">02</span><h3 data-i18n="spvTitle">Ține inboxul SPV la zi.</h3><p data-i18n="spvText">Sincronizează mesajele și PDF-urile ANAF. Cu monitorizarea activă, lucrează și când aplicația web e închisă, la intervale de 1–24 h (implicit 6 h). Storno arhivează și clasifică documentele și trimite notificările.</p></article><article><span class="agent-feature-num">03</span><h3 data-i18n="pdfTitle">Semnează PDF-uri. Și prin MCP.</h3><p data-i18n="pdfText">Contracte, oferte, declarații: semnare locală cu certificatul calificat, în copii separate. Un asistent AI poate cere semnarea prin <code>agent_sign_pdf</code>, cu storno-cli MCP pe același calculator. PAdES, fără marcă temporală.</p></article><article><span class="agent-feature-num">04</span><h3 data-i18n="pinTitle">Reține PIN-ul, dacă alegi.</h3><p data-i18n="pinText">Din „Companie → ANAF → Agent”, salvează preferința. PIN-ul este păstrat local în Keychain, DPAPI sau libsecret; dacă stocarea securizată nu e disponibilă, într-un fișier cu permisiuni 0600. „Uită PIN-ul” șterge preferința salvată.</p></article></div><div class="callout"><p data-i18n="monitorCondition">Pentru automatizare: <strong>calculator pornit, agent pornit, token conectat și monitorizare activată</strong> în Companie → ANAF. Certificatul trebuie să aibă drepturi SPV pentru firmă.</p></div></section><section class="section agent-security"><div class="section-head"><div><p class="eyebrow"><span data-i18n="securityEye">05 / SIGURANȚĂ</span></p><h2><span data-i18n="securityTitle">Cheia ta nu se mută<br>pe serverul nostru.</span></h2></div><p><span data-i18n="securityLead">Agentul face cererile locale. Documentele ajung unde trebuie.</span></p></div><div class="agent-security-grid"><div class="agent-loopback"><span class="agent-lock" aria-hidden="true">⌑</span><p data-i18n="onlyLocal">Ascultă doar local</p><strong>127.0.0.1:17394</strong><code>https://agent.storno.ro:17394</code><p data-i18n="loopback" class="small">Acest domeniu se rezolvă la propriul calculator. Nu expune un port în rețeaua locală.</p></div><div class="agent-security-copy"><p data-i18n="secretSafety"><strong>PIN-ul tokenului nu pleacă de pe calculator.</strong> Cheia USB rămâne pe token; pentru cloud, cheia rămâne la emitent și operațiile se aprobă acolo. PIN-ul este ascuns din loguri.</p><p data-i18n="dataSafety"><strong>Documentele circulă, cheia nu.</strong> Declarațiile merg către ANAF; răspunsurile, mesajele SPV și PDF-urile ajung în Storno pentru arhivare. Semnarea PDF locală calculează hash-ul și semnează pe calculator.</p><p data-i18n="accessSafety"><strong>Acces restrâns.</strong> Cererile web sunt permise pentru app.storno.ro, cu antetul X-Storno-Agent. Proxy-ul poate accesa doar webserviced.anaf.ro și epatrim.anaf.ro.</p><p data-i18n="monitorSafety"><strong>Monitorizarea are propria cheie API limitată.</strong> Se păstrează local, împreună cu PIN-ul. Dezactivarea monitorizării șterge secretele ei și revocă acea cheie API.</p><a class="text-link" href="https://github.com/stornoro/storno"><span data-i18n="source">Cod sursă public ↗</span></a><span class="small"> · Elastic License 2.0</span></div></div></section><section class="section faq agent-faq"><div><p data-i18n="faqEye" class="eyebrow">06 / DACĂ TE BLOCHEZI</p><h2 data-i18n="faqTitle">Înapoi la treabă,<br>în câțiva pași.</h2><a class="text-link" href="https://docs.storno.ro/agent"><span data-i18n="fullDocs">Documentația completă ↗</span></a></div><div><details><summary><span data-i18n="damagedQuestion">macOS spune că aplicația e deteriorată.</span></summary><div><p data-i18n="damagedAnswer">Descarcă cea mai nouă versiune. Dacă mesajul persistă, elimină carantina doar pentru copia descărcată de la Storno; adaptează calea dacă ai mutat aplicația. Apoi permite deschiderea din Privacy & Security → Open Anyway.</p><div class="codebox "><div class="codebar"><span>Terminal</span><button type="button" class="copy" aria-label="Copiază: Terminal">Copiază</button></div><pre tabindex="0" aria-label="Terminal"><code>xattr -dr com.apple.quarantine ~/Downloads/&quot;Storno Agent.app&quot;</code></pre></div></div></details><details><summary><span data-i18n="missingQuestion">Tokenul sau certificatul nu apare.</span></summary><div><p data-i18n="missingAnswer">Reconectează tokenul și verifică driverul furnizorului. Pe macOS, verifică Keychain sau modulul PKCS#11; pe Windows, magazinul de certificate; pe Linux, biblioteca .so. Comanda de diagnostic arată ce lipsește. Nu ghici PIN-ul: încercările greșite pot bloca tokenul.</p><div class="codebox "><div class="codebar"><span>Terminal</span><button type="button" class="copy" aria-label="Copiază: Terminal">Copiază</button></div><pre tabindex="0" aria-label="Terminal"><code>storno-agent certificates</code></pre></div><p data-i18n="diagnosticPath" class="small">Dacă executabilul nu este în PATH, folosește calea lui completă; în aplicația macOS se află în Contents/MacOS/storno-agent.</p></div></details><details><summary><span data-i18n="notRunningQuestion">Storno spune că agentul nu rulează.</span></summary><div><p data-i18n="notRunningAnswer">Pornește Storno Agent și verifică pictograma din bara de meniu / tray. Dacă lipsește, reinstalează-l. Dacă rulează deja, repornește și actualizează agentul: un certificat TLS local expirat poate produce același mesaj.</p></div></details></div></section></main><footer class="agent-footer"><a class="brand" href="https://storno.ro" aria-label="Storno.ro — Acasă"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAP8AAACECAYAAABf7f3IAABjyElEQVR42u2dd5wcdf3/n5+Z2Xr9LneX5NIJJASSQKgCofcqiCh2BQuiX0XF3itWbOBPJVhAURBRqiAKiECAEEhCQhJSSU+ut20z8/n98Z7dnd3bvdu9uzTJ6/FYyO3Ozk57vd/vz7sqDuAA9nFsnftZAAUcB3wcOA2oBr4BfBtg/JIbStqXvWzqiI7Fmr1+b1+OUYO1tw/gAA6gREwEfgCcCPQDzwL/LeWLRQgfAGqBOqACCJHlg+v9RjvQCfQBTv6+9ndBcID8B7C/IAbcDzwOvAg8BWwf7AsFSB8GDgKOBY4HZgPNQAQRBoa3nQaSCPk3ASuBxcASYB3Q69///ioE1N4+gAM4gKHgmf0gz6vO/7yQyZ9H/DrgFOBS4CRgAhAs8zASiLB5EXjIe23yb7C/CYEDmv8A9ifkEH/Mpx4CIMmcnI3cRw8F9RxoQsBZwAeBkxE/wXARAiZ7r/OBl4BbgbuBVhCBsz8JgAOa/wD2CyRvm1PahkqB6sY8wWrS/fancHkf0FDWj/lZoQfdMg78E/gesgzRsP9YAAfIfwD7LIoQPgDUAy3AWMRpVwVEEUvW0XaiX9V1nqYaA5epqGlhGYUXDOmnX3svR4ML2vE2NEAZCkzAUIMJhXVI5OEPQAr2DwFwgPwHsM+hAOnDwDTEUXcCMAeYhJA+gEdPPIrrnlbX7W23CChUVQCjKYRqCqMqrIwQ0EmN7rbRXQ66z4G4RsddSGohvwZlAAEFIQMVMVCVBqraQlWZqLAhvwppQdAKfAFYgBcZ2NcFwAHyH8A+gwKkb0YcdRcBb0DCfYM76lIJ3LbNaDuV1c4GIgQmRqEmjN6Vwt2aRHc66KQrgb1S4AkDFTUx6i2MsQHUmAAqmrEstgLvAx6GA+Q/gAMoCXnEbwAuAd4FHI3E4UuAQvd14nZsJ98u1/0apx3AxKiyBprx5SC9a0uhqk2MliDmxCCq2gKDh4F3AK3W4QfIfwAHUBR5pLeQ7L2PAacj8fcyoNC97bidO7JvOeDscnF2aHRMzHmj3sIcF8pG9UcCDShQlSbmlBDGlFCPqjau1B1VDzgvHUX4I7/dq9d38Kt1AAewl5BH/Ebgw8CHEEfeMKDQ8V7cti2gXXQSnE0uTqtn2qefdkNhTQihqs3h/UwhaMAQwaIaam+k722fQ29LpH80fO2CPXx1h8ZoyL4DOICycPuM2Xyaw3EcQ7zpMAP4OeIwGybxATQqGEFFq9ApsF9zcHa5Ge2cgaNxe53RPSnPkei22rhbx7wHvePLoDIhxvhNV+2py1syDiT5HMBuxx9mDgzZHXm44t7vtnHFN8fMtWPOjVpz2qj8mGFgVDZgr0/gtvUW387z6I+67WuYqGB9HXA9Eo78PLB1lH9lVHDA7D+A3YYCpK8ApgIztFaNoVBvcN65+vKxB0fnByLGUAk1pUGB257AXtqG2xtDp1JoxwHt23l63d8SGuUz1qjwRIzao8EIgiw2/gh8AtgF+5b5f4D8B7BbkEf8WiTN9s1IrL4J7QTc+E4VsPrN8YdWMOecMVTUWTkcHRa0xl7ZibO5T55u10XbdlYIuBLXM8cHMeotRocCGpSJCo1DVc9BWdX4JJkN3Ah8BSlO2mcEwD5v9vuKOoqi1FruAxg+4jdfRcarlQOxncMfviXzTh7xjwU+DZwDVGa+lexCp3pJJDUbFndT3Rhk1un1IztIBTrh4nYls+8ZBioYRAUCaNcF24ZgEKO+GqwEOAnQNsMzOxQYQVSgFhWeiIpMACOcvy8L+ABSEfiH3XFvhot9nvwewkhhRTeSV1WL1FjH9vaB/a8jfvPVvr8UyPVPp9LGSd0SI/B+4jdfTfjDt/iJr5DknBuAQ/371E4CN9UFaJQC19V07UjgOhrDHKEmTrnyyt+NUijThEAQc9JsjDEt4CbQTi/YvWi7F5x+cJOgU2g3BdohG8tTSLaQiTKCYFagArUQqEMFasBILyEKCpEapAnJ08D6+E1X7RPaf58lf57GvxR4N1JTXYfkdn8FqbM+gN2EXOITRGrhDwfGIcK4i8D7nwaWM/CpPwv4MbLGz4FOdYObyvytgFCFmfb8jwzKI2pBZ57CaJyMMWYiGAEwQmKih0Dhgk6/bLS2xSLQ2kd8A6VMUJb3ys3vHQJHAG9ElgD7BPZZ8vswFrgAMRvP8d57BGjb2wf2v4w84jcBpyLEj5AtkxmLOPG2AW0+rT8V+CoFiI+bArsv+7eGQNik6aAohsHI1vwaCBqoiImO2bmfKYXRMBFz/EwhfqEqH2V6hA4O4QnQef8vCRbyHP8W6BjBWY4a9nXyT0VCJekwkIs0UAgiXVj+7d/4puMXF93RtQvn7e1z2V8xAbiYLJHTNXAg96MGKbDxC+MrkLV+HhTaTaB1VutrDeNmRGk+KDo6zv6AgdEQxu1IZA/XsDCapmCOnwHWgDV5AYzGkRTEDKQgqSD59TdLOL8vjt7B7Ovkb0XMpAeQRo3PAj/y3u/yb+gjfiWSGmoBjyJ+ggMoAz6tX4s0rphKcUb0AT2+v2uBM8nWvPmgwUlm1Lt2oa4lxKzT6glGjJF7+j0YzRGMXTHczgQEQpjjDsFonlpE4+9R1CLW0pIhtgsgRUx1yLXdjvccpwXEaAiBfT3DrwdYgfRuey/iNV6GmJn96Y18xDeR9NDfA79DvKxG3jYHUDqOQNb5gzFmJdLkMo0KZJlQBJJxpzXUTwgx7+JG6lrCo0Z8ABWxMA+qxqirTZqT52KMnQ6GxV4mPshyqWBOsU/rR5G8gAe814NIrsA1iBWWv/2wsc9q/nT4znP82YjWz/m8AKHPQi5cjff3RxAP69PgEwAKrn3mwDJgCEQRM9WkcNGrAWwAFuLVr3voRTLaCnbi0BhYQcX4WZXMOq2e2vGh3cHJuFEXuo+pE/9NYMLVwFF79UrmXptdQ2xzHPApYIz3dzMigM8C3oZYwvcDyZFaAfu65h8Qw78ncgX3RK7IJ34YmAd8CfFEpzEZ+KR38cKZd7UIggPWwKAIULiUVnmvjcD9KGNXntruAn6JdLfJhaajoi684qg3NieOuayZut1D/GXAdRjqQ27ryv8HvAf4DXnLxL2EFQWvSy6mI+Z+PoJI89FfAZ9hZP0Igb2g+a9650DCLbht3qCfj/c+95E1iBB7FuL4mw0c6V24fFwEHII8FM8immoF3jr1puMXH3AGFkYMWWuOJ1dJ9CHX7wmU2o52QJEf478PWZqdD0xBLLeNrsuzBx8f3TLtGG7ScHJZpn5a5KSRdjsqQGnt/d6dwK9UyH1Fx0yMiWeCzcvARxFteQ0wHwlT7o3r+UeGjlJ1I63AipUcNiBO8Brg60C3/ubwtP8eJX8hYg/2/iB4D7L+H0c29FQMASREdTjihW4DnkCk577dbWHvIgn8C2lZPR4h8HbgFUR7JUXjZ7P73r5yaVoAOIigfQ65/hpIBUKQimu0Vj9BlhTNQx6FId/WcY3T4WDvtLF32bi9DtoBIxTBrBrTpWM1v4svq7v1lSUfXDtj8m9xewIYtZqGT9ogAuuvSJPNi4ErgWPwZRzuZjiID+rOErZdjgiywUYLhYFrEUFxA94SoFwBsDfW/JXAWxGN8DDwAlnnXQWipY9H1jy/ATYX2MdWZL3ZTHnJ2SZyIxz2gyXPPoAdwN+Qh81FBIG3/h+Y1gs5AiC9USbXdt3LcNlnFMC9iGn7JcSCGwgDdEpjb7ZJrIyTWJ3E3pbC6XHQKQOlK1DGWJTZgjLrqtHWh1D6vIMbb/+n22/djqmXuj2w66sWjV/NxPx3AL/2zmk+0i1oPuJZ311c6Eae428D3bgp7O3/ofcLU/I225D+xxpE6F49xH7DwP8BLyOCrWzsscIen3Y/B7gDufk7EAFwH0L2sxCJ3AIsQoTE+gUDzX6QLL+zgPcjN3CoIQxrEMn7d2A5ir70evOA2T8QeUk+A5BP+lLha+BhIs0434/kcYwFrHQxTnJjiv5n+om/HMfp1OBaoCIosxbDaAJjDEpVkDENcvEK8B3kObOD03ZQceZL8okRwIg0Q6ASs2p6SDuxg5G19CnI0rGFISwCpbK00cXXLp2I5bMAuB9Uv731nwxGOaVsouHNICPJ7kCE0lD4L8KTLVCe9t8b5P8/xGPp17wxRPIGvL9bkYfib5DrEyjgpDsYuAuYO8jPx5EQ4O8KfVgu+ROHzh/wXuiVJ/fQldzz2Dpn6OKqdM7f+KVDF1nldfCJIrn/R2HoGU5r+KjYs+Yb+hcmgnabQhECowJlVIGqRKkw+W1zi6AVuL5n1+m/m/ipL2gVskFInd6Bg7b7zYaj+nWiFaP2sDDamegdy5HIMvEgxLqsBMJKKcN1XDMRSyrHdjAtg2A4qE3LjGt0Ak0XsBZRXI8h5G9HGdhbHgFUCAmfHosIGRDv/wpkEtB2w0gRCW2xkGXpV8hyoujlRNqe/T8oj/x7w+zPdyBBbq82F0mBfLDQl9NE9QmBfob2Gbv4HC0Xx+7G9EWnLp372fIqAxO+K+edSWLmfEIr/3cEQBHCh5FsvkrE0rKR8FUXmrj/e4MJgeA7l2YEgAq4/akNVS9olxc6bjr8JDRH6pS20GAGvZz6gp6+ITEG1Bdqpv5jjVGZ6NUp8xzE0mhA7p6NsnY67UueAR5w2pasNBuPfdWomvIqcC+oCGKdNgNNWtO0ZU37Wds3tF/euaMrkkrYWEGLqoaqZHVDxb/GTqm9rbGlapltO9vQdOMtj1SgktTGvwOqEQnhvRPJg0hLMNe7hi8Dd7lu4O5kqm5TMNDx/xAB9NYhzjMIXIg4E8tKaNsjmt+n9YOIGfSOQTbfhqzFnk+/4df8fngC4FBkbtpkRAq+hAxzHI9kmo1FvKdvRywELo3dCVn62gAaRcuS75R0PomZGc0/Dcnaypzg/i4ACpA+gjifZiNOurGIALDIPribEC33LL6Q2lBWwKbGD6b/qZDirW8BM0frXFynQ5sTV66oOb+rQhlqEoX9PA6irf8ILAC12ayfgwqPyWywdV0nT96z8iQzYPwCIWQ+urXmQdd2v37QnOZXZhw9lqq6CDrRgdO2GOS5/zpC/sEaB6aQ5/7Htl31t5qqZROBXwBnD3GqG5C6gRX7lOb3Ed8ELkdSbwdDPXAGQqhSGq0pROItQman3Yesf8KIefUBxIzrzPveDO+C/R7YrtBsHcQC8BHejxMQr+v/4Qkr/3b7myDII34UMVFPAw5DQkv+KbZp1CP56kcjjtrfITkAg17PPOK/Ffg+WVN4hNDY9kZSyWXKao8d5vRWYdWoYgaDiTiZvwScAPp6p33JUoDwWxXP/DjKktvD4bqp1rXkED9nZ9VK8VYjaI7duLL1/RtXtq4BuORNGUV8BKLwhuoYGpBjYKZl9Rza2z/9R5XRNf+HpLSfP8j3apEGqGVht5LfR/wIQsLPM2jqJyAx2I8iGvwfAFdeN3AS8x03Zvo8rkXKfdvxHjoPMSSktxgJCW7K20Udkg14HNI4ciUMbB5S4OGNet+tRBwzxyNz468HViFhJRsNiRnzCa3a9wXA1rmf9T/LCtG+l5DtmZ+2tQtl+qW/GUQGawSAnwCtJAqOyQbA7X6M9k8eTWpt1flIuGoUib+OVPIltBvH7jFwOh2smiGDOyaiYS3gajTrMeBzC1Lc+In4jDWPcKST8Or7lYlSQVAB8oznUxFl8Gm8sV0ejiM3+Wwo1AOfU8qO9vQd8vWqitXXIOv/KyncztzGF1UpFbuN/D7iVyDmzicRc7EUjAMuBP1oKlrtr80sNHEtgThLiqHHezHZWc+8ZGY1YSLWwWXe7/2dbAiwCwmfFErFnAp8FvEQpwXZfODPiCBaB/xRw+Nqj7lTh4+tc3KIH0YiKJeS7aJb6jybtIA4EjhdWe5dNdf/1zczhyYkN70GiFlTYhuc1somZMbdpNE5G4XjbCWVXIrWcVAKbWucXrfIcO+COB24zt3KJ4HaJ5an3tXf6r5t59L2g9peTXg9BxRamSgVBbMaZUTxCYHzgJuQ6BLeBxMoP7QcBj5qGMnOju4jv19X/eJ1SFj8GiS5zb+/pcizVxb2hMPvMkQrRhGiKgaG5drxupygVLtrWkFQD/U1ttjaNLHi/dMRTbQTaYXkQnle+rwZ7zOAt3jHBKKxjvdtvoDiLZdWImaYgTRnSO9ziveqANpVfkbaHkD3aQWXJlQ/Vtj62Dr3sxIHkXy3GsT8PgfRLqWSPh8mcLzTGn048o6ne5yXp85DlnunIX6ZCIqUvclYbzQt027HoUdItd1IodC6l1TyZbTuJ3PxNWi77BziNwXeoJ4ELtEuV4RrjcCYmRZtrybIyDjtonUX6F4walFmfbq5xxhE0K3x7W+41zIKfDIY6FibTNXdFQx3/AKHfyGJSicjpv464GcIN8rCniD/JsQs3oGQvBoJYxzkfd6DmDS/ueW2eX1v+8SOuWj9U2C2mUrMJ4VCMvMOR0YhjyQbPIg4/j7NQMdSmqovIaHIYn2fHcTSuNb7+22+z/q97y7dA9c1B3nEr0EovWvQ6+WSJn4dUjV5GsULeUqFRqvmyNlrD3demTIf+CAiFLNQkFiUakhtWoU0zpjByCWlrPNdty13XwqUpcp7alw9lpD9I9zAWMAyLJhyepStLyTo2WrLAM/Mzzpopw1wUFYjYPaQ61/SiA/KZXiJZWMUfEo5tc8/Y1RtmGpuXxXU7vfrU/bNiJAedju7USX/0XOuz/x7yZI7UMpk+vQzHg+Fqh43zSBouOX2T/K+t//gkJTWnwoYCkOpPyEZUH1v/9hWxF6jBZFsF3i7UwixnqPAbXzfy7ltmf154LceNuCh2uHtp9L7nfwNFgOv5n8p7bzzOfQ6kXoBkOYMfYipPA+4G3D2Uux/DPBdRKh+miJrQZ9zrwqZiXc6RTJmyoJWWlV0jomcsfT7aOaRn0evwO3R9D2UwO1Oosz1KCaRdS0MBwqtYzj2ZnJH8wjxzcryOKftlOG2xybg1ICp0C40TA8y553VvPTbLvp2ONm2fh5cuwtDB21l1d+DUmvzzmUpovjGlHMc6d2ntJ7X6jpX/naydVPAmthXlXSciYlE39t37OqrSdmZDfdaeq+f+Mgabr7WzksbNz69fMKEYzj02SD//fkMzr32L5X9/9oW7HhuFy1mcMnk6uiPU47uMxRowwB4DWl2cBADidmMPKDulddtzzr9/D5oVeDfWSSR/IF/IWb+zcj6yY8zkRLQhYXOM7TySb8AWIWs9W9HpPvFiGf3ECTLbI/Ap/UjyBLrfUj4Mwgk/VZB9WNP+okfQJYuZzAaxEdBoDdotiycpSId4ws6tw1IrbZJLpOHVusYWse9bL3hQ+tetO4h56ZrMCsMzKGdfbn7SiXRsRTa9bXpUzDppAiRWoPV9/exa0WCRI8r2xgQqTUYf3S8vf6Q3rudmJtY8bcc99ZyRAAMFenyX0m6bYeXu2Os60tYu0J8vKKv7nQq1ZqEYTy5JhJ54mtTJm1Jb3/jW4cqFhyIEZP/6LmfAp254CbyIH0e8YT/IJns/cKaRfe4rT//MkBtalv/583pVVeH0LqtO/XHhy9jxfm3K2qsjPe+mcIjm6LI8iCFhJOyjkCd+fxiRAPXoXgQyfICxGvvW/cnkLTI5xHy70AEwjhkefEh74b1MDgeQboFpbdbgjgE4yO9roOhyNreQrIir/H+bkByHbYgQi9V4DvHIwkio9PpQjnKGLN0klG7dZyKFinXdSGxJIXbk+6wa6CGjIANDe325bQHkzch2GyJ5i/L7LelX2ee8lAKmueEqJ8epHNjiq5NKZK9mmCFonZqgNopgTorpGeDeurQN/ViHLohncPfhoSgT2HocB8K2JmweWBHJ6v74tguqIBqsrpSZxqV1plIYduLSFbf3UDfdX+aBpQnBEZEftH2matag5Dm/8hWgW00J45zqz53DUgs8itorjECRqhmVm0SpTaf+ZpL3yUBah5U6X18AYl15iO9rjkTSfvNL43UyFCICxCn3OMA71uuM6Z/XoMQB9HOq5AY772I7XkoktAyhqHJ35f3t8swvK7lII/4tYiVNRNxWr6NbERlNmKR7EKsqe8CG3xavxnx6lczsjW+d/UNrSq2VRtV6yca1SijqoC2VVKdl1pjy9U3QalKL5luhKsNnAH7UEFFeFqg/DU/yBhva6DpqDVYUUXjrCCNs3L91toloF1mAUq7A37x74i/6ejBflcB/Y7LI7u6eKU3jkKmiZPS6F0JGB8BiQS8AVFUxyCh0i0A1/1pWskCYEjy55nzBa66Alk7fwVZO4a8qMpWTGPhpPuvM9r+urkRcfJdQ3oNqHHROumaCrPbxkthTp/MCuTxONg70S3e/hchZaWFGiAejJjbISS0Mgt56AfDP5BcgLSJn0DKPp9iEOdMseSduLcc2EOO/plI8crRiKAK530e8a6lRpYmfqeQQmLSBzMaxAdQWqmq1xqxYhFzXAAjWphwOq5xWnVW66sJDF2TVcLPqwByy7y8MA3BcRahSeVHElTAxGg2i4cH9aBdhkMU/uZ6JP/hJoZoxLGyN87KngLGY68tMwazsw2qkMnGE5Dl3hooXQAMSn4f8SsRR5ZCNEkHklUXR0j2TcR8NBKOS8y2CU4cZzW9+7Jr2+7ZEkBM4WPJdf4o/+8rF7TBEiQEF/M+/wrihf4H+ab+QPQAtyCm77/IDbXkwLcEGKyRYtmkCO/ZjL5GZGk1WGZXB5Ie+hNg59qFd9F88I9BtP58sim6I4eRMlSovVqFITjdFOO2EPltICXhMqWaUcZkygnCF4NSlSgVlDCfVhhhRcURYYxomSa/BqMukjDGGSbDs4w3Ae5OXcldiy/iIeT0zvr7cqyU+1dEIH+UIvohpTUre+IkXE3+GANtu4XOJR1yNpG2dTkK767FFxU8yDfPu6+kk4sgWvvDZBNgWhFtvMs7mTkACddlWyxOwnFoOWjSeCMauXoQERlCiL4BeHH7KalE9RqzN7LVWOW7LN9FBM9d+Ijvy+7zYz3wU2StvoIyJ6PuiZFfiSs+MvAi3Pnz4e7uOSSd+ZMUfkg3AV9EtH4CoPngn6Q/OxwpFx0d4qNAuQplm9ZEA2ti8WWtCuCpgCqUMRtx1Yx4QB+GqsIwGnCcfjAgeniI8NTAcHbtELT+YFSrueiye/+1AU/t1JU8ZU8BMWfDaJKPXHJYYvrKXf2HvLz9e4gyHMBKBfTaLtsTKQomiJlqMJPyQqT3xfV4PgCf9q9Bci3aEEUav2vxRSWRfx6iTdOD1GqRZI2cC6MA23VJOQ5GMEB0fDPKMGQ+WnG8EREe96P5bfdBzqLugxw71K6oXWGBrMc/gG9tXYT4aWjEATckSiX7lddto9gVH+JYBkMFYjU5iSs+UpYAqH7syfS6P4H0J3gn4mPJx13Imt93AzSIoJiN2NqjRH4NjuWqYFU8dGQ3KlJ8ja0iCqu51raNwyyl0gmSqvA+y4EKYFnTcN2dhKdD5dGRYa31USzV3dyAyfm4zGHoklo/7jFVcuHjqYOqAjgXIenCzUC70jy9dkbj/eH+5MbJa9s/5fnIL/SfvFLQ7zj02g5xW2MZioBv8akqLL/JP/DIpX7gOaQq1o9jkNoJhRQY/QywS4mBjKWEZoEaCJsmUcvEDIcI1tcMvWdBC5II8me8uH6iPueOdVLYU53BrYepQvH8ou8PE1WIBJ3l/b9gzUE+Eld8JPPykPbKnzoKx3Q0WaGc87NIslKG3L4svwpKaxJRHlzTMavG/yMw1XqtKOE0/Sqi7yJx2M+VOSEOLtqN4zrdOHY7jt2K47Tjuj0+z32p909jmOOc8PjJG6tPiqbMimGN/O4EfhCcG3qVgHs7ivvK+O7DBvo7v08cFwjgfBvpGPRu4FzEEftj4I7lR7acE13XtlpprkWWsjl5GAlXszPmsq1PXt1JLcZzwEA1hYe6HFWIw/1gkLW/7/0Qorg/gQiDkjT/FmQ9HRlqQ1Mp6kMhdiRT9KzbRKR5DMqySp3BZOELgwxHq44i0fOgAD0LyYBrQppBPk5+vkFxGGQ17ThEQncj0Yat/uXAUFaAz9vfgoR8wkgCyTokN6IOyU7MJCrlpfdWkG1tPlowMPRy+7VJP1Xhxf/AUZ9AKgEjyHKtDcViTH2nuyj6pLFRHeOqdW9N9rWPdd0+tPZPyjVQykIZEQyzDivQiGHWo9SQ0ch+hXV7qGXsr6269qvRvJfyPIlJ4OdofTeJ0GHuwtBpqil5r2pJVCD1DsUUZScSbvuOUol1UZW6FhHu+U1CLcRD/7O/fPrU909bteuJGS9v/wRSx/9BPMKmHOhNaRwNrqNpi2lMZVA1JYLRVFK347mINfhVssJ/G/JMRBHn4CXAc6WQfxMiAIaqxgMgYpnUOA7bHnqCVFcPzaccS7CqcrB2RzuRMNvvyevNv28gk/uyCzGva5HijSRSj1CK6VwBXIXE1WsR6yGIhDX/H+L36AV0GcuASxCP//1Iq+xFSIj0g8j9Wg0F8/rTQna0mmYbiJPpd+b4zs3OjsrN5pi+Z7xja8CgTwX1a4nf1PfZ/608FkPfGGzoPMHRvU3xtTtxbcfTZv7WWAlw+3DsVuzkRkyriUBoGqZVV+wYVgM/RunblZXqQbPWu6bXUFrRUAy4Sdvu90Jz6upx9U9RnK53BR8l5H5GNaaeQnMpInBDiCWazhT9K/DYWrehb6kzLi3YB+sOfDDwqXUzGpei6JixbPuNwD+RuoqLDMVBBiqSTlJzLOhpDlB1WDUES7JmDCQd/k+I7wvE+b2SLIePAWpLIX+7d3GPLPVpqAhYdPT2s+2xZ4htb6Xl3PlEWwZoR420OvoO8CSeU2rfQ+ZqJ5EQ4HTkYVlH6QTq8c71LLLDRkH8GRciN+k2ZA1vl7A/hQjljyIZi+nQ51/xLBIG9i9II+Gdy8hd7PKgbUGiLMsTi8ZT97UOdH9wOym13X66gr5rJwUD83vOxdLXYOr5eLMAIg0VuPYYel5rx0nYeeasXxCksFObcZ0OguGZWMGcjOztiOL4JZL0olU0hXc9vu9di/cgpvckChvNvYhj+ceBKZW9uPpYsrH4Fv1apPULp636xreXTfsN2f5+ce+8twJJDSx1xoE8GweXcN1OAo5Zd0jjIzOWbXeR7L/lYdSvd0XVmcbBoW8Y8WSzCihUtYFdb+GEFWbpd2s68qyt2NHVQXNNXav3bKRLrhuB6lLIH0NCYldQwgJMHH9a1KGr6Xx5FcmubqZdeTGR8U3+JUA70rklZ9jmv980+svRUcJmhJzNiGldVjTBu4YfAn6OZCKCaOFJiBd2K6U1LwEhbbH1aPsQ303PfhtpGa2BRFgWuAFeMFKgAi59V3nrTBEthwRO674Oierkqm2lqGiuxgpb9G7pJNEdl1BW5nPfmaJwnT4SsZdBkbICE1Yj2vJuxOLJBMUDEzNV2A6Sv7EYWYKch2TYTUWsrzrk2f4Z8EMgZlRaIDUkaUX0OIbe+c2/Hg5y/wt1kuau1FwCcuvqKGF5jCy75gCPPHj5bM7/yzIA5+la1t9xaMVfotv1u2Idvc0p25HLYJW9nE1n2t66dsfWnuaaOhBLYD7wJkQx9Jcax3wJeWhKcvzFHAcnPYxRa5Jtndj9/Sil/OZ/DH+9vIJ/X7bPEt9/etu9FzC0byJ058/9zr5NyAN5sW+TOPLwPT6SAytWtlsA/QghjmR4VWYKsSwWIdbKasPzzVU2PJXdRnMusu48drA9hWqjBCpDJLvjxDv7sfuSOEkb7Xils0phWAZm0MKKBglWtfaahvrK5iVvuaeh8b85S66Ju34pKTTgb42dRKyCF5FPGxEBPp3sDAd/AtRSpMfAGCSUGqevcOjSmi1jH+5anGnw0+v9XpTBofAyMZWGym9tQF8/jb9OgPo+3WtHI6sU6qSOrl5s26UyGiJglZ0CPQepplwWtCyStr0DCQs/h1iau0ol/2tIfH9I8rtaE7MdtKsxLIPI2Gbqj5zVHZ0wLqFdNz8hRcE+re1zyF2Kd78Q8gRACnnoXiDbvnqmdy30UOv9Mkg+GJ5C/A9zKT3cl05cbENqGh7Al2LtI36ArMOppBtrWCbhhgrC9RW4totruxIi1hplGChTYZgGyjRAUYfuOn/a6b98EK1i8W1jSbTWMbH1Vzn7rPzWBoD8/vhd3muNdw0KoQ/Uz7zU1YymShN9CKxFuFI7xHY2eZaj+v46rvvTNBzXTSnFi1UVYSccCpiO4xIMmDntwktEM2LxLHt4ySJOO+wIkE5X38ucU4k7GkuJ001sV5PULtGWZhqOnJWomXnQY5FxTb8yAma7dvXViKOqCnlIRqOLwx7DCOL6fjyKEP9F5PpfiUjpJsSJVBT6tsF3rN5Z8jHsIjvFOF1MX0gIpAmvEdIsRpJEJP3a+ySP+B8AvoYUFpUOj2aGZWBYxsCGvbn/Ph+tjgSeDo/bTtPKu4ruNi0E0hg4LCO7jXQUzvxY5h/Bd5bcnmET0m//UAWB/CJTHzbgDY8tgueBnQHLHDcMjZ9GGKlTIRQoTLNSyG8iDpO6EraFgBVrPPoYs/7YuZsiYxt/EqipuiO+bVerssIgD89DaK5FZR6o1xteyvv758j6u2hDhgKkN5F1YwAxNfvS2w0mAMYvvcFfzvsK0pHoAsT7O8bbX5rsDrJE2I6EoxYijt+sYzaX+AZS2/F1CucelIfBnVtjkfLYp0valw/5wsCPMkiegzfPu48/Lb4ck7hrGe6vu1PRedt7e9/cGU9QFTSZUBUiYmVWWB1IzH9F+rsF8Apinl8ywqs4EbmnqUK/U5T8vrz+SQzdOjgNOxgO/bz+3JOXW5UVK61I9LlkT7fu3Bxi6vGVhCKhnqrayAPd7X1t3R19W3s6eteFIiMv6tjPocltPJr7YS7x65BlwrmItRBFnFB/Bu4BEmUKgE2Ip/5BxBHWjGiMJOI43Oq9OklbBpZL3Xcex9kqhqB+2UQv0eC45yGm/siJXxqOQpxrOUIzvwFr5rx3c/r2y/wfoFHaCkNbtNNdRkdsGXZPB51J1z2i0dweNPSLWrLv7qOAc/fGt65LJ+b0IFWA5ypFSMNw4zKVCMcLJsmVovlPRUzDUtBFX/99sbsffrLyHZeQ7BLFftQlE9MHP9F1+EZlTcWJVbUVH3MmNS6LVKhcd///KIqt5Qvl+6fhI34ACRF+GCG/P0nnaMSLHUE6Ig2JPAFgI+vUohWQRn2cyndntWKa+GhtrP3h4+60M0+dBeqroCfswUs6CVlbZ8ifR/wo8tCnmtg5aBvx0YBKlxRr9+2Y1efV1p1AVfVcUqkutE4mN+mObx5h/Pm2brepWHs4Tri2mRcW9jN1epCmsYFHEwl3uZ3S81AQCChMU5WYL+c7rEEwFPnDSMig1JHGXdpxd4w9+UgaDvalm8sBj0dir1cgQ5VnGoZ6MDGs7mP/OygmFHzEjyDVWtdTvIKvDklo+RfwWvq7Q1kAUHwU17glN9D3m9P9j08VUtMxE/GUN2OoioN+cXIqec+2maoncJQRCGNYIXKb3O02VOHzqvuIX40sP85GrKIbd9L0atl7HxZUEDgKtAFgmpWYZiWg6MHYvtht6Z3Cn7CwB5j7J1wrA4vtlGb1ikTF2lXJEyAV6uoQglTXBJgwJUrz+DCWVZoQ0NB/X9/21L9aTuBHj2ZHDqgz7wWKkN9n8o+ncHJP4SZZWrc2nHW8O+bs40/SDiayHu1FhMf1SLON9PfG4rXk2jM3Zv+Bj/gmkir6JYZue34k0iL923ihyEIOwnyBkD9Vp/c30mmq77en47XYmY4Q6WykICi9NADAea0Xe1crOu6iTAsjEMWK1GEGK2H39i4v1jbhXYhHOx1vT3jXpdQcipHAIcdpm2aoXqFwl/bTxJXz7gEGzjO4/PYYO3s1QL1SfNF19VV2yqju7XaI96do3ZFg88Z+ph1SyaFzaghHjCEFwCQjXL968hkfMFAJ4BnEl6D1oxejzrx3SM0/h9wRyg7iiPgL4iS6HL8A0bQ1X372pdrl0977ccRpZDKwd/k0xJxNvG+5nMXuy83ff6B/n/PnSYjQLGXegYWk9s5FcgbaEAKki3yeBWLFfAJp0vswC+k8cxkiAHKfFQU6ZpNa0oqOSYqudlI4TidushcrUo9VMQZl7LYG0XEGZoWGkEQWf6JNei7eniL/LYj/5DjvvZeRTjtroeAQEwXor58d4v1/iQdNg+sQSy9gBQxq6qKkkj24riaVcFm9vAfX0cw5uhYrUNzCUt0JjqqsO9tQxnmelFjtHccfAVs/evGQ5D8GLx0Tcfws8F4bvYvahswR95YFuscIBQNo6hi6V9mR3o16As8hcUAI4NdlY4DrEKFZKoJI1+OTyVpnGrlPtyIZld35AiCP+PUI6T+EhIqK3AyFs7EXd3PvgNRc7Tqk+lrRrk2gahzKGHmPvgLYwcDBlAkkKnEhsiTYjrR8K3uazQiwFEkpnu5du3V4PfXrVM4MmGlISft0YPPsCebfgpZqcVz9fnwh8EhFgMrqMN2dMa/hqWbd6l6qagIcPKuwTtDxFBXtcSbUV/i96Yciy+5+RHkPSn6FOIMSSF7695Ac/HTu+U6kMKUV+DhQo6HVicX/bFZEzkWIPRimIQ6qB5HY6HPegeX03Xu9IM9ET085On9YOxMo3//HINpkOVJAlUEe8eci9/RihvLzpFzsVzvRSaeIea+xY50oM0igshGGzgwvF6soPFthAUL6gxBr54nR/uFC+Ma80/jS4sfSf7YxsMck/2d9Jv3Pw5AQ7ynpC9Pb514xudqNrelQzf4OPkopauoi2CmH/j6RYbatWb2ih6ZxIWrrgwPMf90RY3KognGVlfkVtU3ItKkXgbWDeWY0kgjybqQV9GN4xD/tR6fz/JLvoUzVhZgSnwT+qAzjj30r169FJEwpE0QmIEkhdyHFGdP3xI3al6BvG0D8FiS99KOMbhJUFFm3Z9brPuIrRFv+DvHLDE58BW5XAndLH4OTWmPH2nFTo+7VTSKJMBlT3ufJ70aUyTeR/P89pvW/Me+0ou/7PgsDH0OiaNLJUMGWjtTc3u7Y8eiBLjDTMqgbU0HEU+RKQW93is0bYgOJn3KIJlyOHTueSOHkniORxLIhF2TrvFcG5/1WlNGXX3yc839/AavvXh1f/+C6W+24fbubTCUqDpkCkgX2K0TKlLLoq0NaS+WPOfqfRR7h0z6RUxBBexIltHgeBsYgS4O4j/gm0mziW5Ta5EMp3J0x3N7kkApdOynseBfBwFDp7mXhNcos/94TbdqguADwYRrSgToLBet2pmjrjKMiATAG6uRA0KS+sYIOpejvS6AdzY5tcQ6eVUUwnC31NZMOxzY0M7OhoVgfDQPp2nyHpR+9eMCn6szv4/7zYqkndhRWxOGYjxzKoqXf5zyxRKuA97kpNzb94ul/mHL2lL6H3v1gQpkGRiQEsoZ/SME1KBoG8UraiAS/DXiYQZJd/peQR/xZiIf6PKT7cHgYuywVPeSWDBtI/fl3ES9+aXA17q4Y2LoEa17jJvvQTgpljpoh8ygFlMSeIvgIUUueA1dr2N5lk7JdDF08+BUImDQ0VRDsMuntStDTlaKvxyYUDqYnCLYdUVnffWZ1y5SgYQ52Zw4BTkpr5RDZVFF8AsG0TK1JGu7zP1qFysqr45FsriBwiBW2vnvRny/2vBnP05aaRr/ZMjaZikdjiT6i4UpCwYKSfzmi6Vbu7TuyJ5BHegvxpH8RCaHtCSwD1Z9yMwr+YkTjl058AEfjdiflqR0ynKfQTtIjf5BR6CGyAylPTcGoFTrtSexA/GSZ0V2uCx39rijqIa6naRrU1keJVgRJJmy3u9tZ1NDEeq3ZasC/LqufeE5UmR8d4hgqgFPT9sXFiAPCv+aehsSMC9kxjUg4JYqsX25GzHaUItzorj2pc+fid6/d9HJ4w9ZX2N72GrqwRLPJ68E/yn339lWkNe5P2XPE34bX3DTpTgfJDPwm4mMoC9rVkCg9cqa1i3ZTJW8/BO6iyCi1/QSvIem9OVLQcTXatMAsLTQaDFlUVof1jm3uH487qeLt98W2f/KHh737oahI2KGggLnpX5qFOPbGIcMdIwjxT0Y6lvwr78sJssk5FhLvnwrcqTUzHa3OS6X6xsaTABqF0qA2IkQ/hGz4cByy1t0B/9shvjytfzJS+Vaexh0Z/gYsTjiHgQjvLyJe5/KQKVMrQ4NrPOE/Yq2/BFE0+2jXp5KQQuYoNCC8qVYKXRmxbCMSCRRa7w8CpV3UTd/f5fzzjBNhxwuZxuglYFya/F0Imc9GyBhA2hHFKVxm2uWdhD+Z4ii8wR6OhrgttzpiKSds6dtNU93ourQiXs63k81Rn4iUuO732Dr3c96/ZAU2fsl3C21Wi1hLI+2kUw4WAT/TOhK3dZNCBP15w9qTBmUoCOyW2P1gaEdavmUGoO6HJn8aW5Acjr8CR5oGiY19wRYVdD9MeREeF4ilkprxwRBkqzFLQYWf/DayhvdPrY1RmPytiH8gv7mHAmktPiYCIRMmVdNVG9x2a1/cWNIXPATgD0gjiDcgS4v9nvjZvHK/ZlOZ9/McUccxOm27S8V6JHb/Ssw5BmSZ8X5GMiPLVKjqYOnpuwqUMhhB28AEUgZ7T/qN/ZH41uz1/gy/buABDQ98+ZEE/1rnHhs0eSvlWYNJPH4GxWJwKN67ccDhFCK/H934W21l0e69Cg2LwFAwvVZus6VoA7U1qLcS15NxVAjvAB9S2Exz7mGG/Ts0Bud5o4WK1Djvk8irJLOQdOhKpGFDoX4F6Q6+ewI9iEPvkaR7EFru9zuQpdfwYSjM5ggpS8nsuCGglDEST38K6XD8E7yY/f5I/DT8HYHuXHwRN9y+klCin4DBKkQRlpPY1UruYFgXycR1GbpFWyxN/m4Kd41N4muOqB+9mC/LP3vwjb8uhHSWkhai9wCMTT4DwBx+lN6sGrhEY6xAsrK2Mnotpfc06pCBCW/1zute4HPkSmIT8XPsKdyL1PqTcieDlGa/ccR71RpjfAVGXUhCfmrwRB9lBFBGgGHc2jgya/AbDEzl3e+hgM+9YyaplMOVxz7QdcrHxt9lO+4pZH1iA6A1uK5GGWDAYpTakLfJBu+6DZVYsS1N/goKJ5VMRJwSPwTsTiNj5duUPoN+BhLOu4ncGxj13v88It2/g0Qc9hriN1+N4Ur3Np3TRir70IavXVDoqyZSUvsFsmu2NyJZiy/590ThlNTdgQ4kf6K33z45/d45yFJrZNBg1ISwZtaTbNs6JKeNQHg4BT67kE5DN+Eblb4/a30/fAM0VSBgHnf3Sxe/5X1XzJ304GNr4pu2dVcU6tmXsjXdMYdkShMKBZ3msROf2LhhZc/cI0/CUaRbe69FrPKhyL/EQJx2F1JY2oSR8T6XAkR1hu+zKd1TXI2UpP4IybemVaqEHcR66ESyCLvYI5OtByJ+89XEb74aADdrLIW8CxhAKdKv+E1XFdrFGITsftu20ChxF2kc2cPux3KkbRpakixrkF7uo+OpMyAwuwFzUtXgnn9lYJRf3rsYEaY/5H+Q+Hk4Cvi11ny8siJw2QlHtTTUVocHzLhxXOjsc+iLuyRtl6apx5nHXPCFE9//1Sdq5p79We6p06wIa4CNSddZbbuD+v36gMcspHLvnEE2bELCUutWBaa+gJD5I5Q37y2CTKw5DLhhK6c+FGVHIsrWu5G450rEKtjjJr+QPv2zSgFjtWK2d35hRFO/glRrxYs8xDa5Gn0n0g++UHecR5GyyqvZPSm8aawl1+cwHW+a8qhAg6oOEDylhUTCwd3WX1B0G2YIM1hR6l53IbMRfo4v8et/lPQgV+wyvBwZraFlbDUnHj3h5YceX6u0JtOBI550iSUdNNAydS5HnngF0cq60+L9XUeCehxgeZT6Vyp4d9X2jmmR1jZaonVMqhqDNTB8+CrwhIGQcqhEj+nA4UkVAAkRXTjMkz0e+CGoQ9ZwJUg04T8IWUpdRozu1c+KWAMJVb4T0ZCHIrkLsxGtfgbFwzBtiIC8FalpeA9icmd27iuhTTvhirWOHi30gnK6/3sGiefHoiwOQzGmaAuM4UCDOS5K+JxJWNNrxNGTp7LMcDUl5J3sQrL23oFUM74eiA/yPA0I+c48qGF5dWXoKi3LxvUa+lOu6VZUNzJr3vmccM6HqGloQWu3BphZyQaAOgXf1ujvdlVHp2x3EixpfY213TvQeflESKLUWgt5sIt5BhOI1vsbOvHInysvHBPWiasprblEPmzEGfE3YDvove7Vj990FUYqhRMMgpD9AsSyyc9ICSAW0gokdFYITyCEzsRadcqk+c9/xGZq5qob2zpQOzo3IWGrkyh3cEaauI5XsF8sgqZo3/7TjztuX2VUmcmZqfYt56tIdxDLIDA2SGBCCBUa1iTbXGgwxkYJnTcZ85V27BUduK0xdNLBCEQww7VFvkUPkp//OJLx9jy+UezwP098EE5sGXBxNCs2bOl6rqoiuMQ0OChUMeawo95wxZdqGqfNrqkfj2kF0sNvDKDyS7ybP3D3+4D3ogmoSATGNmO/tom1nTtoilRTF6rEu9lPIIrJtRBzNt1Vp5Js4k4Kia3ehI5v/kvVpTqsE1ci8fly0IXU6t+LZAquYYiR23sMloUjZnwUSTpKE3/A/fCuSyN55B+/5AZ/uM8GiF78CpVX5LSBDnu/kXLH1/casaRW3f0bKM0rK1CgE5DaCsmN4LTJYFuzFkIHQWCS10FOjrbP3jVmo9tbebYKpN6N1qfEF+mxdrxNJuCEDUKHVlB5ej1mrTUqAkBVWASOasKaUYezvR93S2+CjcZzhg453jk6yNJuC1KL/xIiTNOhqQxeB6RPw0WiMWeRbZf3X+DOb3ziZH7462cTDS1zVpz1gbtea9+y7INaa0mVzlpXtsbc/ifOPswh/EF8oXo1ZgzKTtG/fSfb+jqoC0XioJ4C9Tmka3NmaEQD4uBKF+zUIZL5PmDTgpp3sdFqCSC90ktewCFri88h8/g6yvjenoGTcYo0IDkLg9HApYjQSifxFGjRdBAStz3J238MrZ92Z4y/1XxuTRRVQrmzN04juR76FkJyHbj9ZOmioP95CE6FwHgRAE7PWCO29tKPKMueBNSDl1vvWQ1uzCX2Yg9G2KDy7AaUOQrrAO/KqaoAVnUtHFzzD7a4H3EfdHoJZsaTJ5Clnl3o6zWvH9L7sRh4L7KU1ohlvEprePKaCr6T+iS7Nr2UUlKbkY8tJvFlLsG34BsQqoF222BrdDyddZWsVGOS6yJn3Duevq+sCsxYeWX7V0gFpmORO4BwOaIB34I4sDoBNlotIDcv30udNnENCpuv//VOJsOyEuqd9wZCDN3VqJNBhnPmET+ENMX4BOJk8zv2ziLpHKPDgU6VSA2+GPa0ff9z0PdfcNLxEEXO1Xb7IL4M4i8DRhAiR0cI1R6B8uYl+v6bORsNiVX9RI6twRoTGD1Xqwa0fgX4lrb0ZkIU2Ld0GHsdafgBePO8+/zhviXeC4AkJm8LLsLRAa4LfIr/OBclnnLPf9jAeRM5KfXqr9O5o1tjnAdyW+MuvNINK3qgO6VwqCIUmhJcXfn2s6xATZvSfP3Riou3A1jpNr5eGW8fMlTgHMRc7/Qdr4O03TKRR6/d+7wdyWq7luz87zQ2ed/bR0mfaULc7Z17sVp6B5HQhbIdsZdO8f8ZQMJUX6bYlKOUcy6OYRfpgSzwiN/7hBBfpyjuHcg48QwIzoXgDPyMUyhQAwMLbr+D2+NAY7C8Qp3BsQP4CvC8ajJR7zSpfO/rYTJD+Uj7vHxCgLOt1VSoJI4OAMwM03/mOeafQocYS57/nf3pBUjvBwt4MEXFjyPsOFhjTldAnwPPtcOqXkm8TOsIpZMY2HVK80HEev0cRab0Pon01RtHngMGWIYUJHi9AzIwkf57XycrmXxtjDUnfERSlp/++aDj6PYW2hDfxynkUkwhWY4vIKOhBvgDCpj6b0SSfQoTXwFJ19AdTlCFKR4/cMWc73vKI/6QZfMWBOdA5ARv8e/X9AbKKDA52lCeTTJqxG9Hlo2ZHPwDxB8aaSGQ9yydDvwAOEKj1FT1yrPvtr778QX2F/9ukQqDenYad+/SmBcpqIq7QvxXPNs887hk/IJG+h/vQnxv92bIr86816/9v4s4AXthQHPCQg4xBwlLTEN68qVbJXf3tG3g+Xu/kHm+Tri2madvygqA9LCCfPi3GQ4KkHLApNXwhxekk3scJOToImZ6hffvVrLjnWPynVsK7hulQOszyY53Lg4lhHb7QVWQmZCnTO/KKUi+5hE/ydDEN2ohNA9Cc0GFGUhmA8OsRe599jOj0sSsGgWHn6AVIf6teGv6A8QfNiYhijQzM0OjjpuqVp42Qa39Tqceg0E3tawwFEy3NebSLtH4hWCYFSiV0TK1iJ/v38XWuUu9VwaFzPa0uaJw2cb8np0c/3XQVUjJLiiVuP/H7402TWmegYT5OqAo4RsRs3sLe2eQRy8yevp5xOufbjSSuaTW/H8V67vehNZvQhqZDp4+q5Fyx8ogeoedY84r0xMGIYi9AE5XGAJjwGwAFQI3Bs5O0F7jTKMKrEkQPBTMJvLJ7YdhjUEZUbTbS1qaBCaFMarM0SD/BsTUvwPPKXqA+LnwKc8BKMCts4Bj89/UqFkftL4aBJL3pA7HUAS0pmljPyzrypr6+bACTSgjp8z/DcCsHPKn1/+lwL9O0RgTxvJU8KN8Zt2XeOIznr6abhjWysZJDe9A1r8LkRTfZ8mtOa5BPOIfQLTrVRT2bJYMH0HHIwJlnf99vwUQ/vAtxG++Cu+yuRRpu2zNz+lnYiAknwccgTTnOIpS++9ZBkyugu4kxOzM1dCOvFw76CY2TVdUHK4IjPO0uef2d/tB98vfKgpGlCzpi7FYYxjVmIFx2IlXJTYfMQjPqkAF1EhErUaWiV9DujtrOED8NAYjfOHt3gdiB55I4QVhNmkMh7EhVy3psqyXuhRxtzDxlWERihzi1/wgvrkjRmOcyhSk5HLsXVx83S6OeWwb8z8OquKrc07c/k/DuhTJIHwTkihzK5JksBOJLHwIkXSV5LVj9sMvbIqhQNLQycja6ZMMkk8f/vACBkOeth+HCKgrEQEwvIabTVGYq2BjD/QkwdUQMKAuSHL9NMe1TzcJRlUuqQ3R9jk5VoOR3gdlYoUPxrV34aY6scaGCLSER6L1tyP38WZE8wMHiJ9GAeJXIolkhyKmdycSXVtObnZrgMIzGTWwysVIKlyejc2j2RyjXup8ztyV6CmyMnQxA2MJRw/P/yAEzBwW+X1EtBAinI0Innc08vxT/TT3dHFIz8nXTQEJI6bIpjJ+CXGKbUX6yPkjBBsZvdJNhQyheKt34Z9DohVd5ewkj/jTkZkEFzHSvHwFNEWgPiz98NLkNyH5fCSgbQuMYvlGw4HGMGsJROaQdF/AGmthhIeV4bcdqU+4FclozPTFP0B8QR7xLaR5yweQfI8x3ns2ogDvRZ6ptDmaokBUSaE3GMQf/JT9YW52LuDcinG0BcYd1hv69dFu3/0UvpGKaOWxWMEB2fsGML4g+Ytp2QKa9RjEe5gWPG8AJk3m/jXdPQmcVByE5AmyZoyJmMpHFPiJLXgPk98x6DueOiRxZqm33UGIJs7xxHthbI2kJgcRLW0hD+xwUY848944gn3kQiNtj9INlRSk1qRIvBhgd9X8mMEJBDG0VfFaHwbhdMnfEHARIf4QcDsS9uz3n0bVAeIXQhAh/ecZ2MchgFjE1yDdez58Q+qmHZ8LfDilUQ8hlnK1RHF190bd+Lt5yRsDvUTOBrd1lYqta4K3hyvmTu3p/CfajZFr+LsEQpOprD0LpQo+S5Vlaf48oRBBKtP8hQlTkSzBNdVVGQfDJmQNXVnCT/TiI3EBx+AFiBf0Z0jV2vWIl75YkcyziPBpQYoZRmJVXMJoEt8PL96v+zR9D2rc1vEos7jzbqQwg+OV+1rNfejlS5FrOgPxvaSfBxcxRXciRTZPINNvluPT9FYs69uM35z9d/jDt+yW494fkKf1L0UiIA1DfO0i4F8JIje36bHUqx0PAN8w0G/pJ8Stzpm7vmpfeXIvkQ8odJVGde2K97/QQ+qoSPhgQuGDiPct9eVyuJhmLbUNVxAMTS72m3ow8tchFW4xZC2+ntyy22MZWN0XRqr+7va+B+K8W0/utN9iuADRKo8ykKgG0v9uKtJyOoVI1hvJY4mZ7ZWWjt9Xet/LQV4LLqDo4Ieod4N2z0ANBTqh6bs/TmLheJRRdjftsuG2VjZ1/+TYW2s+8/QtOm4d7F2fOu869yL3bQMiPDP3QukAZjxTzW2SbQTThycY4jdf/boWAB5akEatQxEfxAo4F7jtRvsHPd8OXNlPcNOPbo5d89BPnQv/b71uvlyj6pX3mCuo6ulJTHi5ZxtHj51IzZjLcZwuUoktKGUQCE6hpuEyotUnDfab3YOR/0hEy1YgD8JKpBhjqff3BxmY0QfiZDtcKZ73/q6k1OIVWQrcilR63Qn807bdXd5siGrEWYJvf2uREcjF0IVYB1MRL5mBZ1kUIn76/QICoIrd1W1Xgdut6bs/Rv+DNeDOA6NQrH60f1efgOYSe33tr436WKsKOc8M9RUrliM/GxGH7VTEYtgG/AelNo1ituD+jOMQn1OpmAhUBUj1mIl70QlVbeB+UKHfY6CDyv88OOD0wQank4NqG2isOAqzpYFEbBVKBQlFZhIIDtotzgG2DEb+FOKUsLwDm4h45ZOIVi9mxk8A3vSmI45Z9F17YUXAMj6FhMRKRQ1iYp8L/Pi5X+76nPEhVaW1/gASTvOjGiloWA2yLMnzS6SQ4qJX/W/mEX8cEhGI4VkcBQRAkt3RfUeBvdGh584YiRfqUZyAMhvZQz1NIsBlfX+edSfQNdSoq2zTEwtwpiJW2mTSLhbFWDQVaP0noDv+q6sIf2DwKMr/MBTyrJYzoFABaismFk4AaZiTU6mXhk4AKYi7KVpjfTRGKwiGphAMT/E2GPK3ksCawcj/MrKWzh/mF2Tots9vveP5Z58MWsahWqIBw4kqJLTW2+94/oJDtdZfQNZP+TmqjUgOwVp8DSC2zv0sO98h/3Z7Qoz75wJ0v/gbd73nzf7vT0RaRV2COCWvQ0Y856MTmSV40jDPZSAUpF616VrQT+rVGozgiSijmT3czGgCYtUMHQHJjOZyJiK+jxbSfQ8SboCkGyJsTCVsNNOnutUDFSSu+AihO/dqW8a9BYPCVvFg2Ab0vCQ5/Wcg5C/IMx1DUj7QxGw7+8iU/uh0AasGe5A7kHFSR1OkRfcgmLxqza5b+vtiEZSKmqaJYRoYhkIpeQ0CB/Ex/LijK/73gGlcrcW3UCA5HY2Y49PwyO/T6hWAZVQlunZc9o5CvzMWGS9+OSJ1gwi5f8fAklONxLTPQ5Y1I4MCe6tL929jpFaZGKF5e4P4IALPHmojXxJUBTJhdjzgotB6V6JeL+s6ScecehW1dqpo1ZLw6vesSU78u97zp7PPQJP1eZW6/dPfcKu7A+gGJV2gC+e9O57mxyvYGh7WAa8OpcWeQDTh5ykx9qQUxOI2LyzZPLa3L46hsoRXSmGaBuFIiECw4E+vQch3G7DxpKMnoiVl9FWk6OYdZHsHPo9MPHnG+3c+rvS+8yV8SSgempBuwW8lNz5yELLsaCuwvy2Ix3vE5NcJTd+9cZKvpFDWVJRZii90t2ANJec9KEDPRJZZnudJobfEJuv25Ay0ViRUk7LD30lO/Hs/Wt27/3ZhHzFc5NoO6J+vvE5nmpxk7PXAfeeqOP/WoTMZ5BnTtlfohdyRiBUYziyUZ4GdBRnoqzW2kYKdExBTZEhoDZapqK4KYyiF1hrXzR5ZKuWtHANmvgWwA/go8I/0G/NmjwUh4sNI3r2FOPB2AJ9BUkoLQSEFOu9Asqm+SLZeugmZQ/hOBhbJjkeSMDLkz5uy0oWvDnhYMCC50ib+TBIwUGYLYnTscaIkER9HCRpK4UWGDvEONh2O1Sps9mtD2bgqoMLVKCs0Ba2vB/08I0zT3tfwvuXF71GBOZPPeOffkr6CCUezqTvFth6p5p5QHWBStRWzDPXLCThLv6HDoSD6Agbr258kc/UDhklNqNTRfBl0IffdLqr5fQJgC0KWQyixY28gYHLaSdNobqqirb2P/liKZNLGcTT9sRRdfQVL1bbi9bh/6ufbSdx8tTR7Ah45upVEwNUI2T+MjPt6Rmm45OlmHCN7U9ohTc/0D1yIOKa+j8SpP4YUHhWyZBq8m7Uq/YaP+Cai9UbW9saGxPMp3G4NhgWqhhGMsRoJFuETtCUgQP54Nq2VmhDZpLbG1tMXOsQIpc+FGcizMmLyn373poLv//tN5TSPHhne97Ie8q5nBEPi8fRbS5EWXdcpUD1Jl2e3xFjXkSLlaDSatR02c1uqHzxlQvBXt8ZMN4iegCyziyOFN/hUUx0KUROKlPvovIBku5bsvHoccYx9mxI8mFpDXU2EE4+ZjOtqXNfFdTVaa/r6U6/c/Y+Vy7t7UxeT69CIASkDJcTPrvFjZy8aw31v2Jk+8F8Adxuuil/wbGMO8eXHSZPfXyMwG8lB70K8+8XaYlQitQqFQn4HI+vd4UOB269JrXfkIFUEVBV7gfjtyPirzVA0tyEfNhLvz/b/1RhUWl1qZu2NamXkGJR5LrJseo5sd6hhoxjx05/tMQGQS/wWJLN1OmI9vYQ8l30AW0Kn0iICIIEUsjWmXP3mF7fFwqtaZbGulMK0QlDVzCrV3PNy+7i+ncEVYKSmM1gnbS1mP1r20VJZQ9QKlPP0JJAQeisM0TnWFzZzkfj7bylxCqj2pJNSYJoGwYBJKGTFGhsqbkza+hqlBjjWHMD9TMtcEIL+DFlyHAFw4cImtGIn8IU3H/nfhecsGgPi6LseyNZEGpIzw0BHVqV3YQc7ZwtfSe7WuZ+l/Utnp7l5JiOdcQfopMbt85bMRgtKVbOHyZ9A+uL/vczvpZDKzHVIam8PsBrN340jKn9jGBUfRSJDlyEpq1vL3P9gmIM0SPkYMDP95mDCYbSQ1uhKnprTER/UHxBL8sfAX7z/F2jywJbqgPuxV/siP3otVZ0KRGsIVdYTrZ9I9bgZVNRPwLRCoXCqzfCm7YyjsGNb4DXN00BNKMzUmrpyzdDnkL6cQAma32f+9yBOshmUuP7PP240/7Ad9y/TJtZ0vLKm7YuITH03YlJagDE2EAXRsm9GzMwjgB8qzV8vfKappzdiJxNPXxbVinORHnknejfgGSAOCi3WwHA7BJ+LLC+WAJ3O5mr72Tmvctzy6TPRyhwpT1VQYVQAqg5lHuad9h4jfz9iAf0Ib8Z9iVpfkHTWEzRvRzIBU0hEqF+3JsE1Qe2WicsViM/mzd6FegFpGffcnrpoANrlCITks31vKyTcfDVC2o8AnenmNws6juDI8LaO1U7D5sAYx6zRrnRVyvZbd0A/7yo3kTJsyLRyKXYQ8rIMg0Prm6gNRcp5crqRe78VxEdRbsx6MyL55lP+iOcdiMbpWHDdCk64tnkn8FnvoN7rHVSywrTSp5m2MGZ73zvL0Pyyut+ytOI9iJap9bYJk9HomcuRZHg4yjvH1cBSnTKXTD3yC6vstZW15rheVEgN1jNjcGgwKiA4q6bPXnNMRBmNo9A4v2RsQkz9X+I1KCmV+NLz4GoImiBLp9wIgQOhu362u47bJfssKGRN/G5ECJQ6i36kCCAEnz3INhchRU//AGnQMfOx7axN1mMqz7ev/EanBsmjucfQBq40W92B1FQUTqBTcgGm1zZwUG19uefwZ3xaH0pc8+d1Gl2BEHZMKd/1YYv3Xf606EJ++pvnQbzqX0Y6/O4AeiYHq0CI6zfbKxEn3VlyFQf8tpO+mj4uJcq9Oj40eq8TARvX6Or8wWzTGPcfApNtomeHMccO4K2N+C0cRAsUcsOmMPhv8JDGBTFz6sVIclHZ7toy4CDFOY8Cv0aqH2WgSJkG43By9WMzc3PLIyv/O2CbYmnWAFcELIIpO4YI/2lk21r1sGfXSulU5sFQiTeLsgCeRJLm0uPSHGQJ9Rlyw9DLkWVVsbFqzuSaOntuzbhQ0CjLCH0KWab0QTYyUbLm9wmAXYi5Vy75pyEVf38zDcV1Vx3LjQuewzugTA9nU8J/MQpr7mJZU9KGpzcjWSOIQ2Y0YIFucDsnYO+aQ+KlZRgNtq64MKjR2Eh9+1NIdeFa77gnIh2Q34AsXfoRS+I+tPpr6lVzCxiPgPswso5MO5DKm95TGHEkWrEYcUYtRB68TAluWab+MJCYOX/Q90Mr5XZvPeKzfgqHkMSrAN4A1zu/9BM+8dF3sq2h9inTdd+GWJwgYd892eotytBTqpIU6e6MkPoaJKGsFmmE+3e8DlM+bESE9HcYqP23GIa67aj6loMqjMCbyyD+K0i33lfzPxhOqmqnd5IHl/m9WiRM9wxeV19/k8686bd9lJchZRmViq67IyBOk48gjqfRgzIxgrPR7rgdbtdLt2C0t+KqdNXg6gLHezeSfViDmNlbvWtHxWW76L/f3YU4Uf+ACMaPIcufcpdTadiIZv8tMiRlKwX8Hrub+HkYhzjoEohAaoOsEGjLPsHjgU8jll0QIcEDwJ9v/Onvt95y0ek8Nm/WWkS47g10Is/sYArlZSR5JoOVp41l5mPbwcvgQwSxgd+q1ZrKj/+IYzd3seLGS9yu4yYtMPuTcbR+K5pmxMp+Frg7nlq7sDoy752uWIylPCevICnrGeXqz0coy/bzNH8U+D3SbKBcpJCMu+/jSe6LnhmgzCNI5t0PKdb+Oh+KVfY258Pdf2uuxTCuBX0yo5WDn4UGXgTzB/1L3nvnxMcudcwxvZlPnJVhzEO9bkyuC0ZxJW7NXl/I3G1AsikvGcaxtSLOnF9RYPbbHiZ8mtzjgZuQLjYpuXb8FFkTOwBtoRPTX7keSbX2XzQHWa58Bt9AC/+5XHX84qLHsGBhObVkxeF5+xXwce8YC5Fuh/f5n2Bgwo8nAHKg4kkqPpPnJzGUafYkIk5FMLj1bfMqO06YbMTH1/QYCbvTjKecs4MzaDIqpyC9KQbLB0j3VvwiRYgPwyNIjIHmSqkIINp/IfDE5sZ4/mdHAe9HCkdKIr5OOCQ2dh/S/1zb7U68N2qEW2qkR/2oJs5sQ8Zq/xJ4NTrnd+y67HKqj3i06BeGmkaTfoh9QqANsRbOpTw/wEYkDHYnPk2/pwlfAIcgS5p0YtDZyCjq67xjTcNAwmT50tJElk4K6WyZEWqDkT5/m1ESAhqxqMYgzsZm77j6keXVz/BCp4FggRBke9YA6/7aT/P3rRAL8QRcfYJTEZwOVI3/wws9Lbe9sFi57p9PeuVHbU8e+gnG/v2HuCk2IMuCH1G4R8ZW5Fm9CZ8/oUAG4rDIrxETLt2XrxDSDrhC+5+EPKxrDtkS2uLVis1FxlpfRolZhChwupL0/HsziTVdSieccagu3OQOjNBYjOA4lFlORWVB9CCa6hfI6LEUOISrVmAd0ZreZjxi2kaQ4qK1AN2nzR8gALpPG7gWrn4sZ9Dna8iSp1Tyb0JGWv8lczB7n/RpbPNe/qzAtHn/LCK0QCzAZRR/nk5HlMFNBT6rQPwlhyEaeTNiJazDM62vOn7xaAmADqS/xd+Q8HPI+51FwM5UIsXmddvzU9YHaKDweacQf+iJ9J/TECv3crLPkPdNhTY5V5vmxf+Zc/1HgccXHvNOjn36NhBB04lw5nCyfpLnvM8W4fOZFSI+DN80Xu5djEIOuPWI06INqYI7kQHdSNUZwHX/aar43Fn9kSo3GvsB5eYOKEVqez/xlR2+huUabXfh2N3oZCtm1RyUEWUYFkAMIfstCPkznWwq6zMdw6LITMMPILkPAUQofhpZcxckez66T5tPb3vmz51IGK2UOM5qpODqr+k39iHigxS2/Bpp6+3PVT/Ye20ct+QGtonguw8R/IUyKC2EbCbg+LT+GKRF1lu866UQZ+dGxIL6FSJMRyQAbj1M+XP6E0gRWaaQzHVdNq/djuu4KMnYOgQJCU5BBEQ/ooGfQ6nVqXWbXO96vAmp3juSwR29hyNLisXhyePSz6GDPGNPe+ee7qTUid8RquHWw4uv7Msiv8/jvxrxJJ/t+9hFqgC/hni+NRIvP8Lb7lSkE0+dG+8yzFjbez+Q6usJnFLxaGLRsSvR6jiKNggpYMJrTaApQmhqNcnXetBJN7spGq2TkkNRHrR3Y3+BOJxyvLc+4geQRJMvkesFPgppK3aNd2P8SHuzZyLr+/Q1tCvrn6K3/UQQwfkQsjQqhhhSXXgD6GfSbpt9jPiQneKEdz0mI8/bRryc/2Q2KrAZWdt/H6nEzK+72MRA7/7liOD1WwsR7/p+Hmkg8zEKeLnLRb7mLJBZOAGZPXGR97uNeceVBNYpQ91sJJOPOlp/FKXewdARhDTmeddvWUYYSQp7nCKZlMW0vR9lF6n44v3nI/HXqYh5/DtkttjGAl9TwBiNcWjE7T2vqnP1NRG3v2bWmEo3GjQ26nj4HueVwzbortq5KP0GYApaRUArdArtJlDKAnNgCz233ya5uZfkmk4S63vibq+ljWBzxAiNRVnV5Z7iUqTaL2daUZpYPk1+IrJuLdbnYBHS6XclQvQjkLDfkciyJoI80NciFYtp8uPd5C8iSUzpnno2ko//IuLsuQ9f5eE+SHx/uM9EzPI3IML9KcQ8dSHH6QeyJHwH8mxN8M77P4i5vQHgS5ErQG7qT5Aq0MHwa0QAxGDg+v8971qMWYZRuOC2efnEDyOFYx9Hlh/FPfBK0b95e0/Xn+/fXNHdO8NL8ysV7YhgeXrR0u8P844UOKRyv+Ajv4HEXS9BNNhf8MWSC00gnWa0Ms/YPCmhjX8opQ41s+ujFEo/Tir4e3f9tPVue8PBKpi8FKfzbLd1U9jt6QIjiIpMwIhOBf/oIYWDUkt1wvlvbFnHwv6nq5JGYPxRKOMY0AcjzplS19DfQogH5JLKR/ww4uC5eoh9dXk3rQIxzQpZWV9FLCU/+fG+MxdZTkSRJdZqRIvlZNfti8RPo1i8P41MvD838qEQk74RIf9mfM+VR36QQSzfY3CTeRNCmiWQJf9V7yzoMFTIcxJCtLaDCI0EPrNz85n1pCpNEMH8ScRKG9w5LcRn418fxt20lfHRCKYqi3pbkLZpS/Yq+WFAC+9MU8w0CvT3B8CR8tgqr0HHBQU26UHpFUAbWh1MSk9z21Om/VIfut2WvOjKQzCqZvtTJV8G3h46rP7lbV981nW21xBouli5fWtrEc18KpLkMFRL3HbElHwMihIfssUd5bZpykd6NNkdINGBwbLd8rEvkz4fhYRAmvh+DHX+45fc4Pf0H4pcu8GaZHYi7d8eByF/AeLXI52oT0Li+I2IwE0iIbxXkNyURWhad7yhhv6xwVrEsvsgxZ3eAqWI72xjw50P0P3qRoKWyYSKCEGjrHyu5xAlu32vkx8KD/YoRvo0fLXxX0a0XkkLE3dzEvv5XnTMQQVrMepPBjPjyPs5Ytq5yoCuv9Rhtw5Qsp9FTMfBbtS/gCuA9oyZf+r8/Dz+OsSUHE6Ow4BLiKyF22BgaHDLvFwitCzef8i+u+ETABch+SDFEs5eRiIFkhyUu1Ul4pC+Cum0WzvIT3YhEYqf9s6u+veu6eHr0HyFoRJtlMLu62fj3f+gffFyUIqgYTChIkKgPPL/FLEy7NEk/7ATYYYiuh8FJtuuIdt3f3BoMMYHMQ+NYC/tQztJtJtMh/H6ESejCxC6Jrf3pk+T/BbR2GcV+RUHcfC1o41cTZ+bhfYpBs4qGA4WIsKvIPHhANlLRNr38VGkrDvt+baRMNwNZMdg+TEFcQq+hfwGJYVRA5yN5nB7V/yvelroEqVUCc+upu35ZXQsXQVI8+2gaZRr8u9EwotD9losF6OdBTcAecQ3EPl7AUOZS34oMA8Ko2Muzqs2uJnkoA1IkgUAf5iZWw/xWOJBLgq/hV7dsx34LmIqTijwC+uAf4CmsuFJ369mWoOfjJiPx4/CNVuHPHgryrhuA+CfNPx6w4KF8/za/2nEQXs44lisQWLezyOhV1mSZrX+JMRZeHGpv5eGhvGtm3uuTUwOquj46OARZKWI72hl5zOLcVM2ylAYCiotC6M88qfL1Ucdu5386UuBhGCuREzmGZS75AgorFlRcPpwt29BBepBhR7XrY2vmfOe595vbM/fpQG498X/zLHB+VSoqseQeuxvMnDyzv1aW6srap8DMe2PQjz6JyAPVTOjMzyvHfganPyYOLEHav0ipA+RHe6Y8G/3ehUCCxbO44PHL04PLu/VsNB7DYYg4pkvm/gAjta0t8WUXtdNdNxQCWSazuWrie9qQxnyXFZaFpWBsii3EBFUcYDRNPlhz5G/GfGQl90ExA8VVlhzKnAbW8FZ1quqrc2qcecYO2btOOJdrn7uF7VKu85RSF5BA7LWe/j++J1rL4+82zWxbkG0v7+KaCXwB+2GHMOMnYTkmc+n1LqC8vBH4M8lEt9CNNnpSJy3Hll7/hNJYhmtacb7HW4aJL23WHdV7xvTGV7thLdvjeNqnO4U2tUZUheCm0jSs+Y1tOOiDIOIadIQDpVj8m8EvoI3kGZ3YE+R36L8EuAcJHtdkr0uVsggOMHEtDoqUOpzYFwUqtT3VU9UD2jHORbFZ8hWXznAM03GuA89kXh4+RmhC7s0+mtIXsJhyAW+fdxLN7zQc/r8E5CssEOHdYBDowfxKyRgSOJPQxJYrkDi/n7v0CWIMP0+e66ZxT6DPOLXIJbZdO/fcSUe+vXIkjBfQE5kBFEaUxlUBEz6o9agxEcpnHiSZFcPoIhaJo3hEKHSnXxbkRT4f6bfGG2tD3uO/NuQSsBvUN4II1Cw46UEK+7uoW+HQ6DCoG6qRd20oKpqsapC1cYbEj3Oca8+mPgA2qxHRfwOHBMJ4bxfoa5/NHFf6tTQeZtMzE8DUYWKYfQne884Id2pZXcRH4TABf0cecQ/FVmanEBhJRZFUmF/i/QSeL3iKMR3Mp/shGEXEa5tSAr6I0jG5Kt1PbgdVfR5n5cyMXoATAUTaqKxnZOrEihqB13zGwrLMqkLBagPh8rx7i9HnMH34HkVdgfxYc+R30G0ahDJaptQ6he1Axv/08/W5+MoU7jQtjqJYfZjRQzMkMJJasPud6dghlGF+x9eDtxrYPz7P4mHiaiKVERFupI6gWP0cWmgVvUknd0zgTeLCsRheD8+V1Ee8c9Elkczh9hXhHIcpv97aEEsn9Py3jeQZ7oCceydjVSJ3jZ9K795ZhavWA5LkKVU2dDg1gcDt/Y2R/7jaD6KLMfylVkcrbeYodDjDYbREoiEz1Wlmfp9SPTie0gmJ7D7iA97gPy+oRe9SPrvE4i3/wRE0zYyiDPNMKHx8BAbn4xhx7L907WGVJ9Dss9r0W8EUKpo49MWxHHyN2BDTPclYrrPAiwc2m/f0L7wkvE1P0NMwpPZfcQ6EVm7F5oINAsJTQ1FfBBfRsduOsb9AXOQxJyhYCLX9RuOwUnHvcLnF83gh0pzMKVWj2aRBP6oXL5Zu6h7e9v8uqcQYX4Y8gxrJMrwKrAkfNiUNaH2zjlaqWay7ccKIV0WvADR9pkMzt1JfBjpAIpiV+m2gS3IjCNyhtwqxKF2sHcBz0KIUVvoCO2YZvEtXax9pM/3vgkqiFJBUGGp3lMlZfGmEPNQIZoiBdyXdPWH3jKhLmxr/S7EIVhup6JS8BqSt768+rEn/Vo/hCSrXFvCPmJISulv4fXn7ffW/OchtRXlmu9POAYffGk6hyjNlxFSDhXFcZC8lFuRKs/2le8bT8hXo0/WJ5PJdHXbO9l+3bepnDbhSCQTcD4iJBSi5bciIcrHEA/wNoCWpYt4cPEPUG7umiJ59OCzPIaDPWX2475UhWpJoBqTIFKyHcmaehZ5kM9EymFzJbqGQFQx842VtK5M0rnRxrCqUWYtEPTSfMuSYfla3QJagoYKru6Nb5tWEfoeku13I+IvGE3swGvllYcZFE53LoS/U37P/f81LEdi+EeV+b1TTJerz1jMZ/99JCsQ38kZiMOwDlmWKkQhtCGpvY8jfoOVeOSeeetW1r8xp0p9QD/B3p/9nsppE0BM+I8hSWJNiKDoQqyEDu+3MGMpnr/vKpb2viVN/JC33+G2oB8Su5P8CtFyCnG8JPWWEHpLVjub8zvRPZl20HcjYY0fkFsqDBqiY0yiYww6NwZR5hhQozLfLt0H/hvAjmfa+phWEdJIVd4jjC75O4H/R4E2W0gNeHMJ+/g3UgjUAa8/re/Da0jbshspLUPPj5M7K2lo6GZtWzXfR3xRzd6rCiGnaGattyaranuU62KHo2gjayQ05zUivuPGsQN+6Og516er0RNIBKLgDVt5wwUkmyqxehMgVbIXIinHWxE+7NwdF3HUye8z+TWSRvkFxNN/E1JllYHzZC2QsyRYhqRq/pB0Gq2CVFyz+oE+WlcmMcwqUKMy6KIN6bN+E17Nd00gc3MjjK7nfyPioPpjkc+HSt1MItr+K3ijyA+AO5Dw8aeRnI5SEQecyTugTcRGeg6BF09XOMEgTiBEbMx4I9DX3YA0Im1CHIkaEeSvIaZ6CuDK67YPEAClrNmDixal/2khtQqfQSwaCyH9n9hfyJ+HFxDZdz1Sz30/YsrUIhrwT0Bn3iTc1YiZ1IXiErtfVy6/q5vV9/WSioMRiDJCV4VG0iW/i9TSZ/r7XziuJv3PYyjNI6zJxpW7EbMxQrZvfxdSkfUnZHnjQMFc/sXe56fmvZ9EyP5bZGx5pnfY61XrX7twXnrdH0MyNtchz8sxDF263YZcyzaQ+nwQ4uahDjgh0Nd9JkLEyYiFkeZLAtHK/0YalrwynHPxEd9EegN+i1wL8Al2Y8fi3UX+JqQN9WneRTMQL3q6YkYhpHkJWJi8bQ7W7KV+AbAO+IgZ4G9bXrYvXfMPLrOTlWEjEEEZpTY/KYq1SPuknNFSF2WJHwHexdBm+HpE+9zn7TNBNpYf9P4fQx60jGYv0tjzNcTieRfSAkohdezPIGvOdfhMndcr8dPwCYAk2dz3c5Bl5lzk+Qsh19FBhPCLiNMupyItj/gBxPl8LeKArilyCJWItTHbe72Pwk1sSsWxSFco/zP3FCIMuoa1xxKwOzX/BKSDjT8O6lfZOZ66AgKgc8Pj5l8W/Sr4mJ2scYygulJmWo8Y2/F1H377Smna0z0uU8n3BgbP/d6FmOC/QgRIycMj8omfZ/G8jPQdSJs2MfKcPa930vvhEwAgVuStyEiqFkRTNyLPdx9CzDUUdramEUByAr5Maf6XNE5C1ucjIf/h3nFrRFk8QHak/G7D7iL/TsTUvwMZsHgeEjrzpznVIppuG16LprQAANBrpzLlAyYr73Xb2tcGrgf3RUSyTySbzQVClDAipUsxC2qQtVtHmvh5aKFwXn8H4gRcgDT3zAzpGKpN92DIEwAOkgY8YJsDGIhrvc48PiHQhywbV5fyvTycgHRxKof4IM9B5whP5WGELyaiUJ73zgXYPWE+2L2aP46UWz6HxEe/RW5RRQDJX5+H9CC/Fx+h1EHrfSW67g7Es/sbhJj55I8gQuE0xGkyneLx2ySDewv/iTgcz8ATEkg89n4kHptDzpEQP40D5B4ZCpH5x8cvyfn74wvnDrWbExHHXrn4O3mTeoaB1xD/xQDsLuLDbkrygYKJPjORLjgnITH+BQiRxiOC4qfA+uA7B2rj/Dr9QWCS7RdwCbIeS7eNjiFm1A+RTCrXr/nzWnUFkEy8MCKBu8gzwUeD9Aew9+Fb81+OLB1KdSolkPD0F/As10LhvqHgc/rlYHeSPo3dRv7MSeQKgeMQx8YiZOpIAiFsACGXU4j8Q6GIcGhC0kAneX9vRtbVmVbH+WZ/KX32D5D+fws+8lcgUYNrEQugGDf6ECXye2RZm5m6MBzy703sdvLDAAFQh5jefYW2HQ75/SjDSqDImv8AXkfI8/aHkKjUlUhkaoL3Xro//mJkff4vckdr73fEB/j/ScMdJN/1JlgAAAAASUVORK5CYII=" alt="" width="48" height="25"><strong>storno<span> .ro</span></strong></a><p data-i18n="footer">© 2026 Storno.ro · Furnizor privat, fără afiliere ANAF.</p><a href="https://docs.storno.ro/agent"><span data-i18n="help">Ajutor și documentație ↗</span></a></footer></div><div id="copy-status" role="status" aria-live="polite" class="sr-only"></div><script>
+(() => {
+'use strict';
+const $ = (s, root=document) => root.querySelector(s);
+const $$ = (s, root=document) => [...root.querySelectorAll(s)];
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+const fine = matchMedia('(min-width: 761px) and (hover: hover) and (pointer: fine)');
+const ease = 'cubic-bezier(.2,.8,.2,1)';
+const running = new Set(), cleanups = new Set();
+function animate(el, frames, duration=480, delay=0, options={}) {
+  if (!el || reduce.matches || !el.animate) return null;
+  const a = el.animate(frames, {duration,delay,easing:ease,fill:'backwards',...options});
+  running.add(a); a.finished.catch(()=>{}).finally(()=>running.delete(a)); return a;
+}
+function enter(el, delay=0, duration=480) { return animate(el,[{opacity:0,transform:'translateY(16px)'},{opacity:1,transform:'none'}],duration,delay); }
+function doneAfter(a, fn) { if(a) a.finished.catch(()=>{}).finally(fn); else fn(); }
+function visual(el, host=el.parentElement) {
+  const r=el.getBoundingClientRect(); const clone=el.cloneNode(true);
+  clone.removeAttribute('id'); $$('[id]',clone).forEach(n=>n.removeAttribute('id'));
+  clone.setAttribute('aria-hidden','true'); clone.inert=true; clone.classList.add('motion-visual');
+  const position=host.style.position;
+  if(getComputedStyle(host).position==='static') host.style.position='relative';
+  host.append(clone); const h=host.getBoundingClientRect();
+  Object.assign(clone.style,{left:`${r.left-h.left-host.clientLeft+host.scrollLeft}px`,top:`${r.top-h.top-host.clientTop+host.scrollTop}px`,width:`${r.width}px`,height:`${r.height}px`});
+  let ended=false;
+  const cleanup=()=>{if(ended)return;ended=true;clone.remove();el.style.opacity='';host.style.position=position;cleanups.delete(cleanup);};
+  cleanups.add(cleanup); return {clone,cleanup};
+}
+// All original text stays in the accessibility tree and keeps its layout footprint.
+function type(el, delay=0, duration=480, cursor=false) {
+  if(!el || reduce.matches)return;
+  const {clone,cleanup}=visual(el); const text=el.textContent; el.style.opacity='0';
+  clone.textContent=''; 
+  const start=performance.now()+delay; let raf;
+  const finish=()=>{cancelAnimationFrame(raf);cleanup();cleanups.delete(finish);}; cleanups.add(finish);
+  function tick(now){if(reduce.matches){finish();return;}const p=Math.max(0,Math.min(1,(now-start)/duration));if(cursor)clone.classList.toggle('motion-cursor',now>=start);clone.textContent=text.slice(0,Math.floor(text.length*p));if(p<1)raf=requestAnimationFrame(tick);else finish();}
+  raf=requestAnimationFrame(tick);
+}
+function count(el, delay=0, duration=480) {
+  if(!el || reduce.matches)return;
+  const text=[...el.childNodes].find(n=>n.nodeType===3 && /\d/.test(n.textContent)); if(!text)return;
+  const final=text.textContent, match=final.match(/[\d.,]+/); if(!match)return;
+  const value=Number(match[0].replace(/\./g,'').replace(',','.')); if(!Number.isFinite(value))return;
+  const {clone,cleanup}=visual(el); el.style.opacity='0';const node=[...clone.childNodes].find(n=>n.nodeType===3 && /\d/.test(n.textContent));
+  const decimals=(match[0].split(',')[1]||'').length; let raf; const start=performance.now()+delay;
+  const finish=()=>{cancelAnimationFrame(raf);cleanup();cleanups.delete(finish);};cleanups.add(finish);
+  function tick(now){const p=Math.max(0,Math.min(1,(now-start)/duration));node.textContent=final.replace(match[0],(value*(1-Math.pow(1-p,3))).toLocaleString('ro-RO',{minimumFractionDigits:decimals,maximumFractionDigits:decimals}));if(p<1&&!reduce.matches)raf=requestAnimationFrame(tick);else finish();}raf=requestAnimationFrame(tick);
+}
+function roll(el, text) {
+  if(el.textContent===text)return;
+  if(reduce.matches){el.textContent=text;return;}
+  const {clone,cleanup}=visual(el);el.textContent=text;
+  doneAfter(animate(clone,[{opacity:1,transform:'none'},{opacity:0,transform:'translateY(-12px)'}],180),cleanup);
+  animate(el,[{opacity:0,transform:'translateY(12px)'},{opacity:1,transform:'none'}],180);
+}
+// Copy success is tied exclusively to a successful clipboard operation.
+$$('.copy').forEach(button=>{
+  let timer;
+  button.addEventListener('click',async()=>{
+    const code=$('code',button.closest('.codebox'));let copied=false;
+    try{if(navigator.clipboard&&isSecureContext){await navigator.clipboard.writeText(code.textContent);copied=true;}}catch(_){}
+    if(!copied){const area=document.createElement('textarea');area.value=code.textContent;area.style.cssText='position:fixed;left:-9999px';document.body.append(area);area.select();try{copied=document.execCommand('copy');}catch(_){}area.remove();button.focus();}
+    roll(button,copied?(document.documentElement.lang==='en'?"Copied \u2713":"Copiat \u2713"):(document.documentElement.lang==='en'?"Select":"Selecteaz\u0103"));
+    $('#copy-status').textContent=copied?(document.documentElement.lang==='en'?"Command copied.":"Comanda a fost copiat\u0103."):(document.documentElement.lang==='en'?"Select the command and copy it manually.":"Selecteaz\u0103 comanda \u0219i copiaz-o manual.");
+    if(!copied){const pre=code.closest('pre');pre.focus();const range=document.createRange();range.selectNodeContents(code);const selection=getSelection();selection.removeAllRanges();selection.addRange(range);}
+    clearTimeout(timer);timer=setTimeout(()=>roll(button,(document.documentElement.lang==='en'?"Copy":"Copiaz\u0103")),1600);
+  });
+});
+function indicator(group,selector){
+  if(!group)return()=>{};
+  const bar=document.createElement('i');bar.className='motion-indicator';bar.setAttribute('aria-hidden','true');group.append(bar);
+  let previous;
+  const update=()=>{const active=$(selector,group);if(!active)return;const r=active.getBoundingClientRect(),g=group.getBoundingClientRect();const next=`translate(${r.left-g.left}px,${r.bottom-g.top+3}px) scaleX(${r.width})`;bar.style.transform=next;if(previous)animate(bar,[{transform:previous},{transform:next}],180);previous=next;};
+  update();new ResizeObserver(update).observe(group);document.fonts?.ready.then(update);return update;
+}
+const billingIndicator=indicator($('.billing'),'[aria-pressed=true]');
+$$('[data-billing]').forEach(button=>button.addEventListener('click',()=>{
+  $$('[data-billing]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
+  $$('[data-monthly]').forEach(el=>roll(el,el.dataset[button.dataset.billing]));billingIndicator();
+  $('#billing-status').textContent=button.dataset.billing==='yearly'?'Prețuri anuale afișate, cu echivalent lunar și total facturat anual.':'Prețuri lunare afișate.';
+}));
+const tabs=$$('[role=tab]'),tabIndicator=indicator($('.tabs'),'[aria-selected=true]');
+function activate(tab,focus=false){
+  if(tab.getAttribute('aria-selected')==='true'){if(focus)tab.focus();return;}
+  const old=$('.install-panel:not([hidden])');let ghost;
+  if(old&&!reduce.matches){ghost=visual(old);doneAfter(animate(ghost.clone,[{opacity:1},{opacity:0}],180),ghost.cleanup);}
+  tabs.forEach(t=>{const selected=t===tab;t.setAttribute('aria-selected',String(selected));t.tabIndex=selected?0:-1;document.getElementById(t.getAttribute('aria-controls')).hidden=!selected;});
+  animate(document.getElementById(tab.getAttribute('aria-controls')),[{opacity:0},{opacity:1}],180);tabIndicator();if(focus)tab.focus();
+}
+tabs.forEach((tab,i)=>{tab.addEventListener('click',()=>activate(tab));tab.addEventListener('keydown',e=>{const next={ArrowRight:(i+1)%tabs.length,ArrowLeft:(i+tabs.length-1)%tabs.length,Home:0,End:tabs.length-1}[e.key];if(next!==undefined){e.preventDefault();activate(tabs[next],true);}});});
+// Native details changes state immediately; FLIP translates displaced siblings.
+$$('details:not(.mobile-menu)').forEach(details=>{
+  const summary=$('summary',details);
+  summary.addEventListener('click',e=>{
+    if(reduce.matches)return;
+    e.preventDefault();
+    const followers=$$('details',details.parentElement).filter(d=>d!==details);
+    const section=details.closest('section');if(section){let n=section.nextElementSibling;while(n){followers.push(n);n=n.nextElementSibling;}}
+    const positions=followers.map(el=>[el,el.getBoundingClientRect().top]);
+    const opening=!details.open;const children=[...details.children].filter(n=>n!==summary);
+    const ghosts=opening?[]:children.map(el=>visual(el,details.parentElement));
+    details.open=opening;
+    positions.forEach(([el,top])=>{const dy=top-el.getBoundingClientRect().top;if(dy)animate(el,[{transform:`translateY(${dy}px)`},{transform:'none'}],320);});
+    if(opening)children.forEach(el=>animate(el,[{clipPath:'inset(0 0 100% 0)',opacity:0},{clipPath:'inset(0)',opacity:1}],320));
+    else ghosts.forEach(g=>{g.clone.style.display='block';doneAfter(animate(g.clone,[{clipPath:'inset(0)',opacity:1},{clipPath:'inset(0 0 100% 0)',opacity:0}],320),g.cleanup);});
+  });
+});
+const menu=$('.mobile-menu');
+if(menu){const summary=$('summary',menu),nav=$('nav',menu);const close=(focus=false)=>{menu.open=false;if(focus)summary.focus();};
+  menu.addEventListener('toggle',()=>{summary.setAttribute('aria-expanded',String(menu.open));if(menu.open){enter(nav,0,320);$$('a',nav).forEach((a,i)=>enter(a,i*50,180));}});
+  $$('a',menu).forEach(a=>a.addEventListener('click',()=>close()));
+  document.addEventListener('click',e=>{if(menu.open&&!menu.contains(e.target))close();});
+  document.addEventListener('keydown',e=>{if(!menu.open)return;if(e.key==='Escape'){e.preventDefault();close(true);}if(e.key==='Tab'){const nodes=[summary,...$$('a',nav)],first=nodes[0],last=nodes.at(-1);if(e.shiftKey&&(document.activeElement===first||!menu.contains(document.activeElement))){e.preventDefault();last.focus();}else if(!e.shiftKey&&(document.activeElement===last||!menu.contains(document.activeElement))){e.preventDefault();first.focus();}}});
+  matchMedia('(min-width:761px)').addEventListener('change',e=>{if(e.matches)close();});
+}
+const header=$('.header'),progress=document.createElement('div');progress.className='motion-progress';progress.setAttribute('aria-hidden','true');document.body.append(progress);
+let scrollPending=false;
+function scroll(){scrollPending=false;header?.classList.toggle('motion-compact',scrollY>32);const max=document.documentElement.scrollHeight-innerHeight;progress.style.transform=`scaleX(${max>0?Math.min(1,scrollY/max):0})`;}
+addEventListener('scroll',()=>{if(!scrollPending){scrollPending=true;requestAnimationFrame(scroll);}},{passive:true});addEventListener('resize',scroll);scroll();
+// No hover work on touch devices; one scheduled update per pointer frame.
+const hero=$('.hero'),panel=$('.hero .product,.hero .terminal');
+const glow=document.createElement('div');glow.className='motion-glow';glow.setAttribute('aria-hidden','true');hero?.prepend(glow);
+function pointer(el,callback,reset){let raf;el.addEventListener('pointermove',e=>{if(!fine.matches||reduce.matches)return;cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{const r=el.getBoundingClientRect();callback(e.clientX-r.left,e.clientY-r.top,r);});},{passive:true});el.addEventListener('pointerleave',()=>{cancelAnimationFrame(raf);reset();});cleanups.add(reset);}
+if(hero)pointer(hero,(x,y,r)=>{glow.style.setProperty('--gx',`${(x/r.width-.5)*40}px`);glow.style.setProperty('--gy',`${(y/r.height-.5)*24}px`);},()=>glow.removeAttribute('style'));
+if(panel)pointer(panel,(x,y,r)=>{panel.style.transform=`perspective(1000px) rotateX(${( .5-y/r.height)*6}deg) rotateY(${(x/r.width-.5)*6}deg)`;},()=>{panel.style.transform='';});
+$$('.plan,.outbound,.local-item,.numbered,.feature-lines>p').forEach(card=>{card.classList.add('motion-card');pointer(card,(x,y)=>{card.style.setProperty('--x',`${x}px`);card.style.setProperty('--y',`${y}px`);},()=>{card.style.removeProperty('--x');card.style.removeProperty('--y');});});
+if(!reduce.matches) $$('a').forEach(a=>{const node=a.lastChild;if(node?.nodeType===3&&/[→↗↓]$/.test(node.textContent)){const arrow=document.createElement('span');arrow.className='motion-arrow';arrow.textContent=node.textContent.slice(-1);node.textContent=node.textContent.slice(0,-1);a.append(arrow);}});
+function heroSequence(){
+  if(reduce.matches)return;
+  enter($('.hero .eyebrow'));const title=$('.hero h1');
+  if(title){const walker=document.createTreeWalker(title,NodeFilter.SHOW_TEXT);const nodes=[];while(walker.nextNode())nodes.push(walker.currentNode);let index=0;
+    nodes.forEach(node=>{const fragment=document.createDocumentFragment();node.textContent.split(/(\s+)/).forEach(word=>{if(!word.trim()){fragment.append(word);return;}const mask=document.createElement('span'),inner=document.createElement('span');mask.className='motion-word';inner.textContent=word;mask.append(inner);fragment.append(mask);animate(inner,[{transform:'translateY(110%)',opacity:0},{transform:'none',opacity:1}],480,50+Math.min(index++*50,250));});node.replaceWith(fragment);});}
+  enter($('.hero .lead'),350);enter($('.hero .actions'),400);enter($('.hero .hero-note'),450);enter(panel,500,320);
+  $$('.hero .metric strong').forEach(el=>count(el,500));$$('.hero .invoice-body .line').forEach((el,i)=>enter(el,550+i*50,180));
+  const state=$('#anaf-status');if(state){const {clone,cleanup}=visual(state);state.style.opacity='0';clone.textContent='● Trimisă';let timers=[];const finish=()=>{timers.forEach(clearTimeout);cleanup();cleanups.delete(finish);};cleanups.add(finish);timers=[setTimeout(()=>{clone.textContent='● În verificare ANAF';enter(clone,0,120);},550),setTimeout(finish,850)];enter($('#document-status'),850,180);enter($('#spv-status'),850,180);enter($('.hero .receipt'),900,180);}
+  type($('.hero .terminal code'),250,480,true);$$('.hero .output>div').forEach((el,i)=>enter(el,730+i*50,120));
+}
+function architecture(el){
+  el.classList.add('motion-draw');
+  const targets=[$('.arch-label',el),$('.arch-top .node',el),$('.routes .node',el),$('.routes .node:nth-child(2)',el),$('.data-row .node',el)].filter(Boolean);
+  const r=el.getBoundingClientRect();const frames=targets.map(n=>{const b=n.getBoundingClientRect();return {transform:`translate(${b.left-r.left+b.width/2-3}px,${b.top-r.top+b.height/2-3}px)`,opacity:1};});
+  const dot=document.createElement('i');dot.className='motion-dot';dot.setAttribute('aria-hidden','true');el.append(dot);const cleanup=()=>{dot.remove();cleanups.delete(cleanup);};cleanups.add(cleanup);doneAfter(animate(dot,frames,600),cleanup);
+}
+function sectionSequence(section){
+  [...section.children].filter(el=>!el.hidden).forEach((el,i)=>enter(el,Math.min(i*50,200)));
+  $$('.plan,.local-item,.numbered,.feature-lines>p',section).forEach((el,i)=>enter(el,Math.min(i*50,200)));
+  const flow=$('.flow',section);if(flow){flow.classList.add('motion-draw');$$('li',flow).forEach((li,i)=>{li.style.setProperty('--step',i);animate($('.step',li),[{opacity:.4,transform:'scale(.9)'},{opacity:1,transform:'scale(1)'}],180,i*50);});}
+  const phone=$('.phone',section);if(phone){$$('.line:not(.total):not(.muted)',phone).forEach((el,i)=>animate(el,[{opacity:0,transform:'scale(.98)'},{opacity:1,transform:'scale(1.025)',offset:.7},{opacity:1,transform:'none'}],180,i*180));count($('.total strong',phone),0,480);$$('.payments>div',phone).forEach((el,i)=>{enter(el,480+i*50,180);count($('strong',el),480+i*50,180);});enter($('.phone-done',phone),710,180);}
+  const chat=$('.conversation',section);if(chat){enter($('.prompt',chat),0,180);type($('.answer',chat),180,480);enter($('.codebox',chat),660,180);}
+  const arch=$('.architecture',section);if(arch)architecture(arch);
+}
+let observer;
+function finish(){running.forEach(a=>a.cancel());running.clear();[...cleanups].forEach(fn=>fn());observer?.disconnect();}
+reduce.addEventListener('change',()=>{if(reduce.matches)finish();});
+try {
+  heroSequence();
+  if(!reduce.matches&&'IntersectionObserver' in window){observer=new IntersectionObserver(entries=>entries.forEach(entry=>{if(entry.isIntersecting){observer.unobserve(entry.target);try{sectionSequence(entry.target);}catch(error){finish();console.error('Motion section:',error);}}}),{threshold:0,rootMargin:'0px 0px -8% 0px'});$$('main>.section,main>.final-cta,main>.tools-row').forEach(el=>observer.observe(el));}
+} catch(error){finish();console.error('Motion:',error);}
+})();
+</script><script>const AGENT_COPY = {"ro": {"eyebrow": "STORNO AGENT · PENTRU ANAF", "heroTitle": "Storno, conectat.<br><em>Cu certificatul tău.<\/em>", "heroLead": "Pentru declarații și SPV, ANAF cere certificatul tău digital calificat. Agentul face legătura cu ANAF, de pe calculatorul tău.", "heroWhy": "Cheia privată nu poate fi exportată din tokenul USB sau din cloud-ul emitentului. De aceea, Storno are nevoie de un program local care să folosească certificatul.", "choose": "Alege descărcarea", "allVersions": "Toate variantele ↗", "releaseLoading": "Versiunea se verifică…", "free": "Gratuit · macOS, Windows, Linux", "local": "PE CALCULATORUL TĂU", "connected": "Agent conectat · v1.9.0", "declaration": "Decont de TVA", "period": "Noiembrie 2026", "queued": "În coadă", "filed": "Depusă", "keyLocal": "Cheia rămâne pe token", "yourCert": "Certificatul tău digital calificat", "route": "Storno → agent local → token USB → ANAF", "demo": "Demonstrație · firmă și stări fictive. Depunerea nu înseamnă validare ANAF.", "noAgent": "<strong>Ai nevoie de el pentru declarații și inboxul SPV.<\/strong> e-Factura, facturarea și celelalte funcții Storno merg și fără agent.", "downloadEye": "01 / DESCARCĂ", "downloadTitle": "Agentul potrivit<br>calculatorului tău.", "downloadLead": "Versiunea publicată pe GitHub, direct de la Storno.", "releaseLink": "Vezi release-urile", "recommended": "Pentru sistemul tău", "releaseNote": "Dacă versiunea nu poate fi verificată, butoanele deschid pagina de release-uri.", "setupEye": "02 / PORNEȘTE ȘI CONECTEAZĂ", "setupTitle": "Trei pași.<br>Apoi, înapoi în Storno.", "setupLead": "Alege sistemul pentru instrucțiunile de pornire.", "macStart": "Dezarhivează și mută aplicația.", "macStartText": "Mută „Storno Agent.app” în Applications și deschide-o. La prima pornire, permite accesul din System Settings → Privacy & Security → Open Anyway.", "macToken": "Conectează tokenul.", "macTokenText": "Introdu tokenul USB și verifică dacă certificatul apare în aplicația furnizorului. Pe Windows, pentru un certificat cloud, autentifică-te în aplicația emitentului.", "macLink": "Alege certificatul în Storno.", "macLinkText": "Deschide <strong>Companie → ANAF → Agent<\/strong>, selectează certificatul și introdu PIN-ul tokenului. Agentul rămâne în bara de meniu / tray.", "winStart": "Deschide fișierul descărcat.", "winStartText": "Pornește storno-agent-win-x64.exe. Instalează și middleware-ul tokenului sau aplicația furnizorului certificatului cloud.", "winToken": "Conectează tokenul.", "winTokenText": "Introdu tokenul USB și verifică dacă certificatul apare în aplicația furnizorului. Pe Windows, pentru un certificat cloud, autentifică-te în aplicația emitentului.", "winLink": "Alege certificatul în Storno.", "winLinkText": "Deschide <strong>Companie → ANAF → Agent<\/strong>, selectează certificatul și introdu PIN-ul tokenului. Agentul rămâne în bara de meniu / tray.", "linuxStart": "Dă-i permisiunea de rulare.", "linuxStartText": "În directorul în care ai descărcat fișierul, rulează comanda de mai jos. Instalează și biblioteca PKCS#11 a tokenului.", "linuxToken": "Conectează tokenul.", "linuxTokenText": "Introdu tokenul USB și verifică dacă certificatul apare în aplicația furnizorului. Pe Windows, pentru un certificat cloud, autentifică-te în aplicația emitentului.", "linuxLink": "Alege certificatul în Storno.", "linuxLinkText": "Deschide <strong>Companie → ANAF → Agent<\/strong>, selectează certificatul și introdu PIN-ul tokenului. Agentul rămâne în bara de meniu / tray.", "open": "Deschide Storno ↗", "protocol": "După instalare, Storno poate porni agentul printr-un link storno-agent://.", "compatEye": "03 / CERTIFICATUL TĂU", "compatTitle": "Tokenul tău.<br>Cu driverul potrivit.", "compatLead": "Agentul folosește certificatul prin software-ul furnizorului.", "driverMac": "Instalează middleware-ul emitentului. Tokenurile cu driver CryptoTokenKit (de exemplu, multe SafeNet eToken) apar în Keychain. Pentru tokenuri exclusiv PKCS#11, instalează biblioteca furnizorului și uneltele de aceeași arhitectură.", "driverWin": "Instalează middleware-ul tokenului: SafeNet Authentication Client, Feitian, certSIGN sau Longmai, după caz. Agentul folosește certificatul din Windows Certificate Store.", "driverLinux": "Instalează biblioteca PKCS#11 .so a furnizorului, opensc, curl cu suport PKCS#11, libp11 și openssl. Agentul detectează căile uzuale; pentru altele, configurează modulul manual.", "longmaiTitle": "Longmai pe macOS: ce bibliotecă instalezi?", "longmaiText": "Pentru mToken CryptoID standard, folosește kitul Trans Sped „macOS Sonoma” (CryptoIDE_UserTools_Mac_v2.2.23.1017), cu libcryptoide_pkcs11.dylib universal. Copiază biblioteca în ~/.storno-agent/lib/ sau instalează aplicația kitului. Evită kitul CertDigital vechi, doar Intel, și kiturile FIPS pentru tokenul standard.", "archNote": "Biblioteca și uneltele trebuie să aibă aceeași arhitectură. Comanda <code>storno-agent certificates<\/code> arată modulul detectat și ce lipsește.", "cloudEye": "FĂRĂ TOKEN USB · WINDOWS", "cloudTitle": "Ai certificatul în cloud?", "cloudText": "Din agent 1.8.0: instalează driverul sau aplicația emitentului și autentifică-te. Nu introduci PIN în Storno; aprobi fiecare operație la furnizor, în cel mult 3 minute. Agentul trebuie să ruleze în sesiunea desktop.", "cloudLimit": "<strong>Doar Windows. Fără monitorizare SPV nesupravegheată și fără depunere automată din coadă.<\/strong> Aplicația web și instrumentele MCP rămân disponibile.", "featuresEye": "04 / CE FACE PENTRU TINE", "featuresTitle": "De la „în coadă”<br>la depunere.", "featuresLead": "Aceeași legătură locală, pentru declarații, SPV și semnare.", "queueTitle": "Depune declarațiile din coadă.", "queueText": "Din v1.9.0, cu monitorizarea activă, verifică la fiecare 15 minute declarațiile pregătite în Storno, le semnează, le trimite la ANAF și raportează răspunsul. Un PIN refuzat oprește coada firmei până îl schimbi.", "spvTitle": "Ține inboxul SPV la zi.", "spvText": "Sincronizează mesajele și PDF-urile ANAF. Cu monitorizarea activă, lucrează și când aplicația web e închisă, la intervale de 1–24 h (implicit 6 h). Storno arhivează și clasifică documentele și trimite notificările.", "pdfTitle": "Semnează PDF-uri. Și prin MCP.", "pdfText": "Contracte, oferte, declarații: semnare locală cu certificatul calificat, în copii separate. Un asistent AI poate cere semnarea prin <code>agent_sign_pdf<\/code>, cu storno-cli MCP pe același calculator. PAdES, fără marcă temporală.", "pinTitle": "Reține PIN-ul, dacă alegi.", "pinText": "Din „Companie → ANAF → Agent”, salvează preferința. PIN-ul este păstrat local în Keychain, DPAPI sau libsecret; dacă stocarea securizată nu e disponibilă, într-un fișier cu permisiuni 0600. „Uită PIN-ul” șterge preferința salvată.", "monitorCondition": "Pentru automatizare: <strong>calculator pornit, agent pornit, token conectat și monitorizare activată<\/strong> în Companie → ANAF. Certificatul trebuie să aibă drepturi SPV pentru firmă.", "securityEye": "05 / SIGURANȚĂ", "securityTitle": "Cheia ta nu se mută<br>pe serverul nostru.", "securityLead": "Agentul face cererile locale. Documentele ajung unde trebuie.", "onlyLocal": "Ascultă doar local", "loopback": "Acest domeniu se rezolvă la propriul calculator. Nu expune un port în rețeaua locală.", "secretSafety": "<strong>PIN-ul tokenului nu pleacă de pe calculator.<\/strong> Cheia USB rămâne pe token; pentru cloud, cheia rămâne la emitent și operațiile se aprobă acolo. PIN-ul este ascuns din loguri.", "dataSafety": "<strong>Documentele circulă, cheia nu.<\/strong> Declarațiile merg către ANAF; răspunsurile, mesajele SPV și PDF-urile ajung în Storno pentru arhivare. Semnarea PDF locală calculează hash-ul și semnează pe calculator.", "accessSafety": "<strong>Acces restrâns.<\/strong> Cererile web sunt permise pentru app.storno.ro, cu antetul X-Storno-Agent. Proxy-ul poate accesa doar webserviced.anaf.ro și epatrim.anaf.ro.", "monitorSafety": "<strong>Monitorizarea are propria cheie API limitată.<\/strong> Se păstrează local, împreună cu PIN-ul. Dezactivarea monitorizării șterge secretele ei și revocă acea cheie API.", "source": "Cod sursă public ↗", "faqEye": "06 / DACĂ TE BLOCHEZI", "faqTitle": "Înapoi la treabă,<br>în câțiva pași.", "fullDocs": "Documentația completă ↗", "damagedQuestion": "macOS spune că aplicația e deteriorată.", "damagedAnswer": "Descarcă cea mai nouă versiune. Dacă mesajul persistă, elimină carantina doar pentru copia descărcată de la Storno; adaptează calea dacă ai mutat aplicația. Apoi permite deschiderea din Privacy & Security → Open Anyway.", "missingQuestion": "Tokenul sau certificatul nu apare.", "missingAnswer": "Reconectează tokenul și verifică driverul furnizorului. Pe macOS, verifică Keychain sau modulul PKCS#11; pe Windows, magazinul de certificate; pe Linux, biblioteca .so. Comanda de diagnostic arată ce lipsește. Nu ghici PIN-ul: încercările greșite pot bloca tokenul.", "diagnosticPath": "Dacă executabilul nu este în PATH, folosește calea lui completă; în aplicația macOS se află în Contents/MacOS/storno-agent.", "notRunningQuestion": "Storno spune că agentul nu rulează.", "notRunningAnswer": "Pornește Storno Agent și verifică pictograma din bara de meniu / tray. Dacă lipsește, reinstalează-l. Dacă rulează deja, repornește și actualizează agentul: un certificat TLS local expirat poate produce același mesaj.", "docs": "Documentație", "footer": "© 2026 Storno.ro · Furnizor privat, fără afiliere ANAF.", "help": "Ajutor și documentație ↗"}, "en": {"eyebrow": "STORNO AGENT · FOR ANAF", "heroTitle": "Storno, connected.<br><em>With your certificate.<\/em>", "heroLead": "For declarations and SPV, ANAF requires your qualified digital certificate. The agent connects to ANAF from your computer.", "heroWhy": "The private key cannot be exported from your USB token or the issuer’s cloud. That is why Storno needs a local program to use the certificate.", "choose": "Choose a download", "allVersions": "All downloads ↗", "releaseLoading": "Checking the version…", "free": "Free · macOS, Windows, Linux", "local": "ON YOUR COMPUTER", "connected": "Agent connected · v1.9.0", "declaration": "VAT return", "period": "November 2026", "queued": "Queued", "filed": "Submitted", "keyLocal": "Key stays on the token", "yourCert": "Your qualified digital certificate", "route": "Storno → local agent → USB token → ANAF", "demo": "Demo · fictional company and states. Submission does not mean ANAF validation.", "noAgent": "<strong>You need it for declarations and the SPV inbox.<\/strong> e-Factura, invoicing and other Storno features work without the agent.", "downloadEye": "01 / DOWNLOAD", "downloadTitle": "The right agent<br>for your computer.", "downloadLead": "The release published on GitHub, directly from Storno.", "releaseLink": "View releases", "recommended": "For your system", "releaseNote": "If the version cannot be checked, the buttons open the releases page.", "setupEye": "02 / START AND CONNECT", "setupTitle": "Three steps.<br>Then back to Storno.", "setupLead": "Choose your system for startup instructions.", "macStart": "Unzip and move the app.", "macStartText": "Move “Storno Agent.app” to Applications and open it. On first launch, allow it in System Settings → Privacy & Security → Open Anyway.", "macToken": "Connect your token.", "macTokenText": "Plug in your USB token and check that the certificate appears in the vendor app. On Windows, sign in to the provider’s app for a cloud certificate.", "macLink": "Select the certificate in Storno.", "macLinkText": "Open <strong>Company → ANAF → Agent<\/strong>, select your certificate and enter the token PIN. The agent stays in the menu bar / system tray.", "winStart": "Open the downloaded file.", "winStartText": "Run storno-agent-win-x64.exe. Also install your token middleware or your cloud certificate provider’s app.", "winToken": "Connect your token.", "winTokenText": "Plug in your USB token and check that the certificate appears in the vendor app. On Windows, sign in to the provider’s app for a cloud certificate.", "winLink": "Select the certificate in Storno.", "winLinkText": "Open <strong>Company → ANAF → Agent<\/strong>, select your certificate and enter the token PIN. The agent stays in the menu bar / system tray.", "linuxStart": "Make it executable.", "linuxStartText": "In the directory where you downloaded the file, run the command below. Also install your token’s PKCS#11 library.", "linuxToken": "Connect your token.", "linuxTokenText": "Plug in your USB token and check that the certificate appears in the vendor app. On Windows, sign in to the provider’s app for a cloud certificate.", "linuxLink": "Select the certificate in Storno.", "linuxLinkText": "Open <strong>Company → ANAF → Agent<\/strong>, select your certificate and enter the token PIN. The agent stays in the menu bar / system tray.", "open": "Open Storno ↗", "protocol": "Once installed, Storno can launch the agent through a storno-agent:// link.", "compatEye": "03 / YOUR CERTIFICATE", "compatTitle": "Your token.<br>With the right driver.", "compatLead": "The agent accesses the certificate through the vendor’s software.", "driverMac": "Install the issuer’s middleware. Tokens with a CryptoTokenKit driver (such as many SafeNet eTokens) appear in Keychain. For PKCS#11-only tokens, install the vendor library and tools of the same architecture.", "driverWin": "Install the middleware for your token: SafeNet Authentication Client, Feitian, certSIGN or Longmai, as applicable. The agent uses the certificate in the Windows Certificate Store.", "driverLinux": "Install the vendor’s PKCS#11 .so library, opensc, curl with PKCS#11 support, libp11 and openssl. The agent detects common paths; configure the module manually for other paths.", "longmaiTitle": "Longmai on macOS: which library do you need?", "longmaiText": "For the standard mToken CryptoID, use the Trans Sped “macOS Sonoma” kit (CryptoIDE_UserTools_Mac_v2.2.23.1017), with the universal libcryptoide_pkcs11.dylib. Copy the library to ~/.storno-agent/lib/ or install the kit’s app. Avoid the old Intel-only CertDigital kit and FIPS kits for the standard token.", "archNote": "The library and tools must use the same architecture. <code>storno-agent certificates<\/code> shows the detected module and what is missing.", "cloudEye": "NO USB TOKEN · WINDOWS", "cloudTitle": "Is your certificate in the cloud?", "cloudText": "Since agent 1.8.0: install the issuer’s driver or app and sign in. You do not enter a PIN in Storno; approve each operation with the provider within 3 minutes. The agent must run in your desktop session.", "cloudLimit": "<strong>Windows only. No unattended SPV monitoring or automatic queue submission.<\/strong> The web app and MCP tools remain available.", "featuresEye": "04 / WHAT IT DOES", "featuresTitle": "From queued<br>to submitted.", "featuresLead": "One local connection for declarations, SPV and signing.", "queueTitle": "Files queued declarations.", "queueText": "From v1.9.0, with monitoring enabled, it checks declarations queued in Storno every 15 minutes, signs them, submits them to ANAF and reports the response. A rejected PIN stops that company’s queue until you change it.", "spvTitle": "Keeps the SPV inbox up to date.", "spvText": "Syncs ANAF messages and PDFs. With monitoring enabled, it also works while the web app is closed, every 1–24 hours (6 by default). Storno archives and classifies documents and sends notifications.", "pdfTitle": "Signs PDFs. Also through MCP.", "pdfText": "Contracts, offers, declarations: local signing with the qualified certificate, saved as separate copies. An AI assistant can request signing through <code>agent_sign_pdf<\/code>, with storno-cli MCP on the same computer. PAdES, without a timestamp.", "pinTitle": "Remembers the PIN, if you choose.", "pinText": "Save your preference in “Company → ANAF → Agent”. The PIN stays locally in Keychain, DPAPI or libsecret; when secure storage is unavailable, in a file with 0600 permissions. “Forget PIN” deletes the saved preference.", "monitorCondition": "For automation: <strong>computer on, agent running, token connected and monitoring enabled<\/strong> in Company → ANAF. The certificate must have SPV access for the company.", "securityEye": "05 / SECURITY", "securityTitle": "Your key never moves<br>to our server.", "securityLead": "The agent handles local requests. Documents reach their destination.", "onlyLocal": "Listens locally only", "loopback": "This domain resolves to your own computer. It does not expose a port on the local network.", "secretSafety": "<strong>The token PIN never leaves your computer.<\/strong> The USB key stays on the token; cloud keys stay with the issuer, where operations are approved. The PIN is redacted from logs.", "dataSafety": "<strong>Documents move; the key does not.<\/strong> Declarations go to ANAF; responses, SPV messages and PDFs go to Storno for archiving. Local PDF signing computes the hash and signs on your computer.", "accessSafety": "<strong>Restricted access.<\/strong> Web requests are allowed for app.storno.ro, with the X-Storno-Agent header. The proxy can only reach webserviced.anaf.ro and epatrim.anaf.ro.", "monitorSafety": "<strong>Monitoring has its own scoped API key.<\/strong> It is stored locally with the PIN. Disabling monitoring deletes its secrets and revokes that API key.", "source": "Public source code ↗", "faqEye": "06 / IF YOU GET STUCK", "faqTitle": "Back to work,<br>in a few steps.", "fullDocs": "Full documentation ↗", "damagedQuestion": "macOS says the app is damaged.", "damagedAnswer": "Download the latest version. If the message persists, clear quarantine only for the copy downloaded from Storno; adjust the path if you moved the app. Then allow it in Privacy & Security → Open Anyway.", "missingQuestion": "The token or certificate is missing.", "missingAnswer": "Reconnect the token and check the vendor driver. On macOS, check Keychain or the PKCS#11 module; on Windows, the certificate store; on Linux, the .so library. The diagnostic command shows what is missing. Do not guess the PIN: wrong attempts can lock the token.", "diagnosticPath": "If the executable is not on PATH, use its full path; inside the macOS app it is in Contents/MacOS/storno-agent.", "notRunningQuestion": "Storno says the agent is not running.", "notRunningAnswer": "Start Storno Agent and check its menu bar / tray icon. If it is missing, reinstall it. If it is already running, restart and update the agent: an expired local TLS certificate can cause the same message.", "docs": "Documentation", "footer": "© 2026 Storno.ro · Private provider, not affiliated with ANAF.", "help": "Help and documentation ↗"}};
+(() => {
+  'use strict';
+  const $ = s => document.querySelector(s);
+  const $$ = s => [...document.querySelectorAll(s)];
+  const fallback = 'https://github.com/stornoro/storno/releases';
+  const UI = {
+    ro: {
+      download: 'Descarcă pentru ', checking: 'Versiunea se verifică…', unavailable: 'Versiune indisponibilă',
+      failed: 'Nu am putut verifica versiunea. Butoanele deschid release-urile GitHub.',
+      fetched: 'Versiune verificată pe GitHub. Fișierele lipsă deschid pagina de release-uri.',
+      choose: 'Alege descărcarea', macGuess: 'Arhitectura Mac nu poate fi confirmată. Am selectat Apple Silicon; pentru un Mac Intel, alege varianta Intel.',
+      unknown: 'Alege mai jos sistemul calculatorului pe care vei folosi agentul.',
+      releaseLink: 'Vezi release-urile', copy: 'Copiază', copyLabel: 'Copiază comanda', terminal: 'Comandă în terminal',
+      nav: 'Navigare principală', language: 'Limba paginii', system: 'Sistem de operare', home: 'Storno.ro — Acasă', skip: 'Sari la conținut',
+      title: 'Storno Agent — Descărcare', description: 'Conectează Storno la ANAF cu certificatul tău digital calificat. Agent pentru macOS, Windows și Linux.'
+    },
+    en: {
+      download: 'Download for ', checking: 'Checking the version…', unavailable: 'Version unavailable',
+      failed: 'We could not check the version. The buttons open the GitHub releases page.',
+      fetched: 'Version checked on GitHub. Missing files link to the releases page.',
+      choose: 'Choose a download', macGuess: 'Your Mac architecture could not be confirmed. Apple Silicon is selected; for an Intel Mac, choose Intel.',
+      unknown: 'Choose the operating system of the computer where you will use the agent below.',
+      releaseLink: 'View releases', copy: 'Copy', copyLabel: 'Copy command', terminal: 'Terminal command',
+      nav: 'Main navigation', language: 'Page language', system: 'Operating system', home: 'Storno.ro — Home', skip: 'Skip to content',
+      title: 'Storno Agent — Download', description: 'Connect Storno to ANAF with your qualified digital certificate. Agent for macOS, Windows and Linux.'
+    }
+  };
+  // All authored page copy, including dynamic states, is held in one bilingual object.
+  for (const lang of ['ro', 'en']) Object.assign(AGENT_COPY[lang], UI[lang]);
+  const platforms = {
+    'macos-arm': {name: 'macOS Apple Silicon', tab: 'mac'},
+    'macos-x64': {name: 'macOS Intel', tab: 'mac'},
+    windows: {name: 'Windows', tab: 'win'},
+    linux: {name: 'Linux', tab: 'linux'}
+  };
+  let lang = 'ro', selected = null, uncertainMac = false, releaseState = 'loading', version = '', assets = {};
+  let tabChosen = false;
+  const tr = key => AGENT_COPY[lang][key];
+  function updateDynamic() {
+    const primary = $('#primary-download');
+    $('#primary-label').textContent = selected ? tr('download') + platforms[selected].name + (version ? ' · v' + version : '') : tr('choose');
+    primary.href = selected ? $('#card-' + selected).href : '#downloads';
+    if (selected) primary.dataset.asset = $('#card-' + selected).dataset.asset;
+    else delete primary.dataset.asset;
+    $('#release-version').textContent = version ? 'v' + version : tr(releaseState === 'loading' ? 'checking' : 'unavailable');
+    $('#release-note').textContent = tr(releaseState === 'ready' ? 'fetched' : releaseState === 'error' ? 'failed' : 'releaseNote');
+    $('#detection-note').textContent = uncertainMac ? tr('macGuess') : !selected ? tr('unknown') : '';
+    $$('.agent-download').forEach(card => {
+      const available = !!assets[card.dataset.asset];
+      card.querySelector('.agent-card-version').textContent = available && version ? 'v' + version : tr('releaseLink');
+    });
+  }
+  function setLanguage(next, translate = true) {
+    lang = next;
+    document.documentElement.lang = lang;
+    if (translate) $$('[data-i18n]').forEach(el => { if (AGENT_COPY[lang][el.dataset.i18n] !== undefined) el.innerHTML = tr(el.dataset.i18n); });
+    $$('[data-lang]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.lang === lang)));
+    $$('.copy').forEach(button => {button.textContent = tr('copy'); button.setAttribute('aria-label', tr('copyLabel'));});
+    $$('.codebox pre').forEach(el => el.setAttribute('aria-label', tr('terminal')));
+    $$('.brand').forEach(el => el.setAttribute('aria-label', tr('home')));
+    $('.skip').textContent = tr('skip');
+    $('.agent-header nav').setAttribute('aria-label', tr('nav'));
+    $('.agent-lang').setAttribute('aria-label', tr('language'));
+    $('[role=tablist]').setAttribute('aria-label', tr('system'));
+    document.title = tr('title');
+    $('meta[name=description]').content = tr('description');
+    $('#copy-status').textContent = '';
+    updateDynamic();
+  }
+  $$('[data-lang]').forEach(button => button.addEventListener('click', () => setLanguage(button.dataset.lang)));
+  $$('[role=tab]').forEach(tab => tab.addEventListener('click', e => { if(e.isTrusted) tabChosen = true; }));
+  function recommend(key, guess = false) {
+    selected = key; uncertainMac = guess;
+    $$('.agent-download').forEach(card => card.classList.toggle('recommended', card.id === 'card-' + key));
+    if (!tabChosen) $('#tab-setup-' + platforms[key].tab).click();
+    updateDynamic();
+  }
+  async function detectOS() {
+    const ua = navigator.userAgent || '';
+    const platform = navigator.userAgentData?.platform || navigator.platform || '';
+    // Avoid offering a desktop Linux binary to Android or a Mac app to an iPad.
+    if (/Android|iPhone|iPad|iPod/i.test(ua) || (/Mac/i.test(platform) && navigator.maxTouchPoints > 1)) return;
+    if (/Win/i.test(platform) || /Windows/i.test(ua)) recommend('windows');
+    else if (/Mac/i.test(platform) || /Macintosh/i.test(ua)) {
+      recommend('macos-arm', true);
+      if (navigator.userAgentData?.getHighEntropyValues) {
+        try {
+          const data = await navigator.userAgentData.getHighEntropyValues(['architecture', 'bitness']);
+          const arch = (data.architecture || '').toLowerCase();
+          if (arch === 'arm' || arch === 'arm64') recommend('macos-arm');
+          else if (arch === 'x86' || arch === 'x64') recommend('macos-x64');
+        } catch (_) { /* Keep the explicit Apple Silicon fallback. */ }
       }
-    }
-
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      background: var(--surface);
-      color: var(--text-primary);
-      line-height: 1.6;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-    }
-
-    /* ── Header ─────────────────────────────────────────── */
-    header {
-      border-bottom: 1px solid var(--border);
-      padding: 20px 24px;
-      display: flex;
-      align-items: center;
-      gap: 16px;
-    }
-
-    .logo-mark {
-      width: 36px;
-      height: 36px;
-      background: var(--brand);
-      border-radius: 8px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-
-    .logo-mark svg {
-      width: 20px;
-      height: 20px;
-      fill: none;
-      stroke: #ffffff;
-      stroke-width: 2;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
-
-    .logo-text {
-      display: flex;
-      flex-direction: column;
-      line-height: 1.2;
-    }
-
-    .logo-name {
-      font-size: 18px;
-      font-weight: 700;
-      color: var(--text-primary);
-      letter-spacing: -0.02em;
-    }
-
-    .logo-sub {
-      font-size: 12px;
-      color: var(--text-secondary);
-      font-weight: 400;
-    }
-
-    .header-spacer {
-      flex: 1;
-    }
-
-    .version-badge {
-      display: inline-flex;
-      align-items: center;
-      padding: 3px 10px;
-      background: var(--brand-light);
-      color: var(--brand);
-      border: 1px solid var(--brand-border);
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 600;
-      letter-spacing: 0.01em;
-    }
-
-    /* ── Main layout ────────────────────────────────────── */
-    main {
-      flex: 1;
-      max-width: 760px;
-      width: 100%;
-      margin: 0 auto;
-      padding: 56px 24px 80px;
-    }
-
-    /* ── Hero ───────────────────────────────────────────── */
-    .hero {
-      text-align: center;
-      margin-bottom: 52px;
-    }
-
-    .hero h1 {
-      font-size: clamp(26px, 5vw, 36px);
-      font-weight: 800;
-      letter-spacing: -0.03em;
-      color: var(--text-primary);
-      margin-bottom: 12px;
-    }
-
-    .hero p {
-      font-size: 16px;
-      color: var(--text-secondary);
-      max-width: 520px;
-      margin: 0 auto;
-    }
-
-    /* ── Download grid ──────────────────────────────────── */
-    .section-label {
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: var(--text-muted);
-      margin-bottom: 16px;
-    }
-
-    .download-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 12px;
-      margin-bottom: 40px;
-    }
-
-    @media (max-width: 540px) {
-      .download-grid {
-        grid-template-columns: 1fr;
+    } else if (/Linux/i.test(platform) || /Linux/i.test(ua)) recommend('linux');
+  }
+  async function fetchRelease() {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch('https://api.github.com/repos/stornoro/storno/releases?per_page=10', {
+        headers: {Accept: 'application/vnd.github+json'}, signal: controller.signal
+      });
+      if (!response.ok) throw new Error('Release request failed');
+      const releases = await response.json();
+      const release = Array.isArray(releases) && releases.find(r => typeof r.tag_name === 'string' && r.tag_name.startsWith('agent-v'));
+      if (!release) throw new Error('No agent release');
+      version = release.tag_name.slice('agent-v'.length);
+      if (!version) throw new Error('Missing version');
+      for (const asset of release.assets || []) {
+        if (typeof asset.name !== 'string' || typeof asset.browser_download_url !== 'string') continue;
+        // Release metadata supplies URLs, never markup or executable content.
+        try {
+          const url = new URL(asset.browser_download_url);
+          if (url.protocol === 'https:' && url.hostname === 'github.com' && url.pathname.startsWith('/stornoro/storno/releases/download/')) assets[asset.name] = url.href;
+        } catch (_) { /* Invalid asset: keep the releases fallback. */ }
       }
-    }
-
-    .download-card {
-      position: relative;
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      padding: 16px 18px;
-      background: var(--surface);
-      border: 1.5px solid var(--border);
-      border-radius: var(--radius);
-      text-decoration: none;
-      color: inherit;
-      transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
-      cursor: pointer;
-      box-shadow: var(--shadow-sm);
-    }
-
-    .download-card:hover {
-      border-color: var(--brand);
-      box-shadow: var(--shadow-md);
-    }
-
-    .download-card:focus-visible {
-      outline: none;
-      box-shadow: var(--shadow-focus);
-      border-color: var(--brand);
-    }
-
-    .download-card.recommended {
-      border-color: var(--brand);
-      background: var(--brand-light);
-      box-shadow: var(--shadow-md);
-    }
-
-    .recommended-tag {
-      position: absolute;
-      top: -1px;
-      right: 12px;
-      transform: translateY(-50%);
-      background: var(--brand);
-      color: #fff;
-      font-size: 10px;
-      font-weight: 700;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      padding: 2px 8px;
-      border-radius: 999px;
-    }
-
-    .card-icon {
-      width: 36px;
-      height: 36px;
-      flex-shrink: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-    }
-
-    .download-card.recommended .card-icon {
-      background: #fff;
-      border-color: var(--brand-border);
-    }
-
-    .card-icon svg {
-      width: 20px;
-      height: 20px;
-    }
-
-    .card-body {
-      flex: 1;
-      min-width: 0;
-    }
-
-    .card-os {
-      font-size: 14px;
-      font-weight: 600;
-      color: var(--text-primary);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .download-card.recommended .card-os {
-      color: var(--brand-dark);
-    }
-
-    .card-arch {
-      font-size: 12px;
-      color: var(--text-muted);
-      margin-top: 1px;
-    }
-
-    .card-dl-icon {
-      width: 18px;
-      height: 18px;
-      color: var(--text-muted);
-      flex-shrink: 0;
-      transition: color 0.15s;
-    }
-
-    .download-card:hover .card-dl-icon,
-    .download-card.recommended .card-dl-icon {
-      color: var(--brand);
-    }
-
-    /* ── Quick start ────────────────────────────────────── */
-    .quick-start {
-      background: var(--surface-alt);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 24px 28px;
-      margin-bottom: 40px;
-    }
-
-    .quick-start h2 {
-      font-size: 15px;
-      font-weight: 700;
-      color: var(--text-primary);
-      margin-bottom: 16px;
-    }
-
-    .steps {
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-    }
-
-    .step {
-      display: flex;
-      gap: 12px;
-      align-items: flex-start;
-    }
-
-    .step-num {
-      width: 22px;
-      height: 22px;
-      border-radius: 50%;
-      background: var(--brand);
-      color: #fff;
-      font-size: 11px;
-      font-weight: 700;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-      margin-top: 2px;
-    }
-
-    .step-body {
-      flex: 1;
-    }
-
-    .step-title {
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--text-primary);
-      margin-bottom: 4px;
-    }
-
-    .step-os-tabs {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-
-    .code-block {
-      background: var(--code-bg);
-      border-radius: 6px;
-      padding: 10px 14px;
-      font-family: "SF Mono", "Fira Code", "Fira Mono", "Roboto Mono", Menlo, Consolas, monospace;
-      font-size: 12px;
-      color: var(--code-text);
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      position: relative;
-    }
-
-    .code-os-label {
-      font-size: 10px;
-      font-weight: 600;
-      letter-spacing: 0.05em;
-      color: var(--code-label);
-      min-width: 68px;
-      flex-shrink: 0;
-    }
-
-    .code-text {
-      flex: 1;
-      word-break: break-all;
-    }
-
-    .copy-btn {
-      background: none;
-      border: none;
-      cursor: pointer;
-      padding: 2px 4px;
-      border-radius: 4px;
-      color: var(--code-label);
-      display: flex;
-      align-items: center;
-      transition: color 0.15s;
-      flex-shrink: 0;
-    }
-
-    .copy-btn:hover {
-      color: var(--code-text);
-    }
-
-    .copy-btn svg {
-      width: 14px;
-      height: 14px;
-    }
-
-    /* ── Docs link ──────────────────────────────────────── */
-    .docs-link-row {
-      text-align: center;
-    }
-
-    .docs-link {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      color: var(--brand);
-      font-size: 14px;
-      font-weight: 500;
-      text-decoration: none;
-      border-bottom: 1px solid transparent;
-      transition: border-color 0.15s;
-    }
-
-    .docs-link:hover {
-      border-bottom-color: var(--brand);
-    }
-
-    .docs-link svg {
-      width: 15px;
-      height: 15px;
-    }
-
-    /* ── Footer ─────────────────────────────────────────── */
-    footer {
-      border-top: 1px solid var(--border);
-      padding: 18px 24px;
-      text-align: center;
-      font-size: 12px;
-      color: var(--text-muted);
-    }
-
-    footer a {
-      color: var(--text-muted);
-      text-decoration: none;
-    }
-
-    footer a:hover {
-      color: var(--brand);
-    }
-  </style>
-</head>
-<body>
-
-  <!-- ── Header ──────────────────────────────────────────── -->
-  <header>
-    <div class="logo-mark">
-      <!-- Shield / lock icon representing secure mTLS proxy -->
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 2L4 6v6c0 5.25 3.5 10.15 8 11.35C16.5 22.15 20 17.25 20 12V6L12 2z"/>
-      </svg>
-    </div>
-    <div class="logo-text">
-      <span class="logo-name">Storno</span>
-      <span class="logo-sub">ANAF Agent</span>
-    </div>
-    <div class="header-spacer"></div>
-    <span class="version-badge" id="version-badge">v...</span>
-  </header>
-
-  <!-- ── Main ────────────────────────────────────────────── -->
-  <main>
-
-    <!-- Hero -->
-    <section class="hero">
-      <h1>Download ANAF Agent</h1>
-      <p>
-        A local mTLS proxy that bridges Storno with your ANAF digital signature
-        hardware USB token. Runs entirely on your machine — no cloud involvement.
-      </p>
-    </section>
-
-    <!-- Downloads -->
-    <section aria-labelledby="downloads-label">
-      <p class="section-label" id="downloads-label">Choose your platform</p>
-
-      <div class="download-grid" id="download-grid">
-
-        <!-- macOS Apple Silicon -->
-        <a
-          class="download-card"
-          id="card-macos-arm"
-          href="#"
-          data-asset="storno-agent-macos-arm64.zip"
-          download
-          aria-label="Download for macOS Apple Silicon"
-        >
-          <div class="card-icon">
-            <!-- Apple logo SVG -->
-            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="color:var(--icon-color);">
-              <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.7 9.05 7.4c1.29.07 2.18.77 2.96.77.85 0 2.44-.95 4.11-.8 1.45.1 2.7.67 3.44 1.77-3.23 1.9-2.7 5.82.41 6.99-.61 1.6-1.43 3.18-2.92 4.15zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z"/>
-            </svg>
-          </div>
-          <div class="card-body">
-            <div class="card-os">macOS</div>
-            <div class="card-arch">Apple Silicon (ARM64)</div>
-          </div>
-          <svg class="card-dl-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-            <polyline points="7 10 12 15 17 10"/>
-            <line x1="12" y1="15" x2="12" y2="3"/>
-          </svg>
-        </a>
-
-        <!-- macOS Intel -->
-        <a
-          class="download-card"
-          id="card-macos-x64"
-          href="#"
-          data-asset="storno-agent-macos-x64.zip"
-          download
-          aria-label="Download for macOS Intel"
-        >
-          <div class="card-icon">
-            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="color:var(--icon-color);">
-              <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.7 9.05 7.4c1.29.07 2.18.77 2.96.77.85 0 2.44-.95 4.11-.8 1.45.1 2.7.67 3.44 1.77-3.23 1.9-2.7 5.82.41 6.99-.61 1.6-1.43 3.18-2.92 4.15zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z"/>
-            </svg>
-          </div>
-          <div class="card-body">
-            <div class="card-os">macOS</div>
-            <div class="card-arch">Intel (x64)</div>
-          </div>
-          <svg class="card-dl-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-            <polyline points="7 10 12 15 17 10"/>
-            <line x1="12" y1="15" x2="12" y2="3"/>
-          </svg>
-        </a>
-
-        <!-- Windows -->
-        <a
-          class="download-card"
-          id="card-windows"
-          href="#"
-          data-asset="storno-agent-win-x64.exe"
-          download
-          aria-label="Download for Windows x64"
-        >
-          <div class="card-icon">
-            <!-- Windows logo -->
-            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="color:var(--icon-color);">
-              <path d="M3 5.557L10.124 4.5v7H3V5.557zm0 12.886L10.124 19.5V12.6H3v5.843zM10.876 4.382L21 2.7V11.5H10.876V4.382zm0 15.236L21 21.3V12.6H10.876v7.018z"/>
-            </svg>
-          </div>
-          <div class="card-body">
-            <div class="card-os">Windows</div>
-            <div class="card-arch">x64</div>
-          </div>
-          <svg class="card-dl-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-            <polyline points="7 10 12 15 17 10"/>
-            <line x1="12" y1="15" x2="12" y2="3"/>
-          </svg>
-        </a>
-
-        <!-- Linux -->
-        <a
-          class="download-card"
-          id="card-linux"
-          href="#"
-          data-asset="storno-agent-linux-x64"
-          download
-          aria-label="Download for Linux x64"
-        >
-          <div class="card-icon">
-            <!-- Linux / Tux simplified -->
-            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="color:var(--icon-color);">
-              <path d="M12.504 0C9.933 0 8.546 2.11 8.546 4.573c0 1.458.38 2.57.98 3.38-.3.26-.5.63-.5 1.047 0 .67.37 1.23.9 1.52-.33 1.02-.5 2.17-.5 3.48 0 3.12 1.67 5 4.07 5s4.07-1.88 4.07-5c0-1.31-.17-2.46-.5-3.48.53-.29.9-.85.9-1.52 0-.417-.2-.787-.5-1.047.6-.81.98-1.922.98-3.38C17.454 2.11 16.067 0 13.496 0h-.992zm-.496 1.5h.984c1.764 0 2.47 1.233 2.47 3.073 0 1.23-.33 2.2-.87 2.75-.22.22-.33.55-.27.86.06.31.27.56.56.67.13.05.22.18.22.32 0 .19-.15.34-.34.34-.28 0-.52-.11-.7-.3-.18-.19-.44-.25-.68-.16-.24.09-.4.32-.4.58 0 .99.16 1.93.43 2.68.2.55.3 1.17.3 1.82 0 2.19-1.02 3.5-2.57 3.5-1.55 0-2.57-1.31-2.57-3.5 0-.65.1-1.27.3-1.82.27-.75.43-1.69.43-2.68 0-.26-.16-.49-.4-.58-.24-.09-.5-.03-.68.16-.18.19-.42.3-.7.3-.19 0-.34-.15-.34-.34 0-.14.09-.27.22-.32.29-.11.5-.36.56-.67.06-.31-.05-.64-.27-.86-.54-.55-.87-1.52-.87-2.75 0-1.84.706-3.073 2.47-3.073zm-1 7.5a.75.75 0 100 1.5.75.75 0 000-1.5zm2 0a.75.75 0 100 1.5.75.75 0 000-1.5z"/>
-            </svg>
-          </div>
-          <div class="card-body">
-            <div class="card-os">Linux</div>
-            <div class="card-arch">x64</div>
-          </div>
-          <svg class="card-dl-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-            <polyline points="7 10 12 15 17 10"/>
-            <line x1="12" y1="15" x2="12" y2="3"/>
-          </svg>
-        </a>
-
-      </div>
-    </section>
-
-    <!-- Quick start -->
-    <section class="quick-start" aria-labelledby="quickstart-label">
-      <h2 id="quickstart-label">Quick start</h2>
-      <div class="steps">
-
-        <div class="step">
-          <div class="step-num">1</div>
-          <div class="step-body">
-            <div class="step-title">Download the binary for your platform above</div>
-          </div>
-        </div>
-
-        <div class="step">
-          <div class="step-num">2</div>
-          <div class="step-body">
-            <div class="step-title">Run it</div>
-            <div class="step-os-tabs">
-              <div class="code-block">
-                <span class="code-os-label">macOS</span>
-                <span class="code-text" id="cmd-mac">Unzip &amp; double-click "Storno Agent.app"</span>
-              </div>
-              <div class="code-block">
-                <span class="code-os-label">Windows</span>
-                <span class="code-text" id="cmd-win">Double-click storno-agent-win-x64.exe</span>
-              </div>
-              <div class="code-block">
-                <span class="code-os-label">Linux</span>
-                <span class="code-text" id="cmd-linux">chmod +x storno-agent-linux-x64 &amp;&amp; ./storno-agent-linux-x64 start</span>
-                <button class="copy-btn" aria-label="Copy Linux command" onclick="copyCode('cmd-linux', this)">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
-                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-                  </svg>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="step">
-          <div class="step-num">3</div>
-          <div class="step-body">
-            <div class="step-title">Connect it to Storno from your company settings page</div>
-          </div>
-        </div>
-
-      </div>
-    </section>
-
-    <!-- Docs link -->
-    <div class="docs-link-row">
-      <a href="https://docs.storno.ro/agent" class="docs-link" target="_blank" rel="noopener noreferrer">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-          <polyline points="14 2 14 8 20 8"/>
-          <line x1="16" y1="13" x2="8" y2="13"/>
-          <line x1="16" y1="17" x2="8" y2="17"/>
-          <polyline points="10 9 9 9 8 9"/>
-        </svg>
-        Full documentation at docs.storno.ro/agent
-      </a>
-    </div>
-
-  </main>
-
-  <!-- ── Footer ──────────────────────────────────────────── -->
-  <footer>
-    &copy; <span id="year"></span> <a href="https://storno.ro">Storno</a>. All rights reserved.
-  </footer>
-
-  <script>
-    // ── Year ───────────────────────────────────────────────
-    document.getElementById('year').textContent = new Date().getFullYear();
-
-    // ── Fetch latest release from GitHub ──────────────────
-    (function fetchLatestRelease() {
-      fetch('https://api.github.com/repos/stornoro/storno/releases?per_page=10', {
-        headers: { 'Accept': 'application/vnd.github+json' }
-      })
-        .then(function(res) { return res.json(); })
-        .then(function(releases) {
-          var release = releases.find(function(r) { return r.tag_name && r.tag_name.startsWith('agent-v'); });
-          if (!release) return;
-
-          var version = release.tag_name.replace('agent-v', '');
-          document.getElementById('version-badge').textContent = 'v' + version;
-
-          // Build asset URL map
-          var assetMap = {};
-          (release.assets || []).forEach(function(a) {
-            assetMap[a.name] = a.browser_download_url;
-          });
-
-          // Update all download cards
-          document.querySelectorAll('[data-asset]').forEach(function(card) {
-            var name = card.getAttribute('data-asset');
-            if (assetMap[name]) {
-              card.href = assetMap[name];
-            }
-          });
-        })
-        .catch(function() {});
-    })();
-
-    // ── OS detection + recommended highlight ──────────────
-    (function detectOS() {
-      var ua = navigator.userAgent || '';
-      var platform = (navigator.userAgentData && navigator.userAgentData.platform)
-        ? navigator.userAgentData.platform
-        : (navigator.platform || '');
-
-      var cardId = null;
-
-      if (/Win/i.test(platform) || /Windows/i.test(ua)) {
-        cardId = 'card-windows';
-      } else if (/Mac/i.test(platform) || /Macintosh/i.test(ua)) {
-        // Detect Apple Silicon: either reported directly or via canvas trick
-        var isArm = false;
-
-        // Modern browsers expose architecture via userAgentData
-        if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
-          navigator.userAgentData.getHighEntropyValues(['architecture', 'bitness'])
-            .then(function(data) {
-              var arch = (data.architecture || '').toLowerCase();
-              var rec = (arch === 'arm') ? 'card-macos-arm' : 'card-macos-x64';
-              markRecommended(rec);
-            })
-            .catch(function() {
-              markRecommended('card-macos-arm'); // safe default for newer Macs
-            });
-          return; // async path — skip sync fallback
-        }
-
-        // Older Safari / Firefox: no reliable way to detect ARM vs Intel from JS.
-        // Default to ARM since most Macs sold since late 2020 are Apple Silicon.
-        isArm = true;
-        cardId = isArm ? 'card-macos-arm' : 'card-macos-x64';
-      } else if (/Linux/i.test(platform) || /Linux/i.test(ua)) {
-        cardId = 'card-linux';
-      }
-
-      if (cardId) {
-        markRecommended(cardId);
-      }
-    })();
-
-    function markRecommended(cardId) {
-      var card = document.getElementById(cardId);
-      if (!card) return;
-      card.classList.add('recommended');
-
-      // Inject "Recommended" tag
-      var tag = document.createElement('span');
-      tag.className = 'recommended-tag';
-      tag.textContent = 'Recommended';
-      tag.setAttribute('aria-label', 'Recommended for your system');
-      card.appendChild(tag);
-    }
-
-    // ── Copy to clipboard ─────────────────────────────────
-    function copyCode(elementId, btn) {
-      var el = document.getElementById(elementId);
-      if (!el) return;
-
-      var text = el.textContent
-        .replace(/&amp;&amp;/g, '&&')  // decode HTML entities in textContent (already decoded by browser)
-        .trim();
-
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(function() {
-          flashCopied(btn);
-        }).catch(function() {
-          fallbackCopy(text, btn);
-        });
-      } else {
-        fallbackCopy(text, btn);
-      }
-    }
-
-    function fallbackCopy(text, btn) {
-      var ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none;';
-      document.body.appendChild(ta);
-      ta.select();
-      try { document.execCommand('copy'); } catch(e) {}
-      document.body.removeChild(ta);
-      flashCopied(btn);
-    }
-
-    function flashCopied(btn) {
-      var original = btn.innerHTML;
-      btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><polyline points="20 6 9 17 4 12"/></svg>';
-      btn.style.color = '#a6e3a1';
-      setTimeout(function() {
-        btn.innerHTML = original;
-        btn.style.color = '';
-      }, 1800);
-    }
-  </script>
-
-</body>
-</html>
+      $$('[data-asset]').forEach(link => { link.href = assets[link.dataset.asset] || fallback; });
+      releaseState = 'ready';
+    } catch (_) {
+      releaseState = 'error'; version = ''; assets = {};
+      $$('[data-asset]').forEach(link => {link.href = fallback;});
+    } finally { clearTimeout(timer); updateDynamic(); }
+  }
+  setLanguage('ro', false);
+  detectOS();
+  fetchRelease();
+})();
+</script></body></html>
