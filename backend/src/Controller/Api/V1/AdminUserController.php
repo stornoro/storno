@@ -15,6 +15,7 @@ use App\Entity\UserPasskey;
 use App\Repository\UserBackupCodeRepository;
 use App\Repository\UserRepository;
 use App\Service\Admin\AdminUserDirectory;
+use App\Service\Audit\AuditSource;
 use App\Service\Auth\PasswordResetSender;
 use App\Service\Auth\SessionRevoker;
 use App\Service\Export\CsvCell;
@@ -496,6 +497,7 @@ class AdminUserController extends AbstractController
             'changes' => $a->getChanges(),
             'ipAddress' => $a->getIpAddress(),
             'userAgent' => $a->getUserAgent(),
+            'source' => AuditSource::describe($a->getSource() ?? AuditSource::fromUserAgent($a->getUserAgent())),
             'createdAt' => $a->getCreatedAt()->format('c'),
         ], $rows);
     }

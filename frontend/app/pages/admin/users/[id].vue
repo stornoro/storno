@@ -235,6 +235,7 @@ const auditColumns = [
   { id: 'createdAt', header: $t('admin.userFile.when') },
   { id: 'action', header: $t('admin.auditAction') },
   { id: 'entity', header: $t('admin.auditEntityType') },
+  { id: 'source', header: $t('admin.auditSource.label') },
   { id: 'ip', header: 'IP' },
 ]
 </script>
@@ -580,6 +581,9 @@ const auditColumns = [
                 <summary class="text-xs text-primary cursor-pointer">{{ $t('admin.auditChanges') }}</summary>
                 <pre class="text-xs bg-elevated p-2 rounded mt-1 max-w-xl max-h-64 overflow-auto whitespace-pre-wrap wrap-anywhere">{{ JSON.stringify(row.original.changes, null, 2) }}</pre>
               </details>
+            </template>
+            <template #source-cell="{ row }">
+              <AdminAuditSourceBadge :source="row.original.source" />
             </template>
             <template #ip-cell="{ row }">
               <span class="font-mono text-xs select-text">{{ row.original.ipAddress || '-' }}</span>

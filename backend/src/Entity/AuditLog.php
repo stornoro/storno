@@ -35,6 +35,10 @@ class AuditLog
     #[ORM\Column(length: 500, nullable: true)]
     private ?string $userAgent = null;
 
+    /** See App\Service\Audit\AuditSource: "web", "mcp:Claude", "api_key:Laptop"… */
+    #[ORM\Column(length: 100, nullable: true)]
+    private ?string $source = null;
+
     #[ORM\ManyToOne]
     #[ORM\JoinColumn(nullable: true)]
     private ?User $user = null;
@@ -121,6 +125,18 @@ class AuditLog
     public function setUserAgent(?string $userAgent): static
     {
         $this->userAgent = $userAgent;
+
+        return $this;
+    }
+
+    public function getSource(): ?string
+    {
+        return $this->source;
+    }
+
+    public function setSource(?string $source): static
+    {
+        $this->source = $source;
 
         return $this;
     }

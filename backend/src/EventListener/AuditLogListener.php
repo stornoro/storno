@@ -21,6 +21,7 @@ use App\Entity\RecurringInvoice;
 use App\Entity\Supplier;
 use App\Entity\User;
 use App\Security\ImpersonationContext;
+use App\Service\Audit\AuditSource;
 use Doctrine\Bundle\DoctrineBundle\Attribute\AsDoctrineListener;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Event\OnFlushEventArgs;
@@ -151,6 +152,8 @@ class AuditLogListener
         if (!$user instanceof User) {
             $auditLog->setUserAgent($this->detectSource($request));
         }
+
+        $auditLog->setSource(AuditSource::fromRequest($request, $user instanceof User));
 
         return $auditLog;
     }

@@ -26,6 +26,7 @@ const columns = [
   { accessorKey: 'action', header: $t('admin.auditAction') },
   { accessorKey: 'entityType', header: $t('admin.auditEntityType') },
   { accessorKey: 'entityId', header: $t('admin.auditEntityId') },
+  { accessorKey: 'source', header: $t('admin.auditSource.label') },
   { accessorKey: 'ipAddress', header: $t('admin.auditIpAddress') },
   { accessorKey: 'createdAt', header: $t('common.createdAt') },
   { accessorKey: 'actions', header: '' },
@@ -178,6 +179,10 @@ onMounted(() => fetchLogs())
 
       <template #entityId-cell="{ row }">
         <span class="text-xs font-mono text-muted truncate max-w-32 inline-block">{{ row.original.entityId }}</span>
+      </template>
+
+      <template #source-cell="{ row }">
+        <AdminAuditSourceBadge :source="row.original.source" />
       </template>
 
       <template #ipAddress-cell="{ row }">

@@ -16,6 +16,7 @@ use App\Repository\EmailLogRepository;
 use App\Repository\OrganizationRepository;
 use App\Repository\UserRepository;
 use App\Service\AdminMetricsService;
+use App\Service\Audit\AuditSource;
 use App\Service\LicenseManager;
 use App\Service\VersionGateService;
 use Doctrine\DBAL\Connection;
@@ -512,6 +513,7 @@ class AdminController extends AbstractController
                 'changes' => $log->getChanges(),
                 'ipAddress' => $log->getIpAddress(),
                 'userAgent' => $log->getUserAgent(),
+                'source' => AuditSource::describe($log->getSource() ?? AuditSource::fromUserAgent($log->getUserAgent())),
                 'user' => $log->getUser() ? [
                     'id' => (string) $log->getUser()->getId(),
                     'email' => $log->getUser()->getEmail(),
