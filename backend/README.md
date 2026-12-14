@@ -243,6 +243,7 @@ php bin/console app:backup:restore-system      # Full system restore
 php bin/console app:user:create --super-admin  # Create a user with the platform admin area (/admin)
 php bin/console app:user:promote <email>       # Grant ROLE_SUPER_ADMIN to an existing user (--revoke to remove)
 php bin/console app:user:change-password       # Change password
+php bin/console app:user:lock-password <email> # Stop a user changing their own password, passkeys and MFA (--unlock to undo)
 php bin/console app:user:clear-unconfirmed     # Delete unverified accounts
 
 # Maintenance

@@ -2808,6 +2808,7 @@ export default defineI18nLocale(async () => {
         email: 'Adresa de email',
         changePassword: 'Schimba parola',
         changePasswordDesc: 'Foloseste o parola puternica de minim 8 caractere',
+        signInLocked: 'Setarile de autentificare ale acestui cont (parola, passkey-uri si autentificarea in doi pasi) sunt gestionate de administrator.',
         currentPassword: 'Parola curenta',
         newPassword: 'Parola noua',
         setPasswordHint: 'Contul tau foloseste autentificarea cu Google. Vei fi verificat prin email inainte de setarea parolei.',

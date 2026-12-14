@@ -70,6 +70,13 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     #[ORM\Column]
     private ?bool $emailVerified = false;
 
+    /**
+     * When true the user cannot change or reset their own password, nor enrol a passkey or
+     * MFA. Set from the console (app:user:lock-password) for shared demo accounts.
+     */
+    #[ORM\Column(options: ['default' => false])]
+    private bool $passwordLocked = false;
+
     #[ORM\Column(length: 255, nullable: true)]
     private ?string $googleId = null;
 
@@ -361,6 +368,18 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     public function setEmailVerified(bool $emailVerified): static
     {
         $this->emailVerified = $emailVerified;
+
+        return $this;
+    }
+
+    public function isPasswordLocked(): bool
+    {
+        return $this->passwordLocked;
+    }
+
+    public function setPasswordLocked(bool $passwordLocked): static
+    {
+        $this->passwordLocked = $passwordLocked;
 
         return $this;
     }

@@ -63,7 +63,7 @@ class PasswordResetController extends AbstractController
 
         $user = $this->entityManager->getRepository(User::class)->findOneBy(['email' => $email]);
 
-        if (!$user || !$user->isActive() || $user->getDeletedAt() !== null) {
+        if (!$user || !$user->isActive() || $user->getDeletedAt() !== null || $user->isPasswordLocked()) {
             return $response;
         }
 
@@ -99,6 +99,14 @@ class PasswordResetController extends AbstractController
         }
 
         $user = $resetPassword->getUser();
+        if ($user->isPasswordLocked()) {
+            // A token issued before the lock stops working. Same wording as a bad token.
+            $this->entityManager->remove($resetPassword);
+            $this->entityManager->flush();
+
+            return $this->json(['error' => 'Invalid or expired reset token.'], Response::HTTP_BAD_REQUEST);
+        }
+
         $user->setPassword($this->passwordHasher->hashPassword($user, $newPassword));
         // Whoever held a session before the reset, a thief included, is signed out.
         $this->sessionRevoker->revoke($user);
