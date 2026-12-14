@@ -3155,7 +3155,7 @@ export default defineI18nLocale(async () => {
   pricing: {
     title: 'Pricing',
     subtitle: 'Choose the right plan for you',
-    footer: 'All prices exclude VAT.',
+    footer: 'All prices include VAT.',
     perMonth: '/ month',
     getStarted: 'Get started',
     startTrial: 'Start free trial',
@@ -3246,6 +3246,7 @@ export default defineI18nLocale(async () => {
       selfHostingLicense: 'Self-hosting license',
       prioritySupport: 'Priority support',
     },
+      vatLine: 'VAT included · {amount} excl. VAT',
   },
 
   // ── Upgrade ─────────────────────────────────────────────────

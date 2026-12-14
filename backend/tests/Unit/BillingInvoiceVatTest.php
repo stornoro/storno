@@ -265,7 +265,7 @@ class BillingInvoiceVatTest extends TestCase
         $this->assertSame('S', $code);
     }
 
-    public function testNoDefaultVatRateFallsBackTo19(): void
+    public function testNoDefaultVatRateFallsBackTo21(): void
     {
         $billing = $this->createBillingCompany('RO');
         $buyer = $this->createBuyerCompany('RO');
@@ -273,7 +273,7 @@ class BillingInvoiceVatTest extends TestCase
 
         [$rate, $code] = $this->callResolveVat($billing, $org, null);
 
-        $this->assertSame('19.00', $rate);
+        $this->assertSame('21.00', $rate);
         $this->assertSame('S', $code);
     }
 

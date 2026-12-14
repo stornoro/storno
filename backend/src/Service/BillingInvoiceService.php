@@ -220,7 +220,7 @@ class BillingInvoiceService
     {
         // Billing company's default VAT rate (fallback for domestic sales)
         $defaultVat = $this->vatRateRepository->findDefaultByCompany($billingCompany);
-        $domesticRate = $defaultVat ? $defaultVat->getRate() : '19.00';
+        $domesticRate = $defaultVat ? $defaultVat->getRate() : '21.00';
         $domesticCode = $defaultVat ? $defaultVat->getCategoryCode() : 'S';
 
         $billingCountry = $billingCompany->getCountry() ?? 'RO';

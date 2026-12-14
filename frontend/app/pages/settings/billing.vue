@@ -131,6 +131,12 @@ function formatPrice(amount: number, currency: string): string {
 }
 
 /** Monthly equivalent when billed yearly */
+// Plan prices are gross. The net figure assumes the Romanian standard rate.
+const PLAN_VAT_RATE = 21
+function formatNet(amount: number, currency: string): string {
+  return formatPrice(Math.round(amount / (1 + PLAN_VAT_RATE / 100)), currency)
+}
+
 function formatMonthlyEquivalent(yearlyAmount: number, currency: string): string {
   return formatPrice(Math.round(yearlyAmount / 12), currency)
 }
@@ -459,6 +465,10 @@ const intervalItems = computed(() => [
                 >
                   {{ $t('settings.billingPage.economisesti', { percent: savingsPercent(plan) }) }}
                 </UBadge>
+              </div>
+
+              <div v-if="billingStore.getPriceForInterval(plan)!.amount > 0" class="text-sm text-(--ui-text-muted) mt-1">
+                {{ $t('settings.billingPage.vatLine', { amount: formatNet(billingStore.billingInterval === 'year' ? Math.round(billingStore.getPriceForInterval(plan)!.amount / 12) : billingStore.getPriceForInterval(plan)!.amount, plan.currency) }) }}
               </div>
 
               <!-- Yearly billing note -->
