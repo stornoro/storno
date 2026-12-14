@@ -10,6 +10,7 @@ use App\Entity\User;
 use App\Manager\InvoiceManager;
 use App\Repository\ClientRepository;
 use App\Repository\InvoiceRepository;
+use App\Repository\VatRateRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
 use Stripe\StripeClient;
@@ -20,6 +21,7 @@ class StripeAppInvoiceService
         private readonly InvoiceManager $invoiceManager,
         private readonly ClientRepository $clientRepository,
         private readonly InvoiceRepository $invoiceRepository,
+        private readonly VatRateRepository $vatRateRepository,
         private readonly EntityManagerInterface $em,
         private readonly PaymentService $paymentService,
         private readonly LoggerInterface $logger,
@@ -43,16 +45,35 @@ class StripeAppInvoiceService
             return $existing;
         }
 
+        $taxIds = $stripeInvoice['customer_tax_ids'] ?? [];
+        $address = $stripeInvoice['customer_address'] ?? [];
+        // The shipping address stands in when the billing address has no country.
+        if (empty($address['country']) && !empty($stripeInvoice['customer_shipping']['address']['country'])) {
+            $address['country'] = $stripeInvoice['customer_shipping']['address']['country'];
+        }
+
+        // The country decides the VAT treatment and whether the invoice goes to
+        // ANAF. A client already in Storno keeps the country stored on it. For a
+        // new one it has to come from the Stripe customer, because a new Client
+        // row cannot hold "unknown" and would be saved with the column default.
+        $countryKnown = $this->findExistingClient(
+            $company,
+            $this->extractCif($taxIds),
+            $stripeInvoice['customer_email'] ?? null,
+        ) !== null || $this->countryFromStripe($taxIds, $address) !== null;
+
         // Resolve or create client
         $client = $this->resolveOrCreateClient(
             $company,
             $stripeInvoice['customer_name'] ?? null,
             $stripeInvoice['customer_email'] ?? null,
             $stripeInvoice['customer_phone'] ?? null,
-            $stripeInvoice['customer_tax_ids'] ?? [],
-            $stripeInvoice['customer_address'] ?? [],
+            $taxIds,
+            $address,
             $user,
         );
+
+        [$vatRate, $vatCategoryCode] = $this->sellerVat($company);
 
         // Build invoice lines from Stripe invoice lines
         $lines = [];
@@ -65,7 +86,8 @@ class StripeAppInvoiceService
                 'description' => $line['description'] ?? 'Stripe invoice line',
                 'quantity' => $quantity,
                 'unitPrice' => (string) $unitPrice,
-                'vatRate' => '19',
+                'vatRate' => $vatRate,
+                'vatCategoryCode' => $vatCategoryCode,
                 'unitOfMeasure' => 'buc',
             ];
         }
@@ -76,8 +98,9 @@ class StripeAppInvoiceService
             $lines[] = [
                 'description' => $stripeInvoice['description'] ?? 'Stripe invoice #' . ($stripeInvoice['number'] ?? $stripeInvoiceId),
                 'quantity' => 1,
-                'unitPrice' => (string) round($total / 1.19, 2),
-                'vatRate' => '19',
+                'unitPrice' => (string) round($total / (1 + (float) $vatRate / 100), 2),
+                'vatRate' => $vatRate,
+                'vatCategoryCode' => $vatCategoryCode,
                 'unitOfMeasure' => 'buc',
             ];
         }
@@ -88,11 +111,11 @@ class StripeAppInvoiceService
             'idempotencyKey' => $idempotencyKey,
             // Stripe payments are card-based; default 'bank_transfer' is wrong.
             'paymentMethod' => 'card',
-            // Lets the backend apply EU reverse charge / OSS rules automatically
-            // based on the resolved client's VIES status — without this, all
-            // invoices land at the company default VAT rate regardless of where
-            // the customer sits.
-            'autoApplyVatRules' => true,
+            // Lets the backend apply EU reverse charge / OSS / export rules
+            // from the resolved client's country and VAT status. Only a seller
+            // registered for VAT has those regimes: one that is not registered
+            // invoices every client outside the scope of VAT (category O).
+            'autoApplyVatRules' => $company->isVatPayer(),
         ];
 
         // Map Stripe's effective_at (or created) to issueDate so the invoice
@@ -139,7 +162,18 @@ class StripeAppInvoiceService
 
         $invoice = $this->invoiceManager->create($company, $invoiceData, $user);
 
-        // If auto mode, issue and submit to ANAF
+        // Auto mode issues the invoice and, for a Romanian client, sends it to
+        // ANAF. With no country to go on, the invoice stays a draft: issuing
+        // would number it under a guessed VAT treatment.
+        if ($token->isAutoMode() && (!$client || !$countryKnown)) {
+            $this->logger->warning('Stripe App: client country unknown, invoice left as draft', [
+                'invoiceId' => $invoice->getId()->toRfc4122(),
+                'stripeInvoiceId' => $stripeInvoiceId,
+            ]);
+
+            return $invoice;
+        }
+
         if ($token->isAutoMode()) {
             try {
                 $this->invoiceManager->issue($invoice, $user);
@@ -224,23 +258,10 @@ class StripeAppInvoiceService
         $cif = $this->extractCif($taxIds);
         $vatCode = $this->extractVatCode($taxIds);
 
-        // Match by CIF first
-        if ($cif) {
-            $client = $this->clientRepository->findOneBy(['company' => $company, 'cui' => $cif]);
-            if ($client) {
-                return $client;
-            }
+        $client = $this->findExistingClient($company, $cif, $email);
+        if ($client) {
+            return $client;
         }
-
-        // Match by email
-        if ($email) {
-            $client = $this->clientRepository->findOneBy(['company' => $company, 'email' => $email]);
-            if ($client) {
-                return $client;
-            }
-        }
-
-        // Name is not an identity key — distinct payers can share a name.
 
         // Create new client if we have enough info
         if (!$name && !$email) {
@@ -280,13 +301,7 @@ class StripeAppInvoiceService
             $client->setPostalCode($address['postal_code']);
         }
 
-        // Country falls back to the prefix of the EU VAT number when the
-        // customer's billing address has no country — common for Stripe
-        // customers created via Checkout where VAT was collected separately.
-        $country = $address['country'] ?? null;
-        if (!$country && $vatCode && preg_match('/^([A-Z]{2})/', $vatCode, $m)) {
-            $country = $m[1];
-        }
+        $country = $this->countryFromStripe($taxIds, $address);
         if ($country) {
             $client->setCountry($country);
         }
@@ -295,6 +310,65 @@ class StripeAppInvoiceService
         $this->em->flush();
 
         return $client;
+    }
+
+    /**
+     * Match by CIF first, then by email. Name is not an identity key, distinct
+     * payers can share a name.
+     */
+    private function findExistingClient(Company $company, ?string $cif, ?string $email): ?Client
+    {
+        if ($cif) {
+            $client = $this->clientRepository->findOneBy(['company' => $company, 'cui' => $cif]);
+            if ($client) {
+                return $client;
+            }
+        }
+
+        if ($email) {
+            return $this->clientRepository->findOneBy(['company' => $company, 'email' => $email]);
+        }
+
+        return null;
+    }
+
+    /**
+     * The customer's country: the address when it has one, otherwise the tax
+     * id. Checkout often collects a VAT number without a billing country. Null
+     * when Stripe gives nothing to go on.
+     */
+    private function countryFromStripe(array $taxIds, array $address): ?string
+    {
+        if (!empty($address['country'])) {
+            return strtoupper($address['country']);
+        }
+
+        $vatCode = $this->extractVatCode($taxIds);
+        if ($vatCode && preg_match('/^([A-Z]{2})/', $vatCode, $m)) {
+            return $m[1];
+        }
+
+        return $this->extractCif($taxIds) !== null ? 'RO' : null;
+    }
+
+    /**
+     * VAT rate and category for a line before the client-based rules run: the
+     * company's default rate for a seller registered for VAT, outside the scope
+     * of VAT for one that is not.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function sellerVat(Company $company): array
+    {
+        if (!$company->isVatPayer()) {
+            return ['0.00', 'O'];
+        }
+
+        $default = $this->vatRateRepository->findDefaultByCompany($company);
+
+        return $default
+            ? [$default->getRate(), $default->getCategoryCode()]
+            : ['21.00', 'S'];
     }
 
     private function extractCif(array $taxIds): ?string

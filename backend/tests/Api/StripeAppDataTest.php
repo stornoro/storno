@@ -512,4 +512,147 @@ class StripeAppDataTest extends ApiTestCase
         $this->assertSame('NL', $client->getCountry(), 'country should fall back to the VAT prefix');
         $this->assertSame('NL000099998B57', $client->getVatCode());
     }
+
+    // ─── VAT treatment and auto mode (StripeAppInvoiceService) ────────────────
+
+    /**
+     * Creates an invoice from a one-line Stripe payload with the seller's VAT
+     * registration and the token's auto mode forced to the given values, and
+     * puts both back afterwards.
+     */
+    private function createWithSeller(bool $vatPayer, ?string $vatCode, bool $autoMode, array $customer): Invoice
+    {
+        $tokens = $this->linkAccount();
+        $token = $this->getAppTokenEntity($tokens['access_token']);
+        /** @var EntityManagerInterface $em */
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        $company = $token->getCompany();
+        $before = [$company->isVatPayer(), $company->getVatCode(), $token->isAutoMode()];
+
+        $company->setVatPayer($vatPayer);
+        $company->setVatCode($vatCode);
+        $token->setAutoMode($autoMode);
+        $em->flush();
+
+        try {
+            /** @var \App\Service\StripeAppInvoiceService $service */
+            $service = self::getContainer()->get(\App\Service\StripeAppInvoiceService::class);
+
+            return $service->createFromStripeInvoice($token, $customer + [
+                'id' => 'in_test_' . uniqid(),
+                'currency' => 'eur',
+                'created' => 1735689600,
+                'amount_due' => 10000,
+                'lines' => ['data' => [
+                    ['description' => 'Service', 'unit_amount' => 10000, 'quantity' => 1],
+                ]],
+            ]);
+        } finally {
+            $company->setVatPayer($before[0]);
+            $company->setVatCode($before[1]);
+            $token->setAutoMode($before[2]);
+            $em->flush();
+        }
+    }
+
+    private function euCompanyCustomer(): array
+    {
+        $id = uniqid();
+
+        return [
+            'customer_name' => 'Acme GmbH ' . $id,
+            'customer_email' => "billing-$id@acme.de",
+            'customer_tax_ids' => [['type' => 'eu_vat', 'value' => 'DE123456789']],
+            'customer_address' => ['country' => 'DE'],
+        ];
+    }
+
+    private function usCustomer(): array
+    {
+        $id = uniqid();
+
+        return [
+            'customer_name' => 'Acme Inc ' . $id,
+            'customer_email' => "billing-$id@acme.com",
+            'customer_address' => ['country' => 'US'],
+        ];
+    }
+
+    public function testSellerNotRegisteredForVatInvoicesEuClientOutsideScope(): void
+    {
+        $invoice = $this->createWithSeller(false, null, false, $this->euCompanyCustomer());
+
+        $line = $invoice->getLines()->first();
+        $this->assertSame('O', $line->getVatCategoryCode());
+        $this->assertSame('0.00', $line->getVatRate());
+        $this->assertSame('100.00', $invoice->getTotal(), 'the total must equal the Stripe amount, no VAT on top');
+    }
+
+    public function testSellerNotRegisteredForVatInvoicesUsClientOutsideScope(): void
+    {
+        $invoice = $this->createWithSeller(false, null, false, $this->usCustomer());
+
+        $line = $invoice->getLines()->first();
+        $this->assertSame('O', $line->getVatCategoryCode());
+        $this->assertSame('0.00', $line->getVatRate());
+    }
+
+    public function testVatRegisteredSellerAppliesReverseChargeToEuCompany(): void
+    {
+        $invoice = $this->createWithSeller(true, 'RO12345678', false, $this->euCompanyCustomer());
+
+        $line = $invoice->getLines()->first();
+        $this->assertSame('AE', $line->getVatCategoryCode());
+        $this->assertSame('0.00', $line->getVatRate());
+    }
+
+    public function testVatRegisteredSellerUsesCompanyDefaultRateForRomanianClient(): void
+    {
+        $id = uniqid();
+        $invoice = $this->createWithSeller(true, 'RO12345678', false, [
+            'customer_name' => 'Client RO ' . $id,
+            'customer_email' => "client-$id@example.ro",
+            'customer_address' => ['country' => 'RO'],
+        ]);
+
+        /** @var \App\Repository\VatRateRepository $rates */
+        $rates = self::getContainer()->get(\App\Repository\VatRateRepository::class);
+        $expected = $rates->findDefaultByCompany($invoice->getCompany())?->getRate() ?? '21.00';
+
+        $this->assertSame($expected, $invoice->getLines()->first()->getVatRate());
+        $this->assertNotSame('19.00', $invoice->getLines()->first()->getVatRate());
+    }
+
+    public function testAutoModeIssuesForeignInvoiceWithoutSendingToAnaf(): void
+    {
+        $invoice = $this->createWithSeller(true, 'RO12345678', true, $this->usCustomer());
+
+        $this->assertSame(DocumentStatus::ISSUED, $invoice->getStatus());
+        $this->assertNull($invoice->getAnafUploadId());
+        $this->assertNull($invoice->getScheduledSendAt());
+        $this->assertSame('Z', $invoice->getLines()->first()->getVatCategoryCode());
+    }
+
+    public function testAutoModeLeavesDraftWhenCustomerCountryIsUnknown(): void
+    {
+        $id = uniqid();
+        $invoice = $this->createWithSeller(true, 'RO12345678', true, [
+            'customer_name' => 'No Country ' . $id,
+            'customer_email' => "nocountry-$id@example.com",
+        ]);
+
+        $this->assertSame(DocumentStatus::DRAFT, $invoice->getStatus());
+    }
+
+    public function testCountryFallsBackToShippingAddress(): void
+    {
+        $id = uniqid();
+        $invoice = $this->createWithSeller(true, 'RO12345678', false, [
+            'customer_name' => 'Shipped ' . $id,
+            'customer_email' => "shipped-$id@example.fr",
+            'customer_shipping' => ['address' => ['country' => 'FR']],
+        ]);
+
+        $this->assertSame('FR', $invoice->getClient()->getCountry());
+    }
 }
