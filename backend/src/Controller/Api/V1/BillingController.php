@@ -290,6 +290,7 @@ class BillingController extends AbstractController
 
         $response = [
             ...$planStatus,
+            'seats' => $this->seatStatus($org),
             'subscription' => [
                 'stripeSubscriptionId' => $org->getStripeSubscriptionId(),
                 'stripePriceId' => $org->getStripePriceId(),
@@ -305,6 +306,68 @@ class BillingController extends AbstractController
         }
 
         return $this->json($response);
+    }
+
+    /**
+     * Set the number of paid seats on top of the plan's user limit.
+     * Body: {"extraSeats": int}. Adding seats charges the saved card at once.
+     */
+    #[Route('/seats', name: 'billing_seats', methods: ['POST'])]
+    public function seats(Request $request): JsonResponse
+    {
+        $org = $this->organizationContext->getOrganization();
+        if (!$org) {
+            return $this->json(['error' => 'Organization not found'], Response::HTTP_NOT_FOUND);
+        }
+
+        if (!$this->organizationContext->hasPermission('org.manage_billing')) {
+            return $this->json(['error' => 'Permission denied'], Response::HTTP_FORBIDDEN);
+        }
+
+        if ($this->licenseValidationService->isSelfHosted()) {
+            return $this->json(['error' => 'Extra seats are not sold on self-hosted instances.'], Response::HTTP_CONFLICT);
+        }
+
+        $data = json_decode($request->getContent(), true);
+        $extraSeats = \is_array($data) ? ($data['extraSeats'] ?? null) : null;
+        if (!\is_int($extraSeats) || $extraSeats < 0 || $extraSeats > LicenseManager::MAX_EXTRA_SEATS) {
+            return $this->json([
+                'error' => sprintf('extraSeats must be a whole number between 0 and %d.', LicenseManager::MAX_EXTRA_SEATS),
+            ], Response::HTTP_BAD_REQUEST);
+        }
+
+        try {
+            $used = $this->licenseManager->getSeatStatus($org)['used'];
+            $this->stripeService->setExtraSeats($org, $extraSeats, $used);
+
+            return $this->json(['status' => 'seats_updated', 'seats' => $this->seatStatus($org)]);
+        } catch (\RuntimeException $e) {
+            return $this->json(['error' => SafeError::message($e)], Response::HTTP_CONFLICT);
+        } catch (\Exception $e) {
+            $this->logger->error('Seat change failed', ['error' => $e->getMessage()]);
+
+            return $this->json(['error' => 'Failed to change seats'], Response::HTTP_INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    /**
+     * Seat numbers plus what the billing screen needs to know before offering a purchase.
+     */
+    private function seatStatus(\App\Entity\Organization $org): array
+    {
+        $status = $this->licenseManager->getSeatStatus($org);
+        $interval = $org->getSettings()[\App\Service\AdminMetricsService::SETTINGS_BILLING_INTERVAL] ?? null;
+        $interval = \in_array($interval, ['month', 'year'], true) ? $interval : null;
+        $plan = $this->licenseManager->getEffectivePlan($org);
+
+        $status['interval'] = $interval;
+        $status['available'] = $status['supported']
+            && !$this->licenseValidationService->isSelfHosted()
+            && $org->getStripeSubscriptionId() !== null
+            && \in_array($org->getSubscriptionStatus(), ['active', 'trialing'], true)
+            && $this->stripeService->seatPriceFor($plan, $interval ?? 'month') !== null;
+
+        return $status;
     }
 
     /**

@@ -52,6 +52,10 @@ class Organization
     #[ORM\Column(length: 50, nullable: true)]
     private ?string $subscriptionStatus = null;
 
+    /** Paid user seats on top of the plan's own limit; mirrors the seat item of the Stripe subscription. */
+    #[ORM\Column(options: ['default' => 0])]
+    private int $extraSeats = 0;
+
     #[ORM\Column(nullable: true)]
     private ?\DateTimeImmutable $currentPeriodEnd = null;
 
@@ -209,6 +213,18 @@ class Organization
     public function setStripePriceId(?string $stripePriceId): static
     {
         $this->stripePriceId = $stripePriceId;
+
+        return $this;
+    }
+
+    public function getExtraSeats(): int
+    {
+        return $this->extraSeats;
+    }
+
+    public function setExtraSeats(int $extraSeats): static
+    {
+        $this->extraSeats = max(0, $extraSeats);
 
         return $this;
     }

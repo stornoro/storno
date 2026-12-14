@@ -56,6 +56,8 @@ class BillingInvoiceService
      * @param string       $interval  Billing interval (month, year)
      * @param string       $stripeInvoiceId Stripe invoice ID for reference
      * @param array{name?: ?string, email?: ?string, address?: ?array} $stripeBuyer Buyer details Stripe holds, used when the organization has no company yet
+     * @param int          $extraSeats Paid seats included in the amount, named on the line
+     * @param bool         $seatsOnly  The payment covers only seats added mid-period, not the plan
      */
     public function createSubscriptionInvoice(
         Organization $org,
@@ -66,6 +68,8 @@ class BillingInvoiceService
         string $stripeInvoiceId,
         ?string $buyerCompanyId = null,
         array $stripeBuyer = [],
+        int $extraSeats = 0,
+        bool $seatsOnly = false,
     ): void {
         $company = $this->getBillingCompany();
         if (!$company) {
@@ -93,6 +97,13 @@ class BillingInvoiceService
         $periodLabel = $interval === 'year' ? 'an' : 'luna';
         $planLabel = ucfirst($planName);
         $unitPrice = number_format($amount / 100, 2, '.', '');
+
+        $description = sprintf('Abonament Storno.ro %s — %s', $planLabel, $periodLabel);
+        if ($seatsOnly) {
+            $description = sprintf('Locuri suplimentare de utilizator, abonament Storno.ro %s', $planLabel);
+        } elseif ($extraSeats > 0) {
+            $description .= sprintf(', cu %d %s', $extraSeats, $extraSeats === 1 ? 'loc suplimentar' : 'locuri suplimentare');
+        }
 
         // Resolve buyer company: use the company selected at checkout, fallback to org's first company
         $buyerCompany = null;
@@ -133,7 +144,7 @@ class BillingInvoiceService
             'idempotencyKey' => $idempotencyKey,
             'lines' => [
                 [
-                    'description' => sprintf('Abonament Storno.ro %s — %s', $planLabel, $periodLabel),
+                    'description' => $description,
                     'quantity' => '1.0000',
                     'unitOfMeasure' => 'buc',
                     'unitPrice' => $unitPrice,
