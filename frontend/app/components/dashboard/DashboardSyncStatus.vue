@@ -73,13 +73,14 @@ const dotClass = computed(() => {
         :aria-label="`${$t('dashboard.header.efacturaStatus')}: ${pillLabel}`"
       >
         <span class="size-2 shrink-0 rounded-full" :class="dotClass" aria-hidden="true" />
-        <span class="@max-[900px]/nav:hidden" aria-hidden="true">{{ $t('dashboard.header.efactura') }}<span class="text-muted"> ·</span></span>
+        <span class="@max-[900px]/nav:hidden" aria-hidden="true">{{ $t('dashboard.header.efactura') }}</span>
+        <span class="text-dimmed @max-[900px]/nav:hidden" aria-hidden="true">·</span>
         <span class="tabular-nums @max-[900px]/nav:hidden" :class="lastSyncError ? 'text-error' : ''" aria-hidden="true">{{ pillLabel }}</span>
       </button>
     </UTooltip>
 
     <template #content>
-      <div class="w-72 space-y-3 p-4">
+      <div class="w-max max-w-[calc(100vw-2rem)] min-w-72 space-y-3 p-4">
         <p class="text-sm font-semibold text-highlighted">{{ $t('dashboard.header.efacturaStatus') }}</p>
 
         <dl class="space-y-2 text-[13px]">
@@ -91,9 +92,9 @@ const dotClass = computed(() => {
               </UBadge>
             </dd>
           </div>
-          <div class="flex items-center justify-between gap-3">
-            <dt class="text-muted">{{ $t('common.lastSynced') }}</dt>
-            <dd class="font-medium tabular-nums text-highlighted">
+          <div class="flex items-center justify-between gap-6">
+            <dt class="whitespace-nowrap text-muted">{{ $t('common.lastSynced') }}</dt>
+            <dd class="whitespace-nowrap font-medium tabular-nums text-highlighted">
               {{ lastSyncedAt ? formatDateFull(lastSyncedAt) : $t('common.never') }}
             </dd>
           </div>
@@ -103,7 +104,7 @@ const dotClass = computed(() => {
           {{ lastSyncError }}
         </p>
 
-        <div class="flex items-center gap-2 border-t border-default pt-3">
+        <div class="flex items-center gap-4 border-t border-default pt-3 whitespace-nowrap">
           <UButton
             v-if="canSync"
             size="sm"
