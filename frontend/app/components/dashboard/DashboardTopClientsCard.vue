@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { allocationColor, ALLOCATION_REST, type AllocationSegment } from '~/components/charts/Allocation.vue'
 const props = defineProps<{
   dateFrom?: string
   dateTo?: string
@@ -7,7 +6,7 @@ const props = defineProps<{
 }>()
 
 const { t: $t } = useI18n()
-const intlLocale = useIntlLocale()
+const { formatNumber } = useMoney()
 const { get } = useApi()
 
 interface TopClient {
@@ -24,11 +23,13 @@ interface TopClientsResponse {
 }
 
 const fetching = ref(false)
+const failed = ref(false)
 const data = ref<TopClientsResponse | null>(null)
 
 async function fetchData() {
   if (!props.dateFrom || !props.dateTo) return
   fetching.value = true
+  failed.value = false
   try {
     const params: Record<string, string | number> = {
       dateFrom: props.dateFrom,
@@ -39,6 +40,7 @@ async function fetchData() {
   }
   catch {
     data.value = null
+    failed.value = true
   }
   finally {
     fetching.value = false
@@ -51,76 +53,79 @@ watch([() => props.dateFrom, () => props.dateTo], () => {
 
 const isLoading = computed(() => props.loading || fetching.value)
 const currency = computed(() => data.value?.currency ?? 'RON')
-// Shares are of the whole figure the API reports, not of the rows shown, so
-// five rows do not add up to 100% when there are more clients behind them.
+
+// The rest is the part of the reported total the listed clients do not cover.
 const listed = computed(() => (data.value?.clients ?? []).reduce((sum, c) => sum + Number(c.amount), 0))
 const total = computed(() => Math.max(Number(data.value?.totalAmount ?? 0), listed.value))
 const restAmount = computed(() => Math.max(0, total.value - listed.value))
-const restShare = computed(() => total.value > 0 ? (restAmount.value / total.value) * 100 : 0)
 
-const rows = computed(() => (data.value?.clients ?? []).map((c, i) => ({
+const rows = computed(() => (data.value?.clients ?? []).map(c => ({
   id: c.id,
   name: c.name,
   invoiceCount: c.invoiceCount,
   amount: Number(c.amount),
-  share: total.value > 0 ? (Number(c.amount) / total.value) * 100 : null,
-  color: allocationColor(i),
 })))
 
-const segments = computed<AllocationSegment[]>(() => [
-  ...rows.value.map(r => ({ key: r.id, label: r.name, value: r.amount, color: r.color })),
-  ...(restAmount.value > 0
-    ? [{ key: 'rest', label: $t('dashboard.cards.otherClients'), value: restAmount.value, color: ALLOCATION_REST }]
-    : []),
-])
-
-function formatMoney(amount: string | number) {
-  return new Intl.NumberFormat(intlLocale, { maximumFractionDigits: 0 }).format(Number(amount || 0))
-}
+// Track bars are proportional to the top value, not to the total.
+const topValue = computed(() => Math.max(...rows.value.map(r => r.amount), restAmount.value, 1))
+const width = (amount: number) => `${Math.max(0, Math.min(100, (amount / topValue.value) * 100)).toFixed(2)}%`
 </script>
 
 <template>
-  <div class="rounded-lg border border-(--ui-border) bg-(--ui-bg) overflow-hidden flex flex-col h-full">
-    <div class="px-5 pt-4 pb-2">
-      <h3 class="text-sm font-bold tracking-wide text-(--ui-text) uppercase">
-        {{ $t('dashboard.widgets.topClientsRevenue.name') }}
-      </h3>
+  <UCard class="@container/card h-full" :ui="{ root: 'h-full', body: 'h-full p-4 sm:p-4 md:p-[18px] flex flex-col' }">
+    <div class="mb-2 flex items-center justify-between gap-2.5">
+      <h2 class="min-w-0 truncate text-sm font-semibold text-highlighted">{{ $t('dashboard.cards.titles.topClients') }}</h2>
+      <UButton to="/clients" variant="link" size="xs" trailing-icon="i-lucide-arrow-right" class="shrink-0 px-0 max-md:min-h-11" :aria-label="$t('common.viewAll')">
+        <span class="@max-[260px]/card:sr-only">{{ $t('common.viewAll') }}</span>
+      </UButton>
     </div>
 
-    <div class="px-5 pb-5 flex-1 flex flex-col">
-      <template v-if="isLoading">
-        <div v-for="i in 5" :key="i" class="mb-3">
-          <USkeleton class="w-full h-4 mb-1" />
-          <USkeleton class="w-3/4 h-2" />
-        </div>
-      </template>
-      <template v-else>
-        <div v-if="rows.length" class="flex-1">
-          <ChartsAllocation :segments="segments" class="mb-3" />
-          <ul class="divide-y divide-(--ui-border)">
-            <li v-for="row in rows" :key="row.id" class="flex items-center gap-3 py-2 text-sm">
-              <span class="size-2 shrink-0 rounded-full" :style="{ backgroundColor: row.color }" />
-              <div class="min-w-0 flex-1">
-                <NuxtLink :to="`/clients/${row.id}`" class="block truncate text-(--ui-text) hover:underline">{{ row.name }}</NuxtLink>
-                <span class="text-xs text-(--ui-text-muted)">{{ $t('dashboard.cards.invoiceCount', row.invoiceCount) }}</span>
-              </div>
-              <ChartsWeight :percent="row.share" :color="row.color" class="hidden sm:inline-flex" />
-              <span class="w-28 text-right font-semibold tabular-nums whitespace-nowrap text-(--ui-text)">{{ formatMoney(row.amount) }} {{ currency }}</span>
-            </li>
-            <li v-if="restAmount > 0" class="flex items-center gap-3 py-2 text-sm">
-              <span class="size-2 shrink-0 rounded-full bg-(--ui-border-accented)" />
-              <span class="min-w-0 flex-1 truncate text-(--ui-text-muted)">{{ $t('dashboard.cards.otherClients') }}</span>
-              <ChartsWeight :percent="restShare" color="var(--ui-text-dimmed)" class="hidden sm:inline-flex" />
-              <span class="w-28 text-right tabular-nums whitespace-nowrap text-(--ui-text-muted)">{{ formatMoney(restAmount) }} {{ currency }}</span>
-            </li>
-          </ul>
-        </div>
-
-        <div v-else class="flex-1 flex flex-col items-center justify-center text-center py-4">
-          <UIcon name="i-lucide-users" class="size-10 text-(--ui-text-muted) mb-3" />
-          <p class="text-sm text-(--ui-text-muted)">{{ $t('dashboard.cards.noPeriodData') }}</p>
-        </div>
-      </template>
+    <div v-if="isLoading" class="space-y-4 pt-2">
+      <div v-for="i in 4" :key="i">
+        <USkeleton class="mb-1.5 h-3.5 w-full rounded" />
+        <USkeleton class="mb-2 h-2.5 w-1/3 rounded" />
+        <USkeleton class="h-[3px] w-full rounded" />
+      </div>
+      <span class="sr-only">{{ $t('dashboard.cards.loading') }}</span>
     </div>
-  </div>
+
+    <div v-else-if="failed" class="flex flex-col items-start gap-3 pt-2">
+      <p class="text-sm text-error">{{ $t('dashboard.cards.loadError') }}</p>
+      <UButton color="neutral" variant="outline" size="sm" trailing-icon="i-lucide-refresh-cw" class="max-md:min-h-11" @click="fetchData">
+        {{ $t('dashboard.cards.retry') }}
+      </UButton>
+    </div>
+
+    <ol v-else-if="rows.length">
+      <li v-for="(row, index) in rows" :key="row.id" class="border-b border-default py-[11px] last:border-0 last:pb-0">
+        <div class="flex items-center justify-between gap-2 text-[13px]">
+          <span class="flex min-w-0 items-baseline">
+            <span class="mr-2 shrink-0 text-[11px] tabular-nums text-muted">{{ String(index + 1).padStart(2, '0') }}</span>
+            <NuxtLink :to="`/clients/${row.id}`" class="min-w-0 truncate text-highlighted hover:underline">{{ row.name }}</NuxtLink>
+          </span>
+          <strong class="shrink-0 whitespace-nowrap font-medium tabular-nums text-highlighted">{{ formatNumber(row.amount) }} {{ currency }}</strong>
+        </div>
+        <p class="mt-1 mb-2 text-[11px] text-muted">{{ $t('dashboard.cards.invoiceCount', row.invoiceCount) }}</p>
+        <div class="h-[3px] overflow-hidden rounded-sm bg-elevated">
+          <span class="block h-full bg-(--ui-text-dimmed)" :style="{ width: width(row.amount) }" />
+        </div>
+      </li>
+      <li v-if="restAmount > 0" class="py-[11px] last:pb-0">
+        <div class="flex items-center justify-between gap-2 text-[13px] text-muted">
+          <span class="truncate">{{ $t('dashboard.cards.otherClients') }}</span>
+          <span class="shrink-0 whitespace-nowrap tabular-nums">{{ formatNumber(restAmount) }} {{ currency }}</span>
+        </div>
+        <div class="mt-2 h-[3px] overflow-hidden rounded-sm bg-elevated">
+          <span class="block h-full bg-(--ui-border-accented)" :style="{ width: width(restAmount) }" />
+        </div>
+      </li>
+    </ol>
+
+    <div v-else class="flex flex-col items-start gap-3 pt-2 text-sm text-muted">
+      <p>{{ $t('dashboard.cards.topClientsEmpty') }}</p>
+      <UButton to="/clients" color="neutral" variant="outline" size="sm" trailing-icon="i-lucide-arrow-right" class="max-md:min-h-11">
+        {{ $t('dashboard.cards.viewClients') }}
+      </UButton>
+    </div>
+  </UCard>
 </template>

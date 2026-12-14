@@ -160,7 +160,7 @@ class DashboardConfigControllerTest extends TestCase
         $this->assertCount(18, $data['widgets']);
     }
 
-    public function testDefaultConfigNewWidgetsAreHidden(): void
+    public function testDefaultConfigShowsFourteenWidgetsInOrder(): void
     {
         $this->organizationContext->method('resolveCompany')->willReturn($this->company);
         $this->configRepository->method('findByUserAndCompany')->willReturn(null);
@@ -169,16 +169,35 @@ class DashboardConfigControllerTest extends TestCase
         $response = $this->controller->getConfig($request);
         $data = json_decode($response->getContent(), true);
 
-        $hiddenIds = [
+        $visible = array_values(array_filter($data['widgets'], fn (array $w) => $w['visible']));
+        $this->assertSame([
+            'sales-card', 'expenses-card', 'unpaid-card', 'cash-balance-card',
+            'monthly-charts', 'status-breakdown-chart', 'recent-invoices-table',
             'top-clients-revenue', 'top-products-revenue', 'top-outstanding-clients',
-            'dosare-actions', 'fiscal-calendar-card', 'expiries-card',
-        ];
-        foreach ($data['widgets'] as $widget) {
-            if (in_array($widget['id'], $hiddenIds, true)) {
-                $this->assertFalse($widget['visible'], "New widget {$widget['id']} should default to visible: false");
-            } else {
-                $this->assertTrue($widget['visible'], "Existing widget {$widget['id']} should default to visible: true");
-            }
+            'fiscal-calendar-card', 'expiries-card', 'activity-card', 'sync-status',
+        ], array_column($visible, 'id'));
+
+        $hidden = array_column(array_filter($data['widgets'], fn (array $w) => !$w['visible']), 'id');
+        sort($hidden);
+        $this->assertSame(['amounts-to-pay-card', 'client-balance-card', 'dosare-actions', 'due-today-card'], $hidden);
+    }
+
+    public function testIndividualDefaultConfigPutsDosareFirst(): void
+    {
+        $this->company->method('isIndividual')->willReturn(true);
+        $this->organizationContext->method('resolveCompany')->willReturn($this->company);
+        $this->configRepository->method('findByUserAndCompany')->willReturn(null);
+
+        $response = $this->controller->getConfig(new Request());
+        $data = json_decode($response->getContent(), true);
+
+        $this->assertSame([
+            'dosare-actions', 'fiscal-calendar-card', 'sync-status', 'expenses-card',
+            'amounts-to-pay-card', 'recent-invoices-table', 'activity-card',
+        ], array_column($data['widgets'], 'id'));
+        $this->assertSame(array_fill(0, 7, true), array_column($data['widgets'], 'visible'));
+        foreach ($data['widgets'] as $index => $widget) {
+            $this->assertSame($index, $widget['position']);
         }
     }
 

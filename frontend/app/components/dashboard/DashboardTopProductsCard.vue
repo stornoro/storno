@@ -7,6 +7,7 @@ const props = defineProps<{
 
 const { t: $t } = useI18n()
 const intlLocale = useIntlLocale()
+const { formatNumber } = useMoney()
 const { get } = useApi()
 
 interface TopProduct {
@@ -22,11 +23,13 @@ interface TopProductsResponse {
 }
 
 const fetching = ref(false)
+const failed = ref(false)
 const data = ref<TopProductsResponse | null>(null)
 
 async function fetchData() {
   if (!props.dateFrom || !props.dateTo) return
   fetching.value = true
+  failed.value = false
   try {
     const params: Record<string, string | number> = {
       dateFrom: props.dateFrom,
@@ -37,6 +40,7 @@ async function fetchData() {
   }
   catch {
     data.value = null
+    failed.value = true
   }
   finally {
     fetching.value = false
@@ -51,67 +55,60 @@ const isLoading = computed(() => props.loading || fetching.value)
 const currency = computed(() => data.value?.currency ?? 'RON')
 const products = computed(() => data.value?.products ?? [])
 
-const maxAmount = computed(() => {
-  if (!products.value.length) return 1
-  return Math.max(...products.value.map(p => Number(p.amount)), 1)
-})
-
-function formatMoney(amount: string | number) {
-  const num = Number(amount || 0)
-  return new Intl.NumberFormat(intlLocale, { maximumFractionDigits: 0 }).format(num)
-}
+const topValue = computed(() => Math.max(...products.value.map(p => Number(p.amount) || 0), 1))
+const width = (amount: string) => `${Math.max(0, Math.min(100, ((Number(amount) || 0) / topValue.value) * 100)).toFixed(2)}%`
 
 function formatQuantity(qty: string) {
-  const num = Number(qty || 0)
-  return new Intl.NumberFormat(intlLocale, { maximumFractionDigits: 3 }).format(num)
-}
-
-function getPercent(amount: string) {
-  return Math.round((Number(amount) / maxAmount.value) * 100)
+  return new Intl.NumberFormat(intlLocale, { maximumFractionDigits: 3 }).format(Number(qty || 0))
 }
 </script>
 
 <template>
-  <div class="rounded-lg border border-(--ui-border) bg-(--ui-bg) overflow-hidden flex flex-col h-full">
-    <div class="px-5 pt-4 pb-2">
-      <h3 class="text-sm font-bold tracking-wide text-(--ui-text) uppercase">
-        {{ $t('dashboard.widgets.topProductsRevenue.name') }}
-      </h3>
+  <UCard class="@container/card h-full" :ui="{ root: 'h-full', body: 'h-full p-4 sm:p-4 md:p-[18px] flex flex-col' }">
+    <div class="mb-2 flex items-center justify-between gap-2.5">
+      <h2 class="min-w-0 truncate text-sm font-semibold text-highlighted">{{ $t('dashboard.cards.titles.topProducts') }}</h2>
+      <UButton to="/products" variant="link" size="xs" trailing-icon="i-lucide-arrow-right" class="shrink-0 px-0 max-md:min-h-11" :aria-label="$t('common.viewAll')">
+        <span class="@max-[260px]/card:sr-only">{{ $t('common.viewAll') }}</span>
+      </UButton>
     </div>
 
-    <div class="px-5 pb-5 flex-1 flex flex-col">
-      <template v-if="isLoading">
-        <div v-for="i in 5" :key="i" class="mb-3">
-          <USkeleton class="w-full h-4 mb-1" />
-          <USkeleton class="w-3/4 h-2" />
-        </div>
-      </template>
-      <template v-else>
-        <div v-if="products.length" class="space-y-3 flex-1">
-          <div v-for="product in products" :key="product.id" class="space-y-1">
-            <div class="flex items-center justify-between text-sm">
-              <div class="min-w-0 flex-1 mr-2">
-                <span class="text-(--ui-text-muted) truncate block">{{ product.name }}</span>
-                <span class="text-xs text-(--ui-text-muted)">{{ formatQuantity(product.quantity) }} {{ $t('common.units').toLowerCase() }}</span>
-              </div>
-              <span class="font-semibold text-(--ui-text) tabular-nums whitespace-nowrap">
-                {{ formatMoney(product.amount) }} {{ currency }}
-              </span>
-            </div>
-            <div class="h-1.5 bg-(--ui-bg-elevated) rounded-full overflow-hidden">
-              <div
-                class="h-full bg-success rounded-full transition-all"
-                :style="{ width: `${getPercent(product.amount)}%` }"
-              />
-            </div>
-          </div>
-        </div>
-
-        <div v-else class="flex-1 flex flex-col items-center justify-center text-center py-4">
-          <UIcon name="i-lucide-package" class="size-10 text-(--ui-text-muted) mb-3" />
-          <p class="text-sm text-(--ui-text-muted)">{{ $t('dashboard.cards.noPeriodData') }}</p>
-        </div>
-      </template>
+    <div v-if="isLoading" class="space-y-4 pt-2">
+      <div v-for="i in 4" :key="i">
+        <USkeleton class="mb-1.5 h-3.5 w-full rounded" />
+        <USkeleton class="mb-2 h-2.5 w-1/3 rounded" />
+        <USkeleton class="h-[3px] w-full rounded" />
+      </div>
+      <span class="sr-only">{{ $t('dashboard.cards.loading') }}</span>
     </div>
-  </div>
+
+    <div v-else-if="failed" class="flex flex-col items-start gap-3 pt-2">
+      <p class="text-sm text-error">{{ $t('dashboard.cards.loadError') }}</p>
+      <UButton color="neutral" variant="outline" size="sm" trailing-icon="i-lucide-refresh-cw" class="max-md:min-h-11" @click="fetchData">
+        {{ $t('dashboard.cards.retry') }}
+      </UButton>
+    </div>
+
+    <ol v-else-if="products.length">
+      <li v-for="(product, index) in products" :key="product.id" class="border-b border-default py-[11px] last:border-0 last:pb-0">
+        <div class="flex items-center justify-between gap-2 text-[13px]">
+          <span class="flex min-w-0 items-baseline">
+            <span class="mr-2 shrink-0 text-[11px] tabular-nums text-muted">{{ String(index + 1).padStart(2, '0') }}</span>
+            <span class="min-w-0 truncate text-highlighted" :title="product.name">{{ product.name }}</span>
+          </span>
+          <strong class="shrink-0 whitespace-nowrap font-medium tabular-nums text-highlighted">{{ formatNumber(product.amount) }} {{ currency }}</strong>
+        </div>
+        <p class="mt-1 mb-2 text-[11px] tabular-nums text-muted">{{ $t('dashboard.cards.quantityUnits', { quantity: formatQuantity(product.quantity) }) }}</p>
+        <div class="h-[3px] overflow-hidden rounded-sm bg-elevated">
+          <span class="block h-full bg-(--ui-text-dimmed)" :style="{ width: width(product.amount) }" />
+        </div>
+      </li>
+    </ol>
+
+    <div v-else class="flex flex-col items-start gap-3 pt-2 text-sm text-muted">
+      <p>{{ $t('dashboard.cards.topProductsEmpty') }}</p>
+      <UButton to="/products" color="neutral" variant="outline" size="sm" trailing-icon="i-lucide-arrow-right" class="max-md:min-h-11">
+        {{ $t('dashboard.cards.viewProducts') }}
+      </UButton>
+    </div>
+  </UCard>
 </template>

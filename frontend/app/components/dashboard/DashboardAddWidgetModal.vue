@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { CatalogWidget, WidgetCategory } from '~/stores/dashboardConfig'
-import { WIDGET_CATALOG } from '~/stores/dashboardConfig'
+import type { CatalogWidget } from '~/stores/dashboardConfig'
+import { isWidgetOnWeb } from '~/stores/dashboardConfig'
 
 const props = defineProps<{
   modelValue: boolean
@@ -13,118 +13,93 @@ const emit = defineEmits<{
 
 const { t: $t } = useI18n()
 const configStore = useDashboardConfigStore()
+const { isModuleEnabled } = useModules()
 
 const isOpen = computed({
   get: () => props.modelValue,
   set: (v) => emit('update:modelValue', v),
 })
 
-// Widgets that are currently hidden (can be added)
-const hiddenWidgetIds = computed(() => new Set(configStore.hiddenWidgets.map(w => w.id)))
+const search = ref('')
+watch(isOpen, (open) => { if (open) search.value = '' })
 
-const availableWidgets = computed<CatalogWidget[]>(() =>
-  WIDGET_CATALOG.filter(c => hiddenWidgetIds.value.has(c.id)),
+const visibleIds = computed(() => new Set(configStore.activeWidgets.map(w => w.id)))
+
+// The catalog the server returned for this company, minus widgets of disabled modules and
+// sync-status, which the header pill replaces on the web
+const catalog = computed<CatalogWidget[]>(() =>
+  configStore.catalog.filter(c => isWidgetOnWeb(c.id, isModuleEnabled)),
 )
 
-// Group by category
-const categories: WidgetCategory[] = ['sales', 'expenses', 'clients', 'activity', 'charts', 'system']
+const shownCount = computed(() => catalog.value.filter(c => visibleIds.value.has(c.id)).length)
 
-const categoryLabel: Record<WidgetCategory, string> = {
-  sales: 'dashboard.edit.categories.sales',
-  expenses: 'dashboard.edit.categories.expenses',
-  clients: 'dashboard.edit.categories.clients',
-  activity: 'dashboard.edit.categories.activity',
-  charts: 'dashboard.edit.categories.charts',
-  system: 'dashboard.edit.categories.system',
-}
-
-const categoryIcon: Record<WidgetCategory, string> = {
-  sales: 'i-lucide-trending-up',
-  expenses: 'i-lucide-receipt',
-  clients: 'i-lucide-users',
-  activity: 'i-lucide-activity',
-  charts: 'i-lucide-bar-chart-3',
-  system: 'i-lucide-settings',
-}
-
-const groupedWidgets = computed(() => {
-  const result: { category: WidgetCategory; label: string; icon: string; widgets: CatalogWidget[] }[] = []
-
-  for (const cat of categories) {
-    const widgets = availableWidgets.value.filter(w => w.category === cat)
-    if (widgets.length > 0) {
-      result.push({
-        category: cat,
-        label: categoryLabel[cat] ?? cat,
-        icon: categoryIcon[cat] ?? 'i-lucide-grid',
-        widgets,
-      })
-    }
-  }
-
-  return result
+const filtered = computed<CatalogWidget[]>(() => {
+  const q = search.value.trim().toLocaleLowerCase()
+  if (!q) return catalog.value
+  return catalog.value.filter(c =>
+    $t(c.name_key).toLocaleLowerCase().includes(q) || $t(c.description_key).toLocaleLowerCase().includes(q),
+  )
 })
 
-const sizeLabel: Record<string, string> = {
-  sm: 'dashboard.edit.size.sm',
-  md: 'dashboard.edit.size.md',
-  lg: 'dashboard.edit.size.lg',
-  xl: 'dashboard.edit.size.xl',
-}
-
-function handleAdd(id: string) {
-  emit('add', id)
-}
+const allAdded = computed(() => catalog.value.length > 0 && shownCount.value === catalog.value.length)
 </script>
 
 <template>
-  <UModal v-model:open="isOpen" :title="$t('dashboard.edit.addWidget')" :ui="{ body: 'p-0' }">
+  <UModal
+    v-model:open="isOpen"
+    :title="$t('dashboard.edit.addWidget')"
+    :description="$t('dashboard.edit.catalogSummary', { total: catalog.length, shown: shownCount })"
+    :ui="{ body: 'p-4 sm:p-4' }"
+  >
     <template #body>
-      <div class="p-4">
-        <template v-if="groupedWidgets.length">
-          <div v-for="group in groupedWidgets" :key="group.category" class="mb-6 last:mb-0">
-            <div class="flex items-center gap-2 mb-3">
-              <UIcon :name="group.icon" class="size-4 text-(--ui-text-muted)" />
-              <h4 class="text-sm font-semibold text-(--ui-text-muted) uppercase tracking-wide">
-                {{ $t(group.label) }}
-              </h4>
-            </div>
+      <UInput
+        v-model="search"
+        icon="i-lucide-search"
+        :placeholder="$t('dashboard.edit.searchWidget')"
+        :aria-label="$t('dashboard.edit.searchWidget')"
+        class="mb-3 w-full"
+      />
 
-            <div class="space-y-2">
-              <div
-                v-for="widget in group.widgets"
-                :key="widget.id"
-                class="flex items-center justify-between p-3 rounded-lg border border-(--ui-border) bg-(--ui-bg-elevated)/50 hover:bg-(--ui-bg-elevated) transition-colors"
-              >
-                <div class="flex-1 min-w-0 mr-3">
-                  <div class="flex items-center gap-2 mb-0.5">
-                    <span class="text-sm font-medium text-(--ui-text)">{{ $t(widget.name_key) }}</span>
-                    <UBadge color="neutral" variant="subtle" size="xs">
-                      {{ $t(sizeLabel[widget.size] ?? widget.size) }}
-                    </UBadge>
-                  </div>
-                  <p class="text-xs text-(--ui-text-muted) truncate">{{ $t(widget.description_key) }}</p>
-                </div>
-                <UButton
-                  size="sm"
-                  color="primary"
-                  variant="soft"
-                  icon="i-lucide-plus"
-                  @click="handleAdd(widget.id)"
-                >
-                  {{ $t('common.add') }}
-                </UButton>
-              </div>
-            </div>
+      <p v-if="allAdded" class="mb-3 text-xs text-muted">
+        {{ $t('dashboard.edit.allWidgetsAdded') }}. {{ $t('dashboard.edit.allWidgetsAddedDesc') }}
+      </p>
+
+      <ul v-if="filtered.length" class="flex flex-col gap-2">
+        <li
+          v-for="widget in filtered"
+          :key="widget.id"
+          class="flex items-center gap-3 rounded-md border border-default bg-default p-2.5"
+        >
+          <div class="min-w-0 flex-1">
+            <p class="text-[13px] font-medium text-highlighted">{{ $t(widget.name_key) }}</p>
+            <p class="truncate text-xs text-muted">{{ $t(widget.description_key) }}</p>
+            <p class="mt-0.5 text-[11px] text-dimmed">
+              {{ visibleIds.has(widget.id) ? $t('dashboard.edit.inPanel') : $t('dashboard.edit.notInPanel') }}
+            </p>
           </div>
-        </template>
+          <UButton
+            v-if="!visibleIds.has(widget.id)"
+            icon="i-lucide-plus"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            square
+            class="max-[759px]:min-h-11 max-[759px]:min-w-11"
+            :aria-label="$t('dashboard.edit.addNamed', { name: $t(widget.name_key) })"
+            @click="emit('add', widget.id)"
+          />
+          <span
+            v-else
+            class="flex size-8 items-center justify-center text-success"
+            :title="$t('dashboard.edit.inPanel')"
+          >
+            <UIcon name="i-lucide-check" class="size-4" />
+            <span class="sr-only">{{ $t('dashboard.edit.inPanel') }}</span>
+          </span>
+        </li>
+      </ul>
 
-        <div v-else class="flex flex-col items-center justify-center py-12 text-center">
-          <UIcon name="i-lucide-layout-grid" class="size-12 text-(--ui-text-muted) mb-3" />
-          <p class="text-sm font-medium text-(--ui-text)">{{ $t('dashboard.edit.allWidgetsAdded') }}</p>
-          <p class="text-xs text-(--ui-text-muted) mt-1">{{ $t('dashboard.edit.allWidgetsAddedDesc') }}</p>
-        </div>
-      </div>
+      <p v-else class="py-6 text-center text-[13px] text-muted">{{ $t('dashboard.edit.noMatch') }}</p>
     </template>
   </UModal>
 </template>

@@ -53,6 +53,7 @@ interface OnboardingStep {
   time: string
   done: boolean
   to: string
+  action?: string
   isInvoiceStep?: boolean
 }
 
@@ -62,6 +63,7 @@ const allSteps = computed<OnboardingStep[]>(() => [
     label: $t('dashboard.onboarding.addCompany'),
     description: $t('dashboard.onboarding.addCompanyDesc'),
     time: $t('dashboard.onboarding.addCompanyTime'),
+    action: $t('dashboard.onboarding.addCompanyAction'),
     done: hasCompanies.value,
     to: '/companies',
   },
@@ -70,6 +72,7 @@ const allSteps = computed<OnboardingStep[]>(() => [
     label: $t('dashboard.onboarding.importData'),
     description: $t('dashboard.onboarding.importDataDesc'),
     time: $t('dashboard.onboarding.importDataTime'),
+    action: $t('dashboard.onboarding.importDataAction'),
     done: hasCompletedImport.value,
     to: '/settings/import-export?onboarding=1',
   },
@@ -78,6 +81,7 @@ const allSteps = computed<OnboardingStep[]>(() => [
     label: $t('dashboard.onboarding.connectAnaf'),
     description: $t('dashboard.onboarding.connectAnafDesc'),
     time: $t('dashboard.onboarding.connectAnafTime'),
+    action: $t('dashboard.onboarding.connectAnafAction'),
     done: hasValidToken.value,
     to: anafSettingsLink.value,
   },
@@ -86,6 +90,7 @@ const allSteps = computed<OnboardingStep[]>(() => [
     label: $t('dashboard.onboarding.addBankAccount'),
     description: $t('dashboard.onboarding.addBankAccountDesc'),
     time: $t('dashboard.onboarding.addBankAccountTime'),
+    action: $t('dashboard.onboarding.addBankAccountAction'),
     done: bankItems.value.length > 0,
     to: '/settings/bank-accounts',
   },
@@ -94,6 +99,7 @@ const allSteps = computed<OnboardingStep[]>(() => [
     label: $t('dashboard.onboarding.syncInvoices'),
     description: $t('dashboard.onboarding.syncInvoicesDesc'),
     time: $t('dashboard.onboarding.syncInvoicesTime'),
+    action: $t('dashboard.onboarding.syncInvoicesAction'),
     done: !!lastSyncedAt.value,
     to: '/efactura',
   },
@@ -111,6 +117,7 @@ const allSteps = computed<OnboardingStep[]>(() => [
     label: $t('dashboard.onboarding.firstDosar'),
     description: $t('dashboard.onboarding.firstDosarDesc'),
     time: $t('dashboard.onboarding.firstDosarTime'),
+    action: $t('dashboard.onboarding.firstDosarAction'),
     done: dosareStore.items.length > 0,
     to: '/dosare',
   },
@@ -122,6 +129,10 @@ const steps = computed<OnboardingStep[]>(() => allSteps.value.filter(s => isIndi
 
 const completedCount = computed(() => steps.value.filter(s => s.done).length)
 const allDone = computed(() => completedCount.value === steps.value.length)
+// The first unfinished step is the one the card asks for
+const nextStep = computed(() => steps.value.find(s => !s.done) ?? null)
+const stepsOpen = ref(false)
+
 const progressPercent = computed(() =>
   steps.value.length > 0
     ? Math.round((completedCount.value / steps.value.length) * 100)
@@ -148,142 +159,147 @@ function onInvoiceCreated() {
 
 <template>
   <ClientOnly>
-    <!-- All done — celebration state -->
-    <div
+    <!-- All done: one line until dismissed -->
+    <section
       v-if="allDone && !dismissed"
-      class="rounded-lg border border-success-200 dark:border-success-800 bg-success-50/60 dark:bg-success-950/20 p-4 flex items-start gap-4 shrink-0"
+      class="flex shrink-0 items-center gap-3 rounded-lg border border-default bg-default px-4 py-3.5 min-[760px]:px-[18px]"
     >
-      <div class="flex items-center justify-center size-10 rounded-full bg-success-100 dark:bg-success-900/40 shrink-0">
-        <UIcon name="i-lucide-party-popper" class="size-5 text-success-600 dark:text-success-400" />
-      </div>
-      <div class="flex-1 min-w-0">
-        <p class="font-semibold text-success-700 dark:text-success-300">{{ $t('onboarding.completed') }}</p>
-        <p class="text-sm text-success-600/80 dark:text-success-400/80 mt-0.5">{{ $t('onboarding.completedDescription') }}</p>
+      <UIcon name="i-lucide-circle-check" class="size-5 shrink-0 text-success" />
+      <div class="min-w-0 flex-1">
+        <p class="text-sm font-semibold text-highlighted">{{ $t('onboarding.completed') }}</p>
+        <p class="mt-0.5 text-xs text-muted">{{ $t('onboarding.completedDescription') }}</p>
       </div>
       <UButton
         icon="i-lucide-x"
         color="neutral"
         variant="ghost"
-        size="xs"
+        size="sm"
+        class="max-[759px]:min-h-11 max-[759px]:min-w-11"
+        :aria-label="$t('dashboard.onboarding.dismissLabel')"
         @click="dismiss"
       />
-    </div>
+    </section>
 
-    <!-- In-progress checklist -->
-    <div
+    <!-- In progress: count, bar, the next step and the full list behind a toggle -->
+    <section
       v-else-if="!allDone && !dismissed"
-      class="rounded-lg border border-primary/20 bg-primary-50/50 dark:bg-primary-950/20 overflow-hidden shrink-0"
+      class="shrink-0 rounded-lg border border-default bg-default px-4 py-3.5 min-[760px]:px-[18px]"
+      :aria-label="$t('dashboard.onboarding.title')"
     >
-      <!-- Header -->
-      <div class="flex items-center justify-between px-4 py-3 border-b border-primary/10">
-        <span class="font-semibold text-sm">{{ $t('dashboard.onboarding.title') }}</span>
+      <div class="flex items-center gap-2.5">
+        <h2 class="text-sm font-semibold text-highlighted">{{ $t('dashboard.onboarding.title') }}</h2>
+        <span class="flex-1 text-xs tabular-nums text-muted">
+          {{ $t('dashboard.onboarding.progressShort', { completed: completedCount, total: steps.length }) }}
+        </span>
         <UButton
           icon="i-lucide-x"
           color="neutral"
           variant="ghost"
-          size="xs"
+          size="sm"
+          class="max-[759px]:min-h-11 max-[759px]:min-w-11"
+          :aria-label="$t('dashboard.onboarding.dismissLabel')"
           @click="dismiss"
         />
       </div>
 
-      <!-- Progress bar -->
-      <div class="px-4 pt-3 pb-1 space-y-1.5">
-        <div class="flex items-center justify-between text-xs text-(--ui-text-muted)">
-          <span>{{ $t('onboarding.progress', { completed: completedCount, total: steps.length }) }}</span>
-          <span class="font-semibold text-primary">{{ progressPercent }}%</span>
-        </div>
-        <UProgress
-          :model-value="progressPercent"
-          :max="100"
-          size="sm"
-          color="primary"
-        />
+      <div
+        class="my-3 h-[3px] overflow-hidden rounded-full bg-elevated"
+        role="progressbar"
+        :aria-label="$t('dashboard.onboarding.progressLabel')"
+        :aria-valuenow="completedCount"
+        aria-valuemin="0"
+        :aria-valuemax="steps.length"
+      >
+        <span class="block h-full bg-primary transition-[width]" :style="{ width: `${progressPercent}%` }" />
       </div>
 
-      <!-- Steps -->
-      <div class="px-4 py-3 space-y-1">
-        <div
-          v-for="step in steps"
-          :key="step.key"
-          class="group"
-        >
-          <!-- Regular steps (non-invoice): navigate on click -->
-          <NuxtLink
-            v-if="!step.isInvoiceStep || step.done"
-            :to="step.done ? undefined : step.to"
-            class="flex items-start gap-3 rounded-md px-2 py-2 transition-colors"
-            :class="step.done ? 'cursor-default' : 'cursor-pointer hover:bg-primary/5'"
-          >
-            <UIcon
-              :name="step.done ? 'i-lucide-circle-check' : 'i-lucide-circle'"
-              class="size-5 shrink-0 mt-0.5"
-              :class="step.done ? 'text-success-500' : 'text-muted group-hover:text-primary'"
-            />
-            <div class="flex-1 min-w-0">
-              <div class="flex items-center gap-2 flex-wrap">
-                <span
-                  class="text-sm leading-tight"
-                  :class="step.done ? 'line-through text-muted' : 'group-hover:text-primary'"
-                >
-                  {{ step.label }}
-                </span>
-                <span
-                  v-if="!step.done"
-                  class="text-xs text-(--ui-text-dimmed) shrink-0"
-                >
-                  {{ step.time }}
-                </span>
-              </div>
-              <p
-                v-if="!step.done"
-                class="text-xs text-(--ui-text-muted) mt-0.5 leading-relaxed"
-              >
-                {{ step.description }}
-              </p>
-            </div>
-          </NuxtLink>
-
-          <!-- Invoice step (not done): show two action buttons -->
-          <div
+      <div v-if="nextStep" class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <p class="min-w-0 text-[13px] leading-relaxed text-highlighted">{{ nextStep.label }}</p>
+        <div class="ms-auto flex flex-wrap items-center gap-2">
+          <template v-if="nextStep.isInvoiceStep">
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-wand-sparkles"
+              class="max-[759px]:min-h-11"
+              @click="openWizard"
+            >
+              {{ $t('dashboard.onboarding.stepByStepGuide') }}
+            </UButton>
+            <UButton
+              :to="nextStep.to"
+              size="sm"
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-pencil"
+              class="max-[759px]:min-h-11"
+            >
+              {{ $t('dashboard.onboarding.createManually') }}
+            </UButton>
+          </template>
+          <UButton
             v-else
-            class="flex items-start gap-3 rounded-md px-2 py-2"
+            :to="nextStep.to"
+            size="sm"
+            color="neutral"
+            variant="outline"
+            trailing-icon="i-lucide-arrow-right"
+            class="max-[759px]:min-h-11"
           >
-            <UIcon
-              name="i-lucide-circle"
-              class="size-5 shrink-0 mt-0.5 text-muted"
-            />
-            <div class="flex-1 min-w-0 space-y-2">
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="text-sm leading-tight">{{ step.label }}</span>
-                <span class="text-xs text-(--ui-text-dimmed) shrink-0">{{ step.time }}</span>
-              </div>
-              <p class="text-xs text-(--ui-text-muted) leading-relaxed">{{ step.description }}</p>
-              <div class="flex items-center gap-2 flex-wrap">
-                <UButton
-                  size="xs"
-                  variant="soft"
-                  color="primary"
-                  icon="i-lucide-wand-sparkles"
-                  @click="openWizard"
-                >
-                  {{ $t('dashboard.onboarding.stepByStepGuide') }}
-                </UButton>
-                <NuxtLink :to="step.to">
-                  <UButton
-                    size="xs"
-                    variant="ghost"
-                    color="neutral"
-                    icon="i-lucide-pencil"
+            {{ nextStep.action }}
+          </UButton>
+        </div>
+      </div>
+
+      <UCollapsible v-model:open="stepsOpen" class="mt-2">
+        <UButton
+          color="neutral"
+          variant="link"
+          size="xs"
+          class="px-0 text-muted max-[759px]:min-h-11"
+          :trailing-icon="stepsOpen ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+        >
+          {{ stepsOpen ? $t('dashboard.onboarding.hideAllSteps') : $t('dashboard.onboarding.showAllSteps') }}
+        </UButton>
+
+        <template #content>
+          <ol class="mt-1 divide-y divide-default border-t border-default">
+            <li v-for="step in steps" :key="step.key" class="flex items-start gap-2.5 py-2">
+              <UIcon
+                :name="step.done ? 'i-lucide-circle-check' : 'i-lucide-circle'"
+                class="mt-0.5 size-4 shrink-0"
+                :class="step.done ? 'text-success' : 'text-dimmed'"
+              />
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-baseline gap-x-2">
+                  <NuxtLink
+                    v-if="!step.done && !step.isInvoiceStep"
+                    :to="step.to"
+                    class="text-[13px] text-highlighted hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
                   >
+                    {{ step.label }}
+                  </NuxtLink>
+                  <span v-else class="text-[13px]" :class="step.done ? 'text-muted line-through' : 'text-highlighted'">
+                    {{ step.label }}
+                  </span>
+                  <span v-if="!step.done" class="text-xs text-dimmed">{{ step.time }}</span>
+                </div>
+                <p v-if="!step.done" class="mt-0.5 text-xs leading-relaxed text-muted">{{ step.description }}</p>
+                <div v-if="!step.done && step.isInvoiceStep" class="mt-1.5 flex flex-wrap items-center gap-2">
+                  <UButton size="xs" color="neutral" variant="outline" icon="i-lucide-wand-sparkles" class="max-[759px]:min-h-11" @click="openWizard">
+                    {{ $t('dashboard.onboarding.stepByStepGuide') }}
+                  </UButton>
+                  <UButton :to="step.to" size="xs" color="neutral" variant="ghost" icon="i-lucide-pencil" class="max-[759px]:min-h-11">
                     {{ $t('dashboard.onboarding.createManually') }}
                   </UButton>
-                </NuxtLink>
+                </div>
               </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+            </li>
+          </ol>
+        </template>
+      </UCollapsible>
+    </section>
 
     <!-- First Invoice Wizard modal -->
     <OnboardingFirstInvoiceWizard
