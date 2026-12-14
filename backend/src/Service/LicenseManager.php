@@ -21,6 +21,9 @@ class LicenseManager
     public const PLAN_PROFESSIONAL = 'professional';
     public const PLAN_BUSINESS = 'business';
 
+    /** Upper bound on purchasable seats per organization; a typo guard, not a product limit. */
+    public const MAX_EXTRA_SEATS = 100;
+
     /**
      * Locked-down feature set. Not a selectable plan and never returned by
      * getEffectivePlan() on SaaS (expired trials resolve to Freemium); it is the
@@ -297,8 +300,93 @@ class LicenseManager
     public function getFeatures(Organization $org): array
     {
         $plan = $this->getEffectivePlan($org);
+        $features = self::PLAN_LIMITS[$plan] ?? self::PLAN_LIMITS[self::PLAN_EXPIRED];
 
-        return self::PLAN_LIMITS[$plan] ?? self::PLAN_LIMITS[self::PLAN_EXPIRED];
+        // Every reader of the user limit goes through here, so paid seats are added once.
+        $features['maxUsersPerOrg'] += $this->getGrantedExtraSeats($org, $plan);
+
+        return $features;
+    }
+
+    /**
+     * Seat terms of a plan, or null when the plan does not sell seats
+     * (Freemium has a fixed limit, Business has no user limit).
+     *
+     * @return array{included: int, monthlyPrice: int, yearlyPrice: int}|null
+     */
+    public static function getSeatConfig(?string $plan): ?array
+    {
+        $pricing = self::getPlanPricing()[$plan ?? ''] ?? null;
+        if (!isset($pricing['includedSeats'])) {
+            return null;
+        }
+
+        return [
+            'included' => $pricing['includedSeats'],
+            'monthlyPrice' => $pricing['extraSeatMonthlyPrice'],
+            'yearlyPrice' => $pricing['extraSeatYearlyPrice'],
+        ];
+    }
+
+    /**
+     * Extra seats that survive a plan change. The customer never ends up with
+     * more paid seats than they chose, and none are kept where the new plan
+     * already covers the old capacity or does not sell seats.
+     */
+    public static function carriedExtraSeats(?string $oldPlan, ?string $newPlan, int $extraSeats): int
+    {
+        $old = self::getSeatConfig($oldPlan);
+        $new = self::getSeatConfig($newPlan);
+        if ($old === null || $new === null || $extraSeats <= 0) {
+            return 0;
+        }
+
+        return max(0, min($extraSeats, $old['included'] + $extraSeats - $new['included']));
+    }
+
+    /**
+     * Paid seats count only while the organization is really on the paid plan
+     * they were bought for: not during the trial, not after the subscription
+     * lapsed, and never on a self-hosted instance (no Stripe subscription there).
+     */
+    private function getGrantedExtraSeats(Organization $org, string $effectivePlan): int
+    {
+        if ($org->getExtraSeats() <= 0 || self::getSeatConfig($effectivePlan) === null) {
+            return 0;
+        }
+
+        if ($this->isCommunityEdition() || $this->licenseValidation->isJwtLicense()) {
+            return 0;
+        }
+
+        $stored = $org->getPlan() === 'pro' ? self::PLAN_PROFESSIONAL : $org->getPlan();
+
+        return $stored === $effectivePlan ? min($org->getExtraSeats(), self::MAX_EXTRA_SEATS) : 0;
+    }
+
+    /**
+     * Seat numbers for the billing screen.
+     *
+     * @return array{supported: bool, included: int, extra: int, total: int, used: int, max: int, unitMonthlyPrice: ?int, unitYearlyPrice: ?int, currency: string}
+     */
+    public function getSeatStatus(Organization $org): array
+    {
+        $plan = $this->getEffectivePlan($org);
+        $config = self::getSeatConfig($plan);
+        $total = $this->getMaxUsers($org);
+        $extra = $this->getGrantedExtraSeats($org, $plan);
+
+        return [
+            'supported' => $config !== null,
+            'included' => $total - $extra,
+            'extra' => $extra,
+            'total' => $total,
+            'used' => $this->membershipRepository->count(['organization' => $org, 'isActive' => true]),
+            'max' => self::MAX_EXTRA_SEATS,
+            'unitMonthlyPrice' => $config['monthlyPrice'] ?? null,
+            'unitYearlyPrice' => $config['yearlyPrice'] ?? null,
+            'currency' => self::getPlanPricing()[$plan]['currency'] ?? 'RON',
+        ];
     }
 
     public function canAutoSync(Organization $org): bool
@@ -505,9 +593,7 @@ class LicenseManager
                 'yearlyPrice' => 69000, // 690 RON
                 'currency' => 'RON',
                 'savingsPercent' => (int) round((1 - 69000 / (6900 * 12)) * 100),
-                'includedSeats' => 10,
-                'extraSeatMonthlyPrice' => 1500, // 15 RON in bani
-                'extraSeatYearlyPrice' => 15000, // 150 RON in bani
+                // No seat terms: Business has no user limit.
             ],
         ];
     }

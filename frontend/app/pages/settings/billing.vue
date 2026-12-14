@@ -371,6 +371,9 @@ const intervalItems = computed(() => [
         </div>
       </UPageCard>
 
+      <!-- Extra user seats (Starter and Professional only) -->
+      <SettingsBillingSeatsCard v-if="billingStore.seats" :seats="billingStore.seats" class="mb-6" />
+
       <!-- Plans comparison -->
       <div id="plans-section" class="flex items-center justify-between mb-4">
         <h3 class="font-semibold text-lg">{{ $t('settings.billingPage.comparePlans') }}</h3>

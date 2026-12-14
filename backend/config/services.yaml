@@ -316,6 +316,14 @@ services:
             $stripeSecretKey: '%stripe.secret_key%'
             $stripeWebhookSecret: '%stripe.webhook_secret%'
             $earlyAdopterCouponId: '%env(string:default::STRIPE_EARLY_ADOPTER_COUPON_ID)%'
+            # One recurring price per extra seat, per plan and interval. Empty = seats cannot be bought.
+            $seatPriceIds:
+                starter:
+                    month: '%env(string:default::STRIPE_SEAT_PRICE_STARTER_MONTHLY)%'
+                    year: '%env(string:default::STRIPE_SEAT_PRICE_STARTER_YEARLY)%'
+                professional:
+                    month: '%env(string:default::STRIPE_SEAT_PRICE_PROFESSIONAL_MONTHLY)%'
+                    year: '%env(string:default::STRIPE_SEAT_PRICE_PROFESSIONAL_YEARLY)%'
 
     App\Service\StripeConnectService:
         arguments:

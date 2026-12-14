@@ -307,8 +307,25 @@ class StripeWebhookController extends AbstractController
         $buyerCompanyId = null;
         $subscriptionId = $stripeInvoice->subscription ?? null;
 
-        $invoiceLine = $stripeInvoice->lines->data[0] ?? null;
-        $priceId = $invoiceLine->price->id ?? null;
+        // The plan line names the invoice. Seat lines sit next to it on a renewal and
+        // stand alone when seats are added mid-period.
+        $invoiceLine = null;
+        $extraSeats = 0;
+        $invoiceLines = $stripeInvoice->lines->data ?? [];
+        foreach ($invoiceLines as $line) {
+            // Newer API versions moved the price id and the proration flag on the line.
+            $linePriceId = $line->price->id ?? $line->pricing->price_details->price ?? null;
+            if ($this->stripeService->isSeatPrice($linePriceId)) {
+                $proration = $line->proration ?? $line->parent->subscription_item_details->proration ?? false;
+                if (!$proration) {
+                    $extraSeats = max($extraSeats, (int) ($line->quantity ?? 0));
+                }
+                continue;
+            }
+            $invoiceLine ??= $line;
+        }
+        $seatsOnly = $invoiceLine === null && \count($invoiceLines) > 0;
+        $priceId = $invoiceLine->price->id ?? $invoiceLine->pricing->price_details->price ?? null;
         if ($priceId) {
             $planName = $this->stripeService->resolvePlanFromPriceId($priceId);
             $interval = $invoiceLine->price->recurring->interval ?? null;
@@ -317,13 +334,15 @@ class StripeWebhookController extends AbstractController
         if ($subscriptionId) {
             try {
                 $subscription = Subscription::retrieve($subscriptionId);
+                $planItem = $this->stripeService->planItem($subscription);
                 if (!$priceId) {
-                    $priceId = $subscription->items->data[0]->price->id ?? null;
+                    $priceId = $planItem->price->id ?? null;
                     if ($priceId) {
                         $planName = $this->stripeService->resolvePlanFromPriceId($priceId);
-                        $interval = $subscription->items->data[0]->price->recurring->interval ?? null;
                     }
                 }
+                // A line in the newer format names its price but not the interval.
+                $interval ??= $planItem->price->recurring->interval ?? null;
                 $buyerCompanyId = $subscription->metadata->company_id ?? null;
             } catch (\Exception $e) {
                 $this->logger->warning('Could not retrieve subscription for billing invoice', [
@@ -360,6 +379,8 @@ class StripeWebhookController extends AbstractController
                 'email' => $stripeInvoice->customer_email ?? null,
                 'address' => isset($stripeInvoice->customer_address) ? $stripeInvoice->customer_address->toArray() : null,
             ],
+            $extraSeats,
+            $seatsOnly,
         );
 
         // Auto-generate a license key for Business plan if the org doesn't have one yet

@@ -48,6 +48,21 @@ interface Subscription {
   cancelAtPeriodEnd: boolean
 }
 
+export interface SeatsInfo {
+  supported: boolean
+  available: boolean
+  included: number
+  extra: number
+  total: number
+  used: number
+  max: number
+  interval: 'month' | 'year' | null
+  /** Per seat, in bani, VAT included */
+  unitMonthlyPrice: number
+  unitYearlyPrice: number
+  currency: string
+}
+
 interface BillingState {
   plan: string
   features: Record<string, any>
@@ -55,6 +70,8 @@ interface BillingState {
   trialActive: boolean
   trialDaysLeft: number | null
   subscription: Subscription
+  /** Missing on older or self-hosted backends: treat as not supported. */
+  seats?: SeatsInfo
 }
 
 export const useBillingStore = defineStore('billing', () => {
@@ -73,6 +90,7 @@ export const useBillingStore = defineStore('billing', () => {
   // ── Getters ────────────────────────────────────────────────────────
   const currentPlan = computed(() => billing.value?.plan ?? 'free')
   const subscription = computed(() => billing.value?.subscription ?? null)
+  const seats = computed<SeatsInfo | null>(() => billing.value?.seats?.supported ? billing.value.seats : null)
   const isActive = computed(() => ['active', 'trialing'].includes(subscription.value?.status ?? ''))
   const isCanceled = computed(() => subscription.value?.cancelAtPeriodEnd === true)
   const isFullyCanceled = computed(() => subscription.value?.status === 'canceled')
@@ -191,6 +209,20 @@ export const useBillingStore = defineStore('billing', () => {
     }
   }
 
+  async function setExtraSeats(extraSeats: number): Promise<void> {
+    const { post } = useApi()
+    error.value = null
+
+    try {
+      await post('/v1/billing/seats', { extraSeats })
+      await fetchSubscription()
+    }
+    catch (err: any) {
+      error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-au putut modifica utilizatorii suplimentari.'
+      throw err
+    }
+  }
+
   async function openPortal(): Promise<void> {
     const { post } = useApi()
     error.value = null
@@ -267,6 +299,7 @@ export const useBillingStore = defineStore('billing', () => {
     // Getters
     currentPlan,
     subscription,
+    seats,
     isActive,
     isCanceled,
     isFullyCanceled,
@@ -283,6 +316,7 @@ export const useBillingStore = defineStore('billing', () => {
     fetchSubscription,
     createCheckout,
     changePlan,
+    setExtraSeats,
     openPortal,
     cancel,
     resume,
