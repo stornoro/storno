@@ -134,25 +134,29 @@ watch(open, (isOpen) => {
     :ui="{ content: collapsed ? 'w-72' : 'w-(--reka-popover-trigger-width) min-w-64' }"
   >
     <UButton
-      v-bind="{
-        label: collapsed ? undefined : selectedCompany?.name ?? $t('company.selectCompany'),
-        trailingIcon: collapsed ? undefined : 'i-lucide-chevrons-up-down'
-      }"
       color="neutral"
       variant="ghost"
       block
       :square="collapsed"
-      class="data-[state=open]:bg-elevated"
-      :class="[!collapsed && 'py-2']"
-      :ui="{
-        trailingIcon: 'text-dimmed'
-      }"
+      :aria-label="collapsed ? selectedCompany?.name ?? $t('company.selectCompany') : undefined"
+      class="ring ring-inset ring-default hover:bg-elevated/50 data-[state=open]:bg-elevated"
+      :class="collapsed ? 'justify-center p-1.5' : 'justify-start gap-2.5 px-2.5 py-2 text-start'"
     >
-      <template #leading>
-        <UAvatar
-          :text="selectedCompany?.name?.substring(0, 2)?.toUpperCase() ?? '??'"
-          size="2xs"
-        />
+      <UAvatar
+        :text="selectedCompany?.name?.substring(0, 2)?.toUpperCase() ?? '??'"
+        size="sm"
+        :ui="{ root: 'rounded-md bg-elevated ring ring-default', fallback: 'text-[11px] font-semibold text-highlighted' }"
+      />
+      <template v-if="!collapsed">
+        <span class="min-w-0 flex-1">
+          <span class="block truncate text-[13px] font-semibold text-highlighted">
+            {{ selectedCompany?.name ?? $t('company.selectCompany') }}
+          </span>
+          <span v-if="selectedCompany" class="mt-0.5 block truncate text-[10px] font-normal text-muted tabular-nums">
+            {{ identifier(selectedCompany) }}
+          </span>
+        </span>
+        <UIcon name="i-lucide-chevron-down" class="size-4 shrink-0 text-dimmed" />
       </template>
     </UButton>
 

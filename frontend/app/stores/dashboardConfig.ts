@@ -27,7 +27,7 @@ export interface CatalogResponse {
   widgets: CatalogWidget[]
 }
 
-// ── Default config matching the original layout ──────────────────────────────
+// ── Local catalog: the web translation keys, and the fallback when the server catalog fails ──
 
 export const WIDGET_CATALOG: CatalogWidget[] = [
   { id: 'sales-card', name_key: 'dashboard.widgets.salesCard.name', description_key: 'dashboard.widgets.salesCard.description', size: 'md', category: 'sales' },
@@ -50,33 +50,116 @@ export const WIDGET_CATALOG: CatalogWidget[] = [
   { id: 'expiries-card', name_key: 'dashboard.widgets.expiries.name', description_key: 'dashboard.widgets.expiries.description', size: 'md', category: 'activity' },
 ]
 
-// Default config: original 12 widgets visible, 3 new ones hidden
-const DEFAULT_CONFIG: WidgetConfig[] = [
-  { id: 'sales-card', position: 0, visible: true },
-  { id: 'client-balance-card', position: 1, visible: true },
-  { id: 'unpaid-card', position: 2, visible: true },
-  { id: 'expenses-card', position: 3, visible: true },
-  { id: 'amounts-to-pay-card', position: 4, visible: true },
-  { id: 'activity-card', position: 5, visible: true },
-  { id: 'due-today-card', position: 6, visible: true },
-  { id: 'cash-balance-card', position: 7, visible: true },
-  { id: 'recent-invoices-table', position: 8, visible: true },
-  { id: 'status-breakdown-chart', position: 9, visible: true },
-  { id: 'monthly-charts', position: 10, visible: true },
-  { id: 'sync-status', position: 11, visible: true },
-  { id: 'top-clients-revenue', position: 12, visible: false },
-  { id: 'top-products-revenue', position: 13, visible: false },
-  { id: 'top-outstanding-clients', position: 14, visible: false },
-  { id: 'dosare-actions', position: 15, visible: false },
-  { id: 'fiscal-calendar-card', position: 16, visible: false },
-  { id: 'expiries-card', position: 17, visible: false },
+// Web grid width of each widget, by id. The server catalog also carries a `size`, but the
+// mobile app reads that same catalog, so the web layout keeps its own map here.
+// Columns of a 12-column grid: sm = 3, md = 4, lg = 8, xl = 12 on wide screens.
+export const WEB_WIDGET_SIZES: Record<string, WidgetSize> = {
+  'sales-card': 'sm',
+  'expenses-card': 'sm',
+  'client-balance-card': 'md',
+  'unpaid-card': 'sm',
+  'amounts-to-pay-card': 'md',
+  'activity-card': 'md',
+  'due-today-card': 'md',
+  'cash-balance-card': 'sm',
+  'recent-invoices-table': 'xl',
+  'status-breakdown-chart': 'md',
+  'monthly-charts': 'lg',
+  'sync-status': 'sm',
+  'top-clients-revenue': 'md',
+  'top-products-revenue': 'md',
+  'top-outstanding-clients': 'md',
+  'dosare-actions': 'md',
+  'fiscal-calendar-card': 'md',
+  'expiries-card': 'md',
+}
+
+// Spans follow the width of the grid container (the `grid` container query on the page), so a
+// collapsed or resized sidebar gets the right layout. Below 760px: sm = 6, the rest full width.
+// 760 to 1000px: sm = 6, md = 4, lg = 8, so the chart sits next to the status card and three
+// md cards share a row (at least about 240px each). From 1000px: sm = 3 as well.
+const COL_SPAN_CLASSES: Record<WidgetSize, string> = {
+  sm: 'col-span-6 @min-[1000px]/grid:col-span-3',
+  md: 'col-span-12 @min-[760px]/grid:col-span-4',
+  lg: 'col-span-12 @min-[760px]/grid:col-span-8',
+  xl: 'col-span-12',
+}
+
+export function webWidgetSize(id: string): WidgetSize {
+  return WEB_WIDGET_SIZES[id] ?? 'md'
+}
+
+// Widgets that only make sense while a module is on. They stay in the saved layout and come
+// back in their slot when the module is turned on again.
+const WIDGET_MODULES: Record<string, string> = {
+  'cash-balance-card': 'cash_register',
+  'sync-status': 'efactura',
+}
+
+export function isWidgetAvailable(id: string, isModuleEnabled: (key: string) => boolean): boolean {
+  const key = WIDGET_MODULES[id]
+  return key === undefined || isModuleEnabled(key)
+}
+
+// Widgets the web app neither renders nor offers in its catalog. The header pill replaces
+// `sync-status`; the mobile app still shows it, so the web keeps its saved position and
+// visibility as they are.
+export const WEB_HIDDEN_WIDGETS: ReadonlySet<string> = new Set(['sync-status'])
+
+/** Whether the web dashboard renders this widget and offers it in the catalog. */
+export function isWidgetOnWeb(id: string, isModuleEnabled: (key: string) => boolean): boolean {
+  return !WEB_HIDDEN_WIDGETS.has(id) && isWidgetAvailable(id, isModuleEnabled)
+}
+
+// Same default as DashboardConfigController::buildDefaultConfig: 14 widgets visible in this
+// order, the other four in the catalog only. `sync-status` is visible for the mobile app,
+// which pins it; the web never renders it (see WEB_HIDDEN_WIDGETS).
+const DEFAULT_VISIBLE_ORDER = [
+  'sales-card',
+  'expenses-card',
+  'unpaid-card',
+  'cash-balance-card',
+  'monthly-charts',
+  'status-breakdown-chart',
+  'recent-invoices-table',
+  'top-clients-revenue',
+  'top-products-revenue',
+  'top-outstanding-clients',
+  'fiscal-calendar-card',
+  'expiries-card',
+  'activity-card',
+  'sync-status',
 ]
+
+const DEFAULT_CONFIG: WidgetConfig[] = [
+  ...DEFAULT_VISIBLE_ORDER.map((id, position) => ({ id, position, visible: true })),
+  ...WIDGET_CATALOG
+    .filter(w => !DEFAULT_VISIBLE_ORDER.includes(w.id))
+    .map((w, i) => ({ id: w.id, position: DEFAULT_VISIBLE_ORDER.length + i, visible: false })),
+]
+
+function defaultConfig(): WidgetConfig[] {
+  return DEFAULT_CONFIG.map(w => ({ ...w }))
+}
+
+// The server catalog uses its own translation keys, which the web app does not define.
+// Keep the server's list (it is filtered per company) and take keys and size from here.
+function withLocalMetadata(entry: CatalogWidget): CatalogWidget {
+  const local = WIDGET_CATALOG.find(c => c.id === entry.id)
+  return {
+    ...entry,
+    name_key: local?.name_key ?? entry.name_key,
+    description_key: local?.description_key ?? entry.description_key,
+    category: local?.category ?? entry.category,
+    size: webWidgetSize(entry.id),
+  }
+}
 
 // ── Store ─────────────────────────────────────────────────────────────────────
 
 export const useDashboardConfigStore = defineStore('dashboardConfig', () => {
-  const widgets = ref<WidgetConfig[]>([...DEFAULT_CONFIG])
-  const catalog = ref<CatalogWidget[]>([...WIDGET_CATALOG])
+  const widgets = ref<WidgetConfig[]>(defaultConfig())
+  const catalog = ref<CatalogWidget[]>(WIDGET_CATALOG.map(withLocalMetadata))
   const loading = ref(false)
   const saving = ref(false)
   const error = ref<string | null>(null)
@@ -98,17 +181,9 @@ export const useDashboardConfigStore = defineStore('dashboardConfig', () => {
     return catalog.value.find(c => c.id === id)
   }
 
-  // Get col-span class for a widget size
+  // Grid classes for a widget, from the web size map (unknown ids are md)
   function getColSpanClass(id: string): string {
-    const entry = getCatalogEntry(id)
-    if (!entry) return 'col-span-1 md:col-span-1 lg:col-span-2'
-    const map: Record<WidgetSize, string> = {
-      sm: 'col-span-1 md:col-span-1 lg:col-span-1',
-      md: 'col-span-1 md:col-span-1 lg:col-span-2',
-      lg: 'col-span-1 md:col-span-2 lg:col-span-3',
-      xl: 'col-span-1 md:col-span-2 lg:col-span-4',
-    }
-    return map[entry.size]
+    return COL_SPAN_CLASSES[webWidgetSize(id)]
   }
 
   async function loadConfig(): Promise<void> {
@@ -141,15 +216,16 @@ export const useDashboardConfigStore = defineStore('dashboardConfig', () => {
       }
     }
     catch {
-      // Fall back to default config silently — backend may not be deployed yet
-      widgets.value = [...DEFAULT_CONFIG]
+      // Fall back to the default config silently, the backend may not be deployed yet
+      widgets.value = defaultConfig()
     }
     finally {
       loading.value = false
     }
   }
 
-  async function saveConfig(): Promise<void> {
+  /** Saves the layout. Returns false when the request failed, `error` then holds the reason. */
+  async function saveConfig(): Promise<boolean> {
     const { put } = useApi()
     saving.value = true
     error.value = null
@@ -158,9 +234,11 @@ export const useDashboardConfigStore = defineStore('dashboardConfig', () => {
       await put<DashboardConfigResponse>('/v1/dashboard/config', {
         widgets: widgets.value,
       })
+      return true
     }
     catch (err: any) {
-      error.value = err?.data?.error || 'Nu s-a putut salva configuratia.'
+      error.value = err?.data?.error ? translateApiError(err.data.error) : useNuxtApp().$i18n.t('dashboard.edit.saveFailed')
+      return false
     }
     finally {
       saving.value = false
@@ -173,12 +251,12 @@ export const useDashboardConfigStore = defineStore('dashboardConfig', () => {
     try {
       const response = await get<CatalogResponse>('/v1/dashboard/widgets/catalog')
       if (response.widgets?.length) {
-        catalog.value = response.widgets as CatalogWidget[]
+        catalog.value = (response.widgets as CatalogWidget[]).map(withLocalMetadata)
       }
     }
     catch {
       // Use local catalog as fallback
-      catalog.value = [...WIDGET_CATALOG]
+      catalog.value = WIDGET_CATALOG.map(withLocalMetadata)
     }
   }
 
@@ -210,6 +288,8 @@ export const useDashboardConfigStore = defineStore('dashboardConfig', () => {
     for (let i = 0; i < newOrder.length; i++) {
       const id = newOrder[i]
       if (!id) continue
+      // A widget the web does not render keeps its saved position for the mobile app
+      if (WEB_HIDDEN_WIDGETS.has(id)) continue
       const widget = widgets.value.find(w => w.id === id)
       if (widget && !hiddenSet.has(id)) {
         widget.position = i
@@ -222,8 +302,8 @@ export const useDashboardConfigStore = defineStore('dashboardConfig', () => {
   }
 
   function $reset(): void {
-    widgets.value = [...DEFAULT_CONFIG]
-    catalog.value = [...WIDGET_CATALOG]
+    widgets.value = defaultConfig()
+    catalog.value = WIDGET_CATALOG.map(withLocalMetadata)
     loading.value = false
     saving.value = false
     error.value = null

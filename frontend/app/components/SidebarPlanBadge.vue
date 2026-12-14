@@ -11,15 +11,6 @@ const showUpgrade = computed(() => {
   return ['free', 'freemium'].includes(plan) || authStore.isTrial
 })
 
-const planColor = computed(() => {
-  switch (authStore.effectivePlan) {
-    case 'business': return 'success' as const
-    case 'professional': return 'info' as const
-    case 'starter': return 'primary' as const
-    default: return 'neutral' as const
-  }
-})
-
 const planLabel = computed(() => {
   const plan = authStore.effectivePlan
   if (authStore.isTrial) return $t('plan.trial')
@@ -42,11 +33,10 @@ const planLabel = computed(() => {
       />
     </UTooltip>
 
-    <!-- Expanded: plan badge + upgrade button -->
-    <div v-else class="flex items-center gap-2 px-2 py-1.5">
-      <UBadge :color="planColor" variant="subtle" size="xs" class="shrink-0">
-        {{ planLabel }}
-      </UBadge>
+    <!-- Expanded: plan name + upgrade link -->
+    <div v-else class="flex min-h-8 items-center gap-2 px-1.5 py-1">
+      <UIcon name="i-lucide-gem" class="size-4 shrink-0 text-dimmed" />
+      <span class="truncate text-xs font-medium text-highlighted">{{ planLabel }}</span>
       <NuxtLink
         v-if="showUpgrade"
         to="/settings/billing"

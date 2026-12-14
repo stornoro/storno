@@ -30,12 +30,23 @@ const props = withDefaults(defineProps<{
   /** The last bucket is still running, so it is drawn at half strength. */
   lastPartial?: boolean
   ariaLabel?: string
+  /** Value axis with faint horizontal gridlines on the left. */
+  axis?: boolean
+  /** Short form of a value for the axis labels, for example "5 mii". */
+  compact?: (value: number) => string
 }>(), {
   splitAt: 0,
   lastPartial: false,
+  axis: true,
+  compact: undefined,
 })
 
 const { rgba, paletteKey } = useChartColors()
+const intlLocale = useIntlLocale()
+
+function defaultCompact(value: number) {
+  return new Intl.NumberFormat(intlLocale, { notation: 'compact', maximumFractionDigits: 1 }).format(value)
+}
 
 const box = ref<HTMLElement | null>(null)
 const chartRef = ref<{ chart?: Chart<'bar'> } | null>(null)
@@ -61,12 +72,13 @@ const chartData = computed(() => ({
     label: s.label,
     data: s.values,
     backgroundColor: s.values.map((_, i) => rgba(s.tone, strength(i))),
+    // Rounded tops only; the base stays square on the axis.
     borderRadius: 3,
-    borderSkipped: false as const,
+    borderSkipped: 'start' as const,
     minBarLength: 2,
-    categoryPercentage: 0.7,
-    barPercentage: 0.82,
-    maxBarThickness: 28,
+    categoryPercentage: 0.72,
+    barPercentage: 0.86,
+    maxBarThickness: 22,
   })),
 }))
 
@@ -83,9 +95,9 @@ const band: Plugin<'bar'> = {
       : area.width
     const centre = x.getPixelForValue(hover.value.index)
     ctx.save()
-    ctx.fillStyle = rgba('muted', 0.1)
+    ctx.fillStyle = rgba('muted', 0.08)
     ctx.beginPath()
-    ctx.roundRect(centre - step / 2 + 2, area.top, step - 4, area.height, 6)
+    ctx.roundRect(centre - step / 2 + 2, area.top, step - 4, area.height, 4)
     ctx.fill()
     ctx.restore()
   },
@@ -119,7 +131,21 @@ const options = computed(() => ({
         autoSkipPadding: 16,
       },
     },
-    y: { display: false, beginAtZero: true, grace: '8%' },
+    y: props.axis
+      ? {
+          beginAtZero: true,
+          grace: '8%',
+          border: { display: false },
+          grid: { color: rgba('border', 0.55), drawTicks: false },
+          ticks: {
+            color: rgba('muted'),
+            font: { size: 11 },
+            padding: 8,
+            maxTicksLimit: 5,
+            callback: (value: string | number) => (props.compact ?? defaultCompact)(Number(value)),
+          },
+        }
+      : { display: false, beginAtZero: true, grace: '8%' },
   },
 }))
 

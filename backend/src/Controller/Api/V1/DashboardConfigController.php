@@ -16,9 +16,8 @@ use Symfony\Component\Routing\Attribute\Route;
 class DashboardConfigController extends AbstractController
 {
     /**
-     * Full catalog of available dashboard widgets.
-     * Order here defines the default position (index = position).
-     * The 3 "new" widgets at the end default to visible: false.
+     * Full catalog of available dashboard widgets. The default layout is DEFAULT_VISIBLE_ORDER;
+     * the order here only places the hidden widgets after it.
      */
     public const WIDGET_CATALOG = [
         [
@@ -158,14 +157,25 @@ class DashboardConfigController extends AbstractController
         'dosare-actions', 'fiscal-calendar-card', 'sync-status', 'amounts-to-pay-card', 'expenses-card', 'activity-card', 'recent-invoices-table',
     ];
 
-    /** Widget IDs that default to visible: false for existing users. */
-    private const NEW_WIDGET_IDS = [
-        'top-clients-revenue',
-        'top-products-revenue',
-        'top-outstanding-clients',
-        'dosare-actions',
-        'fiscal-calendar-card',
-        'expiries-card',
+    /**
+     * Default layout for a company user who never saved one: these widgets, visible, in this
+     * order. Every other catalog widget follows, hidden, and stays available in the catalog.
+     * The web app shows the sync state in its header instead of `sync-status`; the mobile app
+     * pins that widget at the top, so it stays visible here.
+     */
+    private const DEFAULT_VISIBLE_ORDER = [
+        'sales-card', 'expenses-card', 'unpaid-card', 'cash-balance-card',
+        'monthly-charts', 'status-breakdown-chart', 'recent-invoices-table',
+        'top-clients-revenue', 'top-products-revenue', 'top-outstanding-clients',
+        'fiscal-calendar-card', 'expiries-card', 'activity-card', 'sync-status',
+    ];
+
+    /**
+     * Default layout for a person: the dosare feed first, then deadlines, the sync state (pinned
+     * on mobile), the invoices received and activity.
+     */
+    private const INDIVIDUAL_DEFAULT_VISIBLE_ORDER = [
+        'dosare-actions', 'fiscal-calendar-card', 'sync-status', 'expenses-card', 'amounts-to-pay-card', 'recent-invoices-table', 'activity-card',
     ];
 
     public function __construct(
@@ -276,23 +286,32 @@ class DashboardConfigController extends AbstractController
     /** @return list<array{id: string, position: int, visible: bool}> */
     private function buildIndividualDefaultConfig(): array
     {
-        $widgets = [];
-        foreach (self::INDIVIDUAL_WIDGET_IDS as $position => $id) {
-            $widgets[] = ['id' => $id, 'position' => $position, 'visible' => true];
-        }
-
-        return $widgets;
+        return $this->orderedConfig(self::INDIVIDUAL_DEFAULT_VISIBLE_ORDER, self::INDIVIDUAL_WIDGET_IDS);
     }
 
+    /** @return list<array{id: string, position: int, visible: bool}> */
     private function buildDefaultConfig(): array
     {
+        return $this->orderedConfig(self::DEFAULT_VISIBLE_ORDER, array_column(self::WIDGET_CATALOG, 'id'));
+    }
+
+    /**
+     * The visible ids in their order, then the remaining allowed ids hidden, in catalog order.
+     *
+     * @param list<string> $visible
+     * @param list<string> $allowed
+     * @return list<array{id: string, position: int, visible: bool}>
+     */
+    private function orderedConfig(array $visible, array $allowed): array
+    {
         $widgets = [];
-        foreach (self::WIDGET_CATALOG as $position => $entry) {
-            $widgets[] = [
-                'id' => $entry['id'],
-                'position' => $position,
-                'visible' => !in_array($entry['id'], self::NEW_WIDGET_IDS, true),
-            ];
+        foreach ($visible as $id) {
+            $widgets[] = ['id' => $id, 'position' => count($widgets), 'visible' => true];
+        }
+        foreach (self::WIDGET_CATALOG as $entry) {
+            if (in_array($entry['id'], $allowed, true) && !in_array($entry['id'], $visible, true)) {
+                $widgets[] = ['id' => $entry['id'], 'position' => count($widgets), 'visible' => false];
+            }
         }
 
         return $widgets;
