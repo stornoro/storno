@@ -45,6 +45,30 @@ class PushRelayServiceTest extends TestCase
         $this->assertSame(PushRelayService::ERROR_TOKEN_UNREGISTERED, $svc->send('TOKEN', 'Hi', 'Body'));
     }
 
+    public function testReturnsTokenUnregisteredCodeForPrettyPrintedFcmDetail(): void
+    {
+        // What the relay really returns: FCM pretty-prints its error, so the
+        // nested string has escaped quotes and a space after every colon.
+        $body = json_encode([
+            'error' => 'FCM error',
+            'status' => 404,
+            'detail' => json_encode([
+                'error' => [
+                    'code' => 404,
+                    'message' => 'NotRegistered',
+                    'status' => 'NOT_FOUND',
+                    'details' => [[
+                        '@type' => 'type.googleapis.com/google.firebase.fcm.v1.FcmError',
+                        'errorCode' => 'UNREGISTERED',
+                    ]],
+                ],
+            ], JSON_PRETTY_PRINT),
+        ]);
+        $svc = $this->service(new MockResponse($body, ['http_code' => 502]));
+
+        $this->assertSame(PushRelayService::ERROR_TOKEN_UNREGISTERED, $svc->send('TOKEN', 'Hi', 'Body'));
+    }
+
     public function testReturnsTokenUnregisteredCodeForLegacyNotRegisteredString(): void
     {
         // Legacy FCM responses use the literal "NotRegistered" string.
