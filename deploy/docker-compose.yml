@@ -59,8 +59,9 @@ services:
       # Encrypt ANAF tokens and TOTP secrets left in plain text by an older release, at start.
       ENCRYPT_SECRETS_ON_START: ${ENCRYPT_SECRETS_ON_START:-1}
       FIREBASE_CREDENTIALS: ${FIREBASE_CREDENTIALS:-}
-      # Default relay when the variable is absent; an explicit empty value disables
-      # the relay so the instance sends through its own FIREBASE_CREDENTIALS.
+      # Default relay when the variable is absent. An explicit empty value disables
+      # the relay: do that only when FIREBASE_CREDENTIALS is set, otherwise no push
+      # is sent at all (not_configured). The Firebase key lives in the relay worker.
       PUSH_RELAY_URL: ${PUSH_RELAY_URL-https://hub.storno.ro}
       PUSH_RELAY_SECRET: ${PUSH_RELAY_SECRET:-}
       VIES_PROXY_URL: ${VIES_PROXY_URL:-}

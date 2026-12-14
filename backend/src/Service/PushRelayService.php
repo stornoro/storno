@@ -131,10 +131,30 @@ class PushRelayService
      */
     private static function isDeadTokenResponse(string $body): bool
     {
-        return str_contains($body, '"UNREGISTERED"')
-            || str_contains($body, '"NotRegistered"')
-            || str_contains($body, 'errorCode\":\"UNREGISTERED')
-            || str_contains($body, 'message\":\"NotRegistered');
+        // The relay wraps FCM's answer as a JSON string in `detail`, and FCM
+        // pretty-prints it, so a substring match on the raw body misses the
+        // escaped quotes and the space after each colon. Decode both layers
+        // and look for the code as an exact value.
+        $decoded = json_decode($body, true);
+        if (!is_array($decoded)) {
+            return str_contains($body, '"UNREGISTERED"') || str_contains($body, '"NotRegistered"');
+        }
+
+        if (is_string($decoded['detail'] ?? null)) {
+            $detail = json_decode($decoded['detail'], true);
+            if (is_array($detail)) {
+                $decoded['detail'] = $detail;
+            }
+        }
+
+        $dead = false;
+        array_walk_recursive($decoded, static function (mixed $value) use (&$dead): void {
+            if ($value === 'UNREGISTERED' || $value === 'NotRegistered') {
+                $dead = true;
+            }
+        });
+
+        return $dead;
     }
 
     /**
