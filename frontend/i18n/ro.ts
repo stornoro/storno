@@ -3154,7 +3154,7 @@ export default defineI18nLocale(async () => {
     pricing: {
       title: 'Preturi',
       subtitle: 'Alege planul potrivit pentru tine',
-      footer: 'Toate preturile nu includ TVA.',
+      footer: 'Toate preturile includ TVA.',
       perMonth: '/ luna',
       getStarted: 'Incepe acum',
       startTrial: 'Incepe perioada de proba',
@@ -3245,6 +3245,7 @@ export default defineI18nLocale(async () => {
         selfHostingLicense: 'Licenta self-hosting',
         prioritySupport: 'Suport prioritar',
       },
+        vatLine: 'TVA inclus · {amount} fara TVA',
     },
 
     // ── Upgrade ─────────────────────────────────────────────────
