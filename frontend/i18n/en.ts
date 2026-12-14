@@ -2809,6 +2809,7 @@ export default defineI18nLocale(async () => {
       email: 'Email address',
       changePassword: 'Change password',
       changePasswordDesc: 'Use a strong password with at least 8 characters',
+      signInLocked: 'The sign-in settings of this account (password, passkeys and two-factor authentication) are managed by the administrator.',
       currentPassword: 'Current password',
       newPassword: 'New password',
       setPasswordHint: 'Your account uses Google authentication. You will be verified by email before setting a password.',

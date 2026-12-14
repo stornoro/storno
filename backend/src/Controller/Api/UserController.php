@@ -8,6 +8,7 @@ use App\Message\DeleteUserAccountMessage;
 use App\Repository\OrganizationMembershipRepository;
 use App\Repository\UserRepository;
 use App\Security\OrganizationContext;
+use App\Security\PasswordLockGuard;
 use App\Security\PasswordPolicy;
 use App\Security\RolePermissionMap;
 use App\Service\Auth\SessionRevoker;
@@ -71,6 +72,7 @@ class UserController extends AbstractController
             'emailVerified' => $user->isEmailVerified(),
             'mfaEnabled' => $user->isMfaEnabled(),
             'hasPassword' => $user->getPassword() !== null,
+            'passwordLocked' => $user->isPasswordLocked(),
             'createdAt' => $user->getCreatedAt()?->format('c'),
             'preferences' => $user->getPreferences(),
             'avatarUrl' => $user->getAvatarPath() ? '/v1/me/avatar' : null,
@@ -141,6 +143,11 @@ class UserController extends AbstractController
         /** @var User $user */
         $user = $this->getUser();
         $data = json_decode($request->getContent(), true);
+
+        // Refuse before anything is applied, so a locked account's request changes nothing.
+        if (!empty($data['newPassword']) && ($locked = PasswordLockGuard::deny($user)) !== null) {
+            return $locked;
+        }
 
         if (isset($data['firstName'])) {
             $user->setFirstName($data['firstName']);

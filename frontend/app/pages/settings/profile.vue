@@ -31,6 +31,7 @@ const passwordStepUpOpen = ref(false)
 const passwordVerificationToken = ref<string | null>(null)
 
 const userHasPassword = computed(() => authStore.user?.hasPassword !== false)
+const passwordLocked = computed(() => authStore.user?.passwordLocked === true)
 const registeringPasskey = ref(false)
 const passkeys = ref<any[]>([])
 const deletePasskeyModalOpen = ref(false)
@@ -406,8 +407,17 @@ onMounted(() => {
     </UPageCard>
   </UForm>
 
+  <!-- Sign-in settings managed by the administrator -->
+  <UAlert
+    v-if="passwordLocked"
+    color="neutral"
+    variant="subtle"
+    icon="i-lucide-lock"
+    :title="$t('settings.profile.signInLocked')"
+  />
+
   <!-- Password Section -->
-  <div>
+  <div v-if="!passwordLocked">
     <UPageCard
       :title="$t('settings.profile.changePassword')"
       :description="$t('settings.profile.changePasswordDesc')"
@@ -445,7 +455,7 @@ onMounted(() => {
   </div>
 
   <!-- Passkeys Section -->
-  <div v-if="passkeySupported">
+  <div v-if="passkeySupported && !passwordLocked">
     <UPageCard
       :title="$t('settings.passkeys.title')"
       variant="naked"
@@ -492,7 +502,7 @@ onMounted(() => {
   </div>
 
   <!-- MFA Section -->
-  <div>
+  <div v-if="!passwordLocked">
     <UPageCard
       :title="$t('settings.mfa.title')"
       :description="$t('settings.mfa.description')"

@@ -3,6 +3,7 @@
 namespace App\Controller\Api\Auth;
 
 use App\Entity\User;
+use App\Security\PasswordLockGuard;
 use App\Enum\MessageKey;
 use App\Message\SendMfaEmailOtpMessage;
 use App\Service\Auth\LoginRecorder;
@@ -237,6 +238,10 @@ class MfaController extends AbstractController
         /** @var User $user */
         $user = $this->getUser();
 
+        if (($locked = PasswordLockGuard::deny($user)) !== null) {
+            return $locked;
+        }
+
         if ($user->isMfaEnabled()) {
             return $this->json(['error' => 'TOTP is already enabled.'], Response::HTTP_CONFLICT);
         }
@@ -254,6 +259,10 @@ class MfaController extends AbstractController
     {
         /** @var User $user */
         $user = $this->getUser();
+
+        if (($locked = PasswordLockGuard::deny($user)) !== null) {
+            return $locked;
+        }
         $data = json_decode($request->getContent(), true);
         $code = $data['code'] ?? null;
 
@@ -285,6 +294,10 @@ class MfaController extends AbstractController
     {
         /** @var User $user */
         $user = $this->getUser();
+
+        if (($locked = PasswordLockGuard::deny($user)) !== null) {
+            return $locked;
+        }
         $data = json_decode($request->getContent(), true);
         $password = $data['password'] ?? null;
 
@@ -305,6 +318,10 @@ class MfaController extends AbstractController
     {
         /** @var User $user */
         $user = $this->getUser();
+
+        if (($locked = PasswordLockGuard::deny($user)) !== null) {
+            return $locked;
+        }
         $data = json_decode($request->getContent(), true);
         $password = $data['password'] ?? null;
 

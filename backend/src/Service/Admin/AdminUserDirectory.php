@@ -131,6 +131,7 @@ class AdminUserDirectory
             'roles' => $u->getRoles(),
             'active' => $u->isActive(),
             'emailVerified' => $u->isEmailVerified(),
+            'passwordLocked' => $u->isPasswordLocked(),
             'lastConnectedAt' => $u->getLastConnectedAt()?->format('c'),
             'createdAt' => $u->getCreatedAt()?->format('c'),
         ];

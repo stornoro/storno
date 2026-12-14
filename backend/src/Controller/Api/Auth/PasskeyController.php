@@ -4,6 +4,7 @@ namespace App\Controller\Api\Auth;
 
 use App\Http\SafeError;
 use App\Entity\User;
+use App\Security\PasswordLockGuard;
 use App\Entity\UserPasskey;
 use App\Repository\UserPasskeyRepository;
 use App\Service\Auth\LoginRecorder;
@@ -55,6 +56,10 @@ class PasskeyController extends AbstractController
     {
         /** @var User $user */
         $user = $this->getUser();
+
+        if (($locked = PasswordLockGuard::deny($user)) !== null) {
+            return $locked;
+        }
         $data = json_decode($request->getContent(), true) ?? [];
         $rpId = $this->webAuthnService->getRpId($request);
 
@@ -118,6 +123,10 @@ class PasskeyController extends AbstractController
     {
         /** @var User $user */
         $user = $this->getUser();
+
+        if (($locked = PasswordLockGuard::deny($user)) !== null) {
+            return $locked;
+        }
         $data = json_decode($request->getContent(), true);
         $rpId = $this->webAuthnService->getRpId($request);
 
@@ -311,6 +320,10 @@ class PasskeyController extends AbstractController
     {
         /** @var User $user */
         $user = $this->getUser();
+
+        if (($locked = PasswordLockGuard::deny($user)) !== null) {
+            return $locked;
+        }
 
         $passkey = $this->passkeyRepository->find($id);
 

@@ -16,6 +16,7 @@ use App\Repository\UserBackupCodeRepository;
 use App\Repository\UserRepository;
 use App\Service\Admin\AdminUserDirectory;
 use App\Service\Audit\AuditSource;
+use App\Security\PasswordLockGuard;
 use App\Service\Auth\PasswordResetSender;
 use App\Service\Auth\SessionRevoker;
 use App\Service\Export\CsvCell;
@@ -274,6 +275,13 @@ class AdminUserController extends AbstractController
         // The public flow skips these users silently; the admin gets told why.
         if (!$target->isActive() || $target->getDeletedAt() !== null) {
             return $this->json(['error' => 'User is inactive or deleted.'], Response::HTTP_CONFLICT);
+        }
+
+        if ($target->isPasswordLocked()) {
+            return $this->json([
+                'error' => 'The password of this user is locked. Unlock it with app:user:lock-password --unlock, or rotate it with app:user:change-password.',
+                'code' => PasswordLockGuard::CODE,
+            ], Response::HTTP_CONFLICT);
         }
 
         $this->passwordResetSender->send($target);
