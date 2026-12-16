@@ -65,7 +65,7 @@ class Product
     private bool $isService = false;
 
     #[ORM\Column]
-    #[Groups(['product:list'])]
+    #[Groups(['product:list', 'product:detail'])]
     private bool $isActive = true;
 
     #[ORM\Column(name: '`usage`', length: 20)]
@@ -99,7 +99,7 @@ class Product
     private ?string $sgrAmount = null;
 
     #[ORM\Column(length: 20)]
-    #[Groups(['product:detail'])]
+    #[Groups(['product:list', 'product:detail'])]
     private string $source = 'anaf_sync';
 
     #[ORM\Column(nullable: true)]

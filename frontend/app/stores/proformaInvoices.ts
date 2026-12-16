@@ -10,7 +10,43 @@ export interface ProformaFilters {
   dateTo: string | null
   currency: string | null
   convertedToInvoice: '' | 'yes' | 'no'
-  expired: '' | 'yes' | 'no'
+  /** `unresolved`: past the validity date and not converted, cancelled or rejected. */
+  expired: '' | 'yes' | 'no' | 'unresolved'
+  /** Valid until a date from today to 7 days ahead, still open. */
+  expiringSoon: boolean
+}
+
+/** A row of the list: the proforma plus the invoice made from it. */
+export type ProformaListRow = ProformaInvoice & {
+  convertedInvoiceId?: string | null
+  convertedInvoiceNumber?: string | null
+}
+
+export interface ProformaCurrencyAmount {
+  currency: string
+  amount: string
+}
+
+export interface ProformaSummaryBlock {
+  count: number
+  /** One entry per currency, largest first. Never added across currencies. */
+  totals: ProformaCurrencyAmount[]
+}
+
+export interface ProformaListSummary {
+  awaitingResponse: ProformaSummaryBlock
+  acceptedNotInvoiced: ProformaSummaryBlock
+  expiringSoon: ProformaSummaryBlock & { firstValidUntil: string | null }
+}
+
+export interface ProformaListCounts {
+  all: number
+  drafts: number
+  awaitingResponse: number
+  acceptedNotInvoiced: number
+  expiringSoon: number
+  expired: number
+  invoiced: number
 }
 
 interface DocumentTotals {
@@ -20,22 +56,19 @@ interface DocumentTotals {
 }
 
 interface ProformaPaginatedResponse {
-  data: ProformaInvoice[]
+  data: ProformaListRow[]
   total: number
   page: number
   limit: number
   totals: DocumentTotals
   currency: string
   distinctCurrencies: string[]
+  summary?: ProformaListSummary
+  counts?: ProformaListCounts
 }
 
-export const useProformaInvoiceStore = defineStore('proformaInvoices', () => {
-  // ── State ──────────────────────────────────────────────────────────
-  const items = ref<ProformaInvoice[]>([])
-  const loading = ref(true)
-  const error = ref<string | null>(null)
-
-  const filters = ref<ProformaFilters>({
+function emptyFilters(): ProformaFilters {
+  return {
     status: null,
     search: '',
     dateFrom: null,
@@ -43,7 +76,20 @@ export const useProformaInvoiceStore = defineStore('proformaInvoices', () => {
     currency: null,
     convertedToInvoice: '',
     expired: '',
-  })
+    expiringSoon: false,
+  }
+}
+
+export const useProformaInvoiceStore = defineStore('proformaInvoices', () => {
+  // ── State ──────────────────────────────────────────────────────────
+  const items = ref<ProformaListRow[]>([])
+  const loading = ref(true)
+  const error = ref<string | null>(null)
+
+  const filters = ref<ProformaFilters>(emptyFilters())
+  /** Company-wide blocks and chip counts; kept from the last answer that had them. */
+  const summary = ref<ProformaListSummary | null>(null)
+  const counts = ref<ProformaListCounts | null>(null)
 
   const page = ref(1)
   const limit = ref(PAGINATION.DEFAULT_LIMIT)
@@ -69,8 +115,12 @@ export const useProformaInvoiceStore = defineStore('proformaInvoices', () => {
   })
 
   // ── Actions ────────────────────────────────────────────────────────
+  let fetchTicket = 0
+
   async function fetchProformas(): Promise<void> {
     const { get } = useApi()
+    // A slow answer to an older request must not overwrite a newer one.
+    const mine = ++fetchTicket
     loading.value = true
     error.value = null
 
@@ -87,10 +137,13 @@ export const useProformaInvoiceStore = defineStore('proformaInvoices', () => {
       if (filters.value.currency) params.currency = filters.value.currency
       if (filters.value.convertedToInvoice) params.convertedToInvoice = filters.value.convertedToInvoice
       if (filters.value.expired) params.expired = filters.value.expired
+      if (filters.value.expiringSoon) params.expiringSoon = 1
       if (sort.value) params.sort = sort.value
       if (order.value) params.order = order.value
+      params.withSummary = 1
 
       const response = await get<ProformaPaginatedResponse>('/v1/proforma-invoices', params)
+      if (mine !== fetchTicket) return
 
       items.value = response.data
       total.value = response.total
@@ -98,13 +151,17 @@ export const useProformaInvoiceStore = defineStore('proformaInvoices', () => {
       totals.value = response.totals ?? { subtotal: '0.00', vatTotal: '0.00', total: '0.00' }
       activeCurrency.value = response.currency ?? 'RON'
       distinctCurrencies.value = response.distinctCurrencies ?? []
+      if (response.summary) summary.value = response.summary
+      if (response.counts) counts.value = response.counts
     }
     catch (err: any) {
+      if (mine !== fetchTicket) return
       error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-au putut incarca profacturile.'
       items.value = []
+      total.value = 0
     }
     finally {
-      loading.value = false
+      if (mine === fetchTicket) loading.value = false
     }
   }
 
@@ -217,15 +274,7 @@ export const useProformaInvoiceStore = defineStore('proformaInvoices', () => {
   }
 
   function clearFilters() {
-    filters.value = {
-      status: null,
-      search: '',
-      dateFrom: null,
-      dateTo: null,
-      currency: null,
-      convertedToInvoice: '',
-      expired: '',
-    }
+    filters.value = emptyFilters()
     page.value = 1
   }
 
@@ -252,6 +301,8 @@ export const useProformaInvoiceStore = defineStore('proformaInvoices', () => {
     total.value = 0
     sort.value = null
     order.value = null
+    summary.value = null
+    counts.value = null
     clearFilters()
   }
 
@@ -269,6 +320,8 @@ export const useProformaInvoiceStore = defineStore('proformaInvoices', () => {
     distinctCurrencies,
     sort,
     order,
+    summary,
+    counts,
 
     // Getters
     totalPages,

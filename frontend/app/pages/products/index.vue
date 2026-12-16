@@ -13,11 +13,7 @@ const toast = useToast()
 const { get } = useApi()
 const { fetchDefaults, vatRateOptions, currencyOptions, unitOfMeasureOptions, defaultCurrency, defaultUnitOfMeasure, defaultVatRate } = useInvoiceDefaults()
 
-const { visibility: columnVisibility, toggle: toggleColumn, filterColumns, toggleableColumns } = useColumnVisibility('storno:products:columns', [
-  { key: 'unitOfMeasure', label: $t('products.unitOfMeasure'), default: false },
-  { key: 'currency', label: $t('common.currency'), default: false },
-  { key: 'description', label: $t('common.description'), default: false },
-])
+const { date: formatListDate, number: formatListNumber } = useInsightsFormat()
 
 // ── List state ───────────────────────────────────────────────────────
 const page = ref(1)
@@ -251,7 +247,40 @@ const activeFilterCount = computed(() => [
   productsStore.statusFilter,
   productsStore.sourceFilter,
   productsStore.categoryFilter,
+  productsStore.unusedFilter,
 ].filter(Boolean).length)
+
+// Quick filters: one click for the questions asked most often. They set the same store filters
+// as the selects in the popover, so the two always agree.
+const quickFilters = computed(() => {
+  const c = productsStore.counts
+  return [
+    { key: 'all', label: $t('products.list.quick.all'), count: c?.all, active: activeFilterCount.value === 0 },
+    { key: 'active', label: $t('products.list.quick.active'), count: c?.active, active: productsStore.statusFilter === 'active' },
+    { key: 'services', label: $t('products.list.quick.services'), count: c?.services, active: productsStore.typeFilter === 'service' },
+    { key: 'anaf', label: $t('products.list.quick.anaf'), count: c?.anaf, active: productsStore.sourceFilter === 'anaf_sync' },
+    { key: 'uncategorized', label: $t('products.list.quick.uncategorized'), count: c?.uncategorized, active: productsStore.categoryFilter === 'none' },
+    { key: 'unused', label: $t('products.list.quick.unused'), count: c?.unused, active: productsStore.unusedFilter },
+  ]
+})
+
+function toggleQuickFilter(key: string) {
+  if (key === 'all') return clearFilters()
+  if (key === 'active') productsStore.statusFilter = productsStore.statusFilter === 'active' ? '' : 'active'
+  if (key === 'services') productsStore.typeFilter = productsStore.typeFilter === 'service' ? '' : 'service'
+  if (key === 'anaf') productsStore.sourceFilter = productsStore.sourceFilter === 'anaf_sync' ? '' : 'anaf_sync'
+  if (key === 'uncategorized') productsStore.categoryFilter = productsStore.categoryFilter === 'none' ? '' : 'none'
+  if (key === 'unused') productsStore.unusedFilter = !productsStore.unusedFilter
+  onFilterChange()
+}
+
+function tileColor(product: Product) {
+  return product.color || product.category?.color || null
+}
+
+function openProduct(product: Product) {
+  navigateTo(`/products/${product.id}`)
+}
 
 function onFilterChange() {
   page.value = 1
@@ -264,6 +293,7 @@ function clearFilters() {
   productsStore.statusFilter = ''
   productsStore.sourceFilter = ''
   productsStore.categoryFilter = ''
+  productsStore.unusedFilter = false
   onFilterChange()
 }
 
@@ -300,22 +330,15 @@ async function handleBulkDelete() {
 }
 
 // ── Table columns ────────────────────────────────────────────────────
-const allColumnDefs = [
-  { id: 'select', header: '', accessorKey: 'id', size: 40, _always: true },
-  { accessorKey: 'name', header: $t('products.name'), enableSorting: true, _always: true },
-  { accessorKey: 'description', header: $t('common.description'), _toggle: 'description' },
-  { accessorKey: 'code', header: $t('products.code'), _always: true },
-  { accessorKey: 'defaultPrice', header: $t('products.unitPrice'), enableSorting: true, _always: true },
-  { accessorKey: 'currency', header: $t('common.currency'), _toggle: 'currency' },
-  { accessorKey: 'vatRate', header: $t('products.vatRate'), _always: true },
-  { accessorKey: 'unitOfMeasure', header: $t('products.unitOfMeasure'), _toggle: 'unitOfMeasure' },
-  { accessorKey: 'usage', header: $t('products.usage'), _always: true },
-  { accessorKey: 'category', header: $t('products.category'), _toggle: 'category' },
-  { accessorKey: 'isService', header: $t('products.isService'), _always: true },
-  { id: 'actions', header: $t('common.actions'), _always: true },
-]
-
-const columns = computed(() => filterColumns(allColumnDefs))
+const columns = computed(() => [
+  { id: 'select', header: '', accessorKey: 'id', size: 40 },
+  { accessorKey: 'name', header: $t('products.list.product') },
+  { accessorKey: 'category', header: $t('products.category') },
+  { accessorKey: 'defaultPrice', header: $t('products.list.catalogPrice') },
+  { accessorKey: 'usage', header: $t('products.usage') },
+  { id: 'lastInvoiced', header: $t('products.page.lastInvoice') },
+  { id: 'actions', header: '' },
+])
 
 const intlLocale = useIntlLocale()
 
@@ -410,6 +433,14 @@ function openEdit(product: Product) {
     cpvCodeSearchResults.value = []
   }
   slideoverOpen.value = true
+  // The list does not carry the description, so saving from list data alone would erase it.
+  if (product.description == null) {
+    productsStore.fetchProduct(product.id).then((full) => {
+      if (full?.description && editingProduct.value?.id === product.id && !form.value.description) {
+        form.value.description = full.description
+      }
+    })
+  }
 }
 
 async function onSave() {
@@ -486,14 +517,37 @@ watch(() => companyStore.currentCompanyId, () => {
   productsStore.statusFilter = ''
   productsStore.sourceFilter = ''
   productsStore.categoryFilter = ''
+  productsStore.unusedFilter = false
+  productsStore.counts = null
   fetchProducts()
 })
 
 
-onMounted(() => {
+// The product page sends its Edit button here as ?edit=<uuid>; closing the form goes back to it.
+const route = useRoute()
+const editFromDetail = ref<string | null>(null)
+
+watch(slideoverOpen, (open) => {
+  if (!open && editFromDetail.value) {
+    const id = editFromDetail.value
+    editFromDetail.value = null
+    navigateTo(`/products/${id}`)
+  }
+})
+
+onMounted(async () => {
   fetchProducts()
   fetchDefaults()
   categoriesStore.fetchCategories()
+
+  const editId = typeof route.query.edit === 'string' ? route.query.edit : null
+  if (editId && can(P.PRODUCT_EDIT)) {
+    const product = await productsStore.fetchProduct(editId)
+    if (product) {
+      editFromDetail.value = product.id
+      openEdit(product)
+    }
+  }
 })
 </script>
 
@@ -505,27 +559,6 @@ onMounted(() => {
           <UDashboardSidebarCollapse />
         </template>
         <template #right>
-          <UPopover>
-            <UButton icon="i-lucide-columns-3" color="neutral" variant="outline" />
-            <template #content>
-              <div class="p-2 min-w-48">
-                <p class="text-xs font-semibold text-muted px-2 pb-1.5">{{ $t('invoices.toggleColumns') }}</p>
-                <label
-                  v-for="col in toggleableColumns"
-                  :key="col.key"
-                  class="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-elevated cursor-pointer"
-                >
-                  <input
-                    type="checkbox"
-                    :checked="columnVisibility[col.key]"
-                    class="accent-primary"
-                    @change="toggleColumn(col.key)"
-                  >
-                  <span class="text-sm">{{ col.label }}</span>
-                </label>
-              </div>
-            </template>
-          </UPopover>
           <UButton
             v-if="can(P.PRODUCT_CREATE)"
             :label="$t('products.addProduct')"
@@ -541,9 +574,10 @@ onMounted(() => {
       <div class="flex flex-wrap items-center gap-1.5 mb-4">
         <UInput
           v-model="search"
-          :placeholder="$t('common.search')"
+          :placeholder="$t('products.list.searchPlaceholder')"
           icon="i-lucide-search"
-          class="max-w-sm"
+          size="lg"
+          class="min-w-0 flex-1 basis-64"
           @update:model-value="onSearchInput"
         />
 
@@ -593,6 +627,23 @@ onMounted(() => {
         </UPopover>
       </div>
 
+      <!-- Quick filters -->
+      <div class="flex flex-wrap gap-2 mb-4">
+        <UButton
+          v-for="chip in quickFilters"
+          :key="chip.key"
+          :color="chip.active ? 'primary' : 'neutral'"
+          :variant="chip.active ? 'solid' : 'outline'"
+          size="sm"
+          class="rounded-full"
+          :aria-pressed="chip.active"
+          @click="toggleQuickFilter(chip.key)"
+        >
+          {{ chip.label }}
+          <span v-if="chip.count !== undefined" class="tabular-nums opacity-70">{{ formatListNumber(chip.count, 0) }}</span>
+        </UButton>
+      </div>
+
       <!-- Bulk Bar -->
       <SharedTableBulkBar :count="selectionCount" :loading="bulkLoading" @clear="clearSelection">
         <template #actions>
@@ -600,87 +651,107 @@ onMounted(() => {
         </template>
       </SharedTableBulkBar>
 
-      <!-- Table -->
+      <!-- Table, from the small breakpoint up -->
       <UTable
         :data="products"
         :columns="columns"
         :loading="loading"
-        class="shrink-0"
+        class="hidden shrink-0 cursor-pointer sm:block"
         :ui="{
-          base: 'table-fixed',
           thead: '[&>tr]:bg-elevated/50 [&>tr]:after:content-none',
           tbody: '[&>tr]:last:[&>td]:border-b-0',
           th: 'first:rounded-l-lg last:rounded-r-lg border-y border-default first:border-l last:border-r',
           td: 'border-b border-default',
         }"
-        @select="(_e: Event, row: any) => openEdit(row.original)"
+        @select="(_e: Event, row: any) => openProduct(row.original)"
       >
         <template #select-header>
-          <input v-model="allSelected" type="checkbox" class="accent-primary">
+          <input v-model="allSelected" type="checkbox" class="accent-primary" :aria-label="$t('products.list.selectAll')">
         </template>
         <template #select-cell="{ row }">
-          <input :checked="isSelected(row.original.id)" type="checkbox" class="accent-primary" @click.stop @change="toggle(row.original.id)">
+          <input :checked="isSelected(row.original.id)" type="checkbox" class="accent-primary" :aria-label="row.original.name" @click.stop @change="toggle(row.original.id)">
         </template>
         <template #name-cell="{ row }">
-          <div>
-            <span class="font-medium text-highlighted">{{ row.original.name }}</span>
-            <p v-if="row.original.description" class="text-xs text-muted truncate max-w-xs">{{ row.original.description }}</p>
+          <div class="flex items-center gap-3">
+            <span
+              class="size-8 shrink-0 rounded-md"
+              :class="tileColor(row.original) ? '' : 'bg-accented'"
+              :style="tileColor(row.original) ? { backgroundColor: tileColor(row.original)! } : undefined"
+              aria-hidden="true"
+            />
+            <div class="min-w-0">
+              <p class="flex flex-wrap items-center gap-1.5 font-semibold" :class="row.original.isActive ? 'text-highlighted' : 'text-muted'">
+                <span class="max-w-80 truncate">{{ row.original.name }}</span>
+                <UBadge v-if="!row.original.isActive" color="warning" variant="subtle" size="sm">{{ $t('products.page.inactive') }}</UBadge>
+                <UBadge v-if="row.original.source === 'anaf_sync'" color="info" variant="subtle" size="sm">ANAF</UBadge>
+              </p>
+              <p class="text-xs text-muted">
+                <span v-if="row.original.code" class="font-mono">{{ row.original.code }} &middot; </span>{{ row.original.isService ? $t('products.isService') : $t('products.isGoods') }}
+              </p>
+            </div>
           </div>
         </template>
-        <template #description-cell="{ row }">
-          <span class="text-sm truncate max-w-48">{{ row.original.description || '-' }}</span>
-        </template>
-        <template #code-cell="{ row }">
-          <span class="font-mono text-xs text-muted">{{ row.original.code || '-' }}</span>
+        <template #category-cell="{ row }">
+          <span v-if="row.original.category">{{ row.original.category.name }}</span>
+          <span v-else class="text-muted">{{ $t('products.noCategory') }}</span>
         </template>
         <template #defaultPrice-cell="{ row }">
-          <span class="font-medium tabular-nums">{{ formatPrice(row.original.defaultPrice, row.original.currency) }}</span>
-        </template>
-        <template #currency-cell="{ row }">
-          <span class="text-sm">{{ row.original.currency || '-' }}</span>
-        </template>
-        <template #vatRate-cell="{ row }">
-          <UBadge color="neutral" variant="subtle" size="sm">
-            {{ row.original.vatRate }}%
-          </UBadge>
-        </template>
-        <template #unitOfMeasure-cell="{ row }">
-          <span class="text-sm">{{ row.original.unitOfMeasure || '-' }}</span>
+          <p class="font-semibold tabular-nums" :class="row.original.isActive ? 'text-highlighted' : 'text-muted'">{{ formatPrice(row.original.defaultPrice, row.original.currency) }}</p>
+          <p class="text-xs text-muted">{{ row.original.unitOfMeasure }} &middot; {{ $t('products.page.vat', { rate: formatListNumber(Number(row.original.vatRate), 2) }) }}</p>
         </template>
         <template #usage-cell="{ row }">
-          <span class="text-sm text-muted">{{ $t(`products.usageOptions.${row.original.usage}`) }}</span>
+          <span>{{ $t(`products.usageOptions.${row.original.usage}`) }}</span>
         </template>
-        <template #category-cell="{ row }">
-          <UBadge
-            v-if="row.original.category"
-            variant="subtle"
-            size="sm"
-            :style="row.original.category.color ? { backgroundColor: row.original.category.color + '22', color: row.original.category.color } : undefined"
-            :color="row.original.category.color ? undefined : 'neutral'"
-          >
-            {{ row.original.category.name }}
-          </UBadge>
-          <span v-else class="text-xs text-muted">-</span>
-        </template>
-        <template #isService-cell="{ row }">
-          <UBadge
-            :color="row.original.isService ? 'info' : 'neutral'"
-            variant="subtle"
-            size="sm"
-          >
-            {{ row.original.isService ? $t('products.isService') : $t('products.isGoods') }}
-          </UBadge>
+        <template #lastInvoiced-cell="{ row }">
+          <span v-if="productsStore.lastInvoiced[row.original.id]" class="tabular-nums">{{ formatListDate(productsStore.lastInvoiced[row.original.id]!) }}</span>
+          <span v-else class="text-muted">-</span>
         </template>
         <template #actions-cell="{ row }">
-          <div class="flex gap-1">
-            <UButton v-if="can(P.PRODUCT_EDIT)" icon="i-lucide-pencil" variant="ghost" size="xs" @click.stop="openEdit(row.original)" />
-            <UButton v-if="can(P.PRODUCT_DELETE)" icon="i-lucide-trash-2" variant="ghost" size="xs" color="error" @click.stop="openDelete(row.original)" />
+          <div class="flex justify-end gap-1">
+            <UButton v-if="can(P.PRODUCT_EDIT)" icon="i-lucide-pencil" variant="ghost" color="neutral" size="xs" :aria-label="$t('common.edit')" @click.stop="openEdit(row.original)" />
+            <UButton v-if="can(P.PRODUCT_DELETE)" icon="i-lucide-trash-2" variant="ghost" size="xs" color="error" :aria-label="$t('common.delete')" @click.stop="openDelete(row.original)" />
           </div>
         </template>
       </UTable>
 
+      <!-- Phone: one row per product -->
+      <ul v-if="products.length" class="divide-y divide-default rounded-lg border border-default bg-default sm:hidden">
+        <li v-for="product in products" :key="product.id">
+          <NuxtLink :to="`/products/${product.id}`" class="flex items-center gap-3 px-4 py-3">
+            <span
+              class="size-8 shrink-0 rounded-md"
+              :class="tileColor(product) ? '' : 'bg-accented'"
+              :style="tileColor(product) ? { backgroundColor: tileColor(product)! } : undefined"
+              aria-hidden="true"
+            />
+            <span class="min-w-0 flex-1">
+              <span class="block truncate text-sm font-semibold" :class="product.isActive ? 'text-highlighted' : 'text-muted'">{{ product.name }}</span>
+              <span class="block truncate text-xs text-muted">
+                <template v-if="product.code">{{ product.code }} &middot; </template>{{ product.isService ? $t('products.isService') : $t('products.isGoods') }}<template v-if="!product.isActive"> &middot; {{ $t('products.page.inactive') }}</template>
+              </span>
+            </span>
+            <span class="shrink-0 text-right">
+              <span class="block text-sm font-semibold tabular-nums text-highlighted">{{ formatPrice(product.defaultPrice, product.currency) }}</span>
+              <span class="block text-xs text-muted">/ {{ product.unitOfMeasure }}</span>
+            </span>
+          </NuxtLink>
+        </li>
+      </ul>
+
+      <!-- A failed request is not an empty catalogue -->
       <UEmpty
-        v-if="!loading && !products.length"
+        v-if="!loading && !products.length && productsStore.error"
+        icon="i-lucide-cloud-off"
+        :title="productsStore.error"
+        class="py-12"
+      >
+        <template #actions>
+          <UButton :label="$t('products.list.retry')" icon="i-lucide-refresh-cw" variant="outline" color="neutral" @click="fetchProducts" />
+        </template>
+      </UEmpty>
+
+      <UEmpty
+        v-else-if="!loading && !products.length"
         icon="i-lucide-package"
         :title="$t('products.noProducts')"
         :description="$t('products.noProductsDesc')"

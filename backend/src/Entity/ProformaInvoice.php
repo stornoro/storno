@@ -633,4 +633,17 @@ class ProformaInvoice
     {
         return $this->client?->getName();
     }
+
+    /** The invoice made from this proforma, for the link on the list. */
+    #[Groups(['proforma:list'])]
+    public function getConvertedInvoiceId(): ?string
+    {
+        return $this->convertedInvoice?->getId()?->toRfc4122();
+    }
+
+    #[Groups(['proforma:list'])]
+    public function getConvertedInvoiceNumber(): ?string
+    {
+        return $this->convertedInvoice?->getNumber();
+    }
 }

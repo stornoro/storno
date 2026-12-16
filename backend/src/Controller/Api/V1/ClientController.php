@@ -18,6 +18,7 @@ use App\Constants\Pagination;
 use App\Services\AnafService;
 use App\Service\Vies\ViesService;
 use App\Service\Partner\PartnerVerificationService;
+use App\Service\Insights\PartyListSummaryService;
 use App\Message\ValidateViesMessage;
 use App\Util\AddressNormalizer;
 use App\Service\Export\CsvCell;
@@ -55,6 +56,7 @@ class ClientController extends AbstractController
         private readonly InvoiceManager $invoiceManager,
         private readonly MessageBusInterface $messageBus,
         private readonly PartnerVerificationService $partnerVerification,
+        private readonly PartyListSummaryService $partyListSummary,
     ) {}
 
     #[Route('', methods: ['GET'])]
@@ -74,15 +76,21 @@ class ClientController extends AbstractController
         $search = $request->query->get('search');
         $country = $request->query->get('country') ?: null;
         $filters = [
-            'sort'        => $request->query->get('sort'),
-            'vatPayer'    => $request->query->get('vatPayer'),
-            'hasInvoices' => $request->query->get('hasInvoices'),
-            'source'      => $request->query->get('source'),
+            'sort'               => $request->query->get('sort'),
+            'vatPayer'           => $request->query->get('vatPayer'),
+            'hasInvoices'        => $request->query->get('hasInvoices'),
+            'source'             => $request->query->get('source'),
+            'type'               => $request->query->get('type'),
+            'hasOpenBalance'     => $request->query->getBoolean('hasOpenBalance'),
+            'hasOverdue'         => $request->query->getBoolean('hasOverdue'),
+            'noRecentInvoices'   => $request->query->getBoolean('noRecentInvoices'),
+            'remindersDisabled'  => $request->query->getBoolean('remindersDisabled'),
+            'hasActiveRecurring' => $request->query->getBoolean('hasActiveRecurring'),
         ];
 
         $result = $this->clientManager->listGrouped($company, $page, $limit, $search, $country, $filters);
 
-        $response = $this->json([
+        $payload = [
             'data' => $result['data'],
             'total' => $result['total'],
             'page' => $page,
@@ -90,7 +98,18 @@ class ClientController extends AbstractController
             'currency' => $company->getDefaultCurrency() ?? 'RON',
             'hasForeignCurrencies' => $result['hasForeignCurrencies'] ?? false,
             'distinctCountries' => $result['distinctCountries'] ?? [],
-        ]);
+        ];
+        // Asked for by the list page only, so other clients do not pay for the extra queries.
+        if ($request->query->getBoolean('withSummary')) {
+            $canSeeInvoices = $this->organizationContext->hasPermission(Permission::INVOICE_VIEW);
+            $payload['counts'] = $this->partyListSummary->counts($company, PartyListSummaryService::CLIENT);
+            $payload['summary'] = $canSeeInvoices ? $this->partyListSummary->summary($company, PartyListSummaryService::CLIENT) : null;
+            $payload['rows'] = $canSeeInvoices
+                ? $this->partyListSummary->rows($company, PartyListSummaryService::CLIENT, array_column($result['data'], 'id'))
+                : new \stdClass();
+        }
+
+        $response = $this->json($payload);
         $response->setMaxAge(30);
         $response->setPrivate();
         $response->setVary(['X-Company', 'Authorization']);

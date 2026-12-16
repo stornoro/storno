@@ -298,6 +298,65 @@ export interface RankedItem {
   samples?: string[]
 }
 
+export interface ProductInsightsParty {
+  id: string | null
+  name: string | null
+  net: string
+  quantity: number
+  invoiceCount: number
+  share: number | null
+}
+
+/** One direction of a product: what was sold, or what was bought. */
+export interface ProductInsightsSide {
+  net: string
+  invoiceCount: number
+  partyCount: number
+  /** One total per unit of measure, largest first. Quantities of different units never add up. */
+  quantities: { unit: string, quantity: number }[]
+  /** Null when the lines mix units or currencies. */
+  averageUnitPrice: { amount: string, currency: string, unit: string } | null
+  lastInvoiceDate: string | null
+  allTimeInvoiceCount: number
+  monthly: InsightsMonthPoint[]
+  parties: ProductInsightsParty[]
+  otherParties: { count: number, net: string }
+}
+
+export interface ProductInsights {
+  asOf: string
+  currency: string
+  period: { from: string, to: string }
+  sales: ProductInsightsSide
+  purchases: ProductInsightsSide
+}
+
+export interface ProductLine {
+  id: string
+  invoiceId: string
+  number: string | null
+  issueDate: string | null
+  direction: 'outgoing' | 'incoming'
+  status: string
+  paid: boolean
+  partyId: string | null
+  partyName: string | null
+  description: string
+  quantity: number
+  unit: string
+  unitPrice: string
+  lineTotal: string
+  currency: string
+}
+
+export interface ProductLinesPage {
+  data: ProductLine[]
+  total: number
+  documents: number
+  page: number
+  limit: number
+}
+
 export function useInsights() {
   const { get } = useApi()
 
@@ -305,6 +364,9 @@ export function useInsights() {
     client: (uuid: string) => get<ClientInsights>(`/v1/clients/${uuid}/insights`),
     supplier: (uuid: string) => get<SupplierInsights>(`/v1/suppliers/${uuid}/insights`),
     invoice: (uuid: string) => get<InvoiceInsights>(`/v1/invoices/${uuid}/insights`),
+    product: (uuid: string) => get<ProductInsights>(`/v1/products/${uuid}/insights`),
+    productLines: (uuid: string, params: { page: number, limit: number, direction?: string, search?: string }) =>
+      get<ProductLinesPage>(`/v1/products/${uuid}/lines`, params),
     expenses: (month: string) => get<ExpensesReport>('/v1/reports/expenses', { month }),
     vsNormal: (type: 'supplier' | 'client', month: string) =>
       get<VsNormalReport>('/v1/reports/vs-normal', { type, month }),

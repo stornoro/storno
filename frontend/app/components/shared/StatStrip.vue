@@ -3,7 +3,7 @@
 type Tone = 'default' | 'primary' | 'success' | 'warning' | 'error'
 
 const props = defineProps<{
-  items: { label: string, value: string | number, tone?: Tone }[]
+  items: { label: string, value: string | number, tone?: Tone, hint?: string }[]
 }>()
 
 const toneClass: Record<Tone, string> = {
@@ -28,6 +28,7 @@ const colsClass = computed(() => {
       <div class="mt-1.5 text-xl font-semibold tabular-nums truncate" :class="toneClass[item.tone ?? 'default']">
         {{ item.value }}
       </div>
+      <div v-if="item.hint" class="mt-1 text-xs text-muted truncate" :title="item.hint">{{ item.hint }}</div>
     </div>
   </div>
 </template>

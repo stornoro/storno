@@ -7,6 +7,7 @@ use App\Entity\Client;
 use App\Entity\Company;
 use App\Service\Cache\CompanyStatsCache;
 use App\Service\ExchangeRateService;
+use App\Service\Insights\PartyListSummaryService;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\DBAL\ParameterType;
@@ -22,6 +23,7 @@ class ClientRepository extends ServiceEntityRepository
         ManagerRegistry $registry,
         private readonly ExchangeRateService $exchangeRateService,
         private readonly CompanyStatsCache $statsCache,
+        private readonly PartyListSummaryService $partyListSummary,
     ) {
         parent::__construct($registry, Client::class);
     }
@@ -46,9 +48,6 @@ class ClientRepository extends ServiceEntityRepository
         return new Paginator($qb);
     }
 
-    /**
-     * @return array{data: array<array<string, mixed>>, total: int, hasForeignCurrencies: bool, distinctCountries: string[]}
-     */
     /** The trailing id breaks ties on created_at, so consecutive pages never overlap. */
     private const CLIENT_SORT_MAP = [
         'recent'         => 'c.created_at DESC, c.id DESC',
@@ -56,6 +55,8 @@ class ClientRepository extends ServiceEntityRepository
         'mostInvoices'   => 'invoiceCount DESC, c.created_at DESC, c.id DESC',
         'recentActivity' => 'lastInvoiceDate DESC, c.created_at DESC, c.id DESC',
         'name'           => 'c.name ASC, c.id ASC',
+        // Open balance in RON, for ordering only (PartyListSummaryService::openBalanceRonJoin).
+        'openBalance'    => 'COALESCE(ob.open_ron, 0) DESC, c.name ASC, c.id ASC',
     ];
 
     /**
@@ -69,13 +70,21 @@ class ClientRepository extends ServiceEntityRepository
 
     private const CLIENT_COLUMNS = '
         c.id, c.type, c.name, c.cui, c.cnp, c.vat_code AS vatCode, c.is_vat_payer AS isVatPayer,
-        c.address, c.city, c.email, c.country, c.vies_valid AS viesValid, c.source,
+        c.address, c.city, c.county, c.email, c.phone, c.country, c.vies_valid AS viesValid, c.source,
         c.status, c.credit_limit AS creditLimit, c.affiliated, c.inactive,
         c.vat_registered AS vatRegistered, c.vat_on_collection AS vatOnCollection,
-        c.efactura_registered AS efacturaRegistered, c.vat_status_checked_at AS vatStatusCheckedAt';
+        c.efactura_registered AS efacturaRegistered, c.vat_status_checked_at AS vatStatusCheckedAt,
+        c.overdue_reminders_disabled AS overdueRemindersDisabled';
 
     /**
-     * @param array{search?: ?string, country?: ?string, sort?: ?string, vatPayer?: ?string, hasInvoices?: ?string, source?: ?string} $filters
+     * The quick filters of the list page (hasOpenBalance, hasOverdue, noRecentInvoices,
+     * remindersDisabled, hasActiveRecurring) use the predicates of PartyListSummaryService, so
+     * they agree with its chip counts. The lifetime invoiceCount, invoiceTotal and lastInvoiceDate
+     * keep their own older rule: every outgoing invoice not deleted.
+     *
+     * @param array{search?: ?string, country?: ?string, sort?: ?string, vatPayer?: ?string, hasInvoices?: ?string, source?: ?string, type?: ?string, hasOpenBalance?: bool, hasOverdue?: bool, noRecentInvoices?: bool, remindersDisabled?: bool, hasActiveRecurring?: bool} $filters
+     *
+     * @return array{data: array<array<string, mixed>>, total: int, hasForeignCurrencies: bool, distinctCountries: string[]}
      */
     public function findByCompanyGrouped(Company $company, int $page = 1, int $limit = 20, ?string $search = null, ?string $country = null, array $filters = []): array
     {
@@ -106,6 +115,13 @@ class ClientRepository extends ServiceEntityRepository
             $innerClauses[] = 'c.source = :source';
             $innerParams['source'] = $filters['source'];
         }
+        if (!empty($filters['type']) && in_array($filters['type'], ['company', 'individual'], true)) {
+            $innerClauses[] = 'c.type = :clientType';
+            $innerParams['clientType'] = $filters['type'];
+        }
+        if (!empty($filters['remindersDisabled'])) {
+            $innerClauses[] = 'c.overdue_reminders_disabled = 1';
+        }
         // "Has invoices" probes invoice.client_id once per client instead of aggregating the totals.
         // A scalar subquery with LIMIT 1 keeps it a per-row index probe: MariaDB rewrites EXISTS
         // into a semi-join that materializes every outgoing invoice of the company first.
@@ -117,6 +133,24 @@ class ClientRepository extends ServiceEntityRepository
                 WHERE hi.client_id = c.id AND hi.company_id = :companyId AND hi.deleted_at IS NULL AND hi.direction = 'outgoing'
                 LIMIT 1
             ) IS " . ($hasInvoices === 'active' ? 'NOT NULL' : 'NULL');
+        }
+        if (!empty($filters['hasOpenBalance'])) {
+            $innerClauses[] = PartyListSummaryService::openSql(PartyListSummaryService::CLIENT, 'c');
+            $filtersByInvoices = true;
+        }
+        if (!empty($filters['hasOverdue'])) {
+            $innerClauses[] = PartyListSummaryService::openSql(PartyListSummaryService::CLIENT, 'c', true);
+            $innerParams['today'] = date('Y-m-d');
+            $filtersByInvoices = true;
+        }
+        if (!empty($filters['noRecentInvoices'])) {
+            $innerClauses[] = PartyListSummaryService::noRecentInvoicesSql(PartyListSummaryService::CLIENT, 'c');
+            $innerParams['windowStart'] = PartyListSummaryService::windowStart();
+            $filtersByInvoices = true;
+        }
+        if (!empty($filters['hasActiveRecurring'])) {
+            $innerClauses[] = PartyListSummaryService::activeRecurringSql('c');
+            $filtersByInvoices = true;
         }
         $innerWhere = $innerClauses ? ' AND ' . implode(' AND ', $innerClauses) : '';
 
@@ -167,17 +201,19 @@ class ClientRepository extends ServiceEntityRepository
             ), self::STATS_TTL);
         } else {
             // Cut the page from the client table alone, then aggregate invoices only for its ids
-            // through the invoice.client_id index.
-            $clients = $conn->fetchAllAssociative(
-                'SELECT ' . self::CLIENT_COLUMNS . ", c.created_at AS groupCreatedAt
+            // through the invoice.client_id index. Ordering by the open balance joins the open
+            // invoices of the whole company, so that page is cached like the stat sorts.
+            $pageSql = 'SELECT ' . self::CLIENT_COLUMNS . ', c.created_at AS groupCreatedAt
                 FROM client c
+                ' . ($sortKey === 'openBalance' ? $this->partyListSummary->openBalanceRonJoin(PartyListSummaryService::CLIENT, 'ob') . ' ON ob.party_id = c.id' : '') . "
                 WHERE c.company_id = :companyId AND c.deleted_at IS NULL
                 $innerWhere
                 ORDER BY $orderBy
-                LIMIT :pageLimit OFFSET :pageOffset",
-                array_merge(['companyId' => $companyId, 'pageLimit' => $limit, 'pageOffset' => $offset], $innerParams),
-                $pageTypes,
-            );
+                LIMIT :pageLimit OFFSET :pageOffset";
+            $pageParams = array_merge(['companyId' => $companyId, 'pageLimit' => $limit, 'pageOffset' => $offset], $innerParams);
+            $clients = $sortKey === 'openBalance'
+                ? $this->statsCache->get($companyId, 'clients.page|' . json_encode([$page, $limit, $innerParams, $hasInvoices, $sortKey, date('Y-m-d')]), fn () => $conn->fetchAllAssociative($pageSql, $pageParams, $pageTypes), self::STATS_TTL)
+                : $conn->fetchAllAssociative($pageSql, $pageParams, $pageTypes);
 
             $stats = [];
             if ($clients) {
@@ -215,6 +251,7 @@ class ClientRepository extends ServiceEntityRepository
             $row['isVatPayer'] = (bool) $row['isVatPayer'];
             $row['viesValid'] = $row['viesValid'] === null ? null : (bool) $row['viesValid'];
             $row['affiliated'] = (bool) $row['affiliated'];
+            $row['overdueRemindersDisabled'] = (bool) $row['overdueRemindersDisabled'];
             foreach (['inactive', 'vatRegistered', 'vatOnCollection', 'efacturaRegistered'] as $flag) {
                 $row[$flag] = $row[$flag] === null ? null : (bool) $row[$flag];
             }

@@ -43,6 +43,106 @@ class RecurringInvoiceManager
         return $result;
     }
 
+    /**
+     * How many issues of each frequency fall in an average month. The monthly estimate multiplies
+     * the estimated total of a template by this: a weekly template issues 52 times a year, so
+     * 52 / 12 times a month; a quarterly one a third of a time. A one-off template ("once") does
+     * not repeat and is left out of the monthly estimate.
+     */
+    private const ISSUES_PER_MONTH = [
+        'weekly' => 52 / 12,
+        'monthly' => 1,
+        'bimonthly' => 1 / 2,
+        'quarterly' => 1 / 3,
+        'semi_annually' => 1 / 6,
+        'yearly' => 1 / 12,
+    ];
+
+    /**
+     * Company-wide blocks and quick filter counts for the list page. The amounts are the estimated
+     * totals with VAT (template prices, foreign reference prices at today's BNR rate), added per
+     * currency only.
+     *
+     * @return array{summary: array<string, mixed>, counts: array<string, int>}
+     */
+    public function listSummary(Company $company): array
+    {
+        $counts = $this->repository->listCounts($company);
+
+        $active = $this->repository->findActiveWithLines($company);
+        $this->enrichWithEstimatedTotals($active);
+
+        $today = (new \DateTimeImmutable('today'))->format('Y-m-d');
+        $soon = (new \DateTimeImmutable('today +' . RecurringInvoiceRepository::DUE_SOON_DAYS . ' days'))->format('Y-m-d');
+
+        $monthly = [];
+        $dueTotals = [];
+        $dueCount = 0;
+        $next = null;
+        foreach ($active as $ri) {
+            $currency = $ri->getCurrency();
+            $total = (float) ($ri->getEstimatedTotal() ?? $ri->getTotal());
+
+            $perMonth = self::ISSUES_PER_MONTH[$ri->getFrequency()] ?? null;
+            if ($perMonth !== null) {
+                $monthly[$currency] = ($monthly[$currency] ?? 0.0) + $total * $perMonth;
+            }
+
+            // Same condition as the "due=soon" filter of the repository.
+            $date = $ri->getNextIssuanceDate()?->format('Y-m-d');
+            $stop = $ri->getStopDate()?->format('Y-m-d');
+            if ($date !== null && $date >= $today && $date <= $soon && ($stop === null || $stop >= $date)) {
+                $dueCount++;
+                $dueTotals[$currency] = ($dueTotals[$currency] ?? 0.0) + $total;
+                // Templates arrive ordered by next issue date, so the first one found is the next.
+                $next ??= $this->summaryItem($ri) + ['nextIssuanceDate' => $date];
+            }
+        }
+
+        $failed = $this->repository->findLatestFailed($company);
+
+        return [
+            'summary' => [
+                'active' => ['count' => $counts['active'], 'monthlyTotals' => self::currencyList($monthly)],
+                'dueSoon' => ['count' => $dueCount, 'totals' => self::currencyList($dueTotals), 'next' => $next],
+                'failed' => [
+                    'count' => $counts['failed'],
+                    'latest' => $failed ? $this->summaryItem($failed) + [
+                        'lastFailedAt' => $failed->getLastFailedAt()?->format(\DateTimeInterface::ATOM),
+                        'lastFailureReason' => $failed->getLastFailureReason(),
+                    ] : null,
+                ],
+            ],
+            'counts' => $counts,
+        ];
+    }
+
+    /** @return array{id: string, reference: ?string, clientName: ?string} */
+    private function summaryItem(RecurringInvoice $ri): array
+    {
+        return [
+            'id' => $ri->getId()->toRfc4122(),
+            'reference' => $ri->getReference(),
+            'clientName' => $ri->getClientName(),
+        ];
+    }
+
+    /**
+     * @param array<string, float> $byCurrency
+     *
+     * @return list<array{currency: string, amount: string}> largest amount first
+     */
+    private static function currencyList(array $byCurrency): array
+    {
+        arsort($byCurrency);
+        $list = [];
+        foreach ($byCurrency as $currency => $amount) {
+            $list[] = ['currency' => (string) $currency, 'amount' => number_format($amount, 2, '.', '')];
+        }
+
+        return $list;
+    }
+
     public function enrichWithEstimatedTotals(array $recurringInvoices): void
     {
         // Collect all reference currencies needed

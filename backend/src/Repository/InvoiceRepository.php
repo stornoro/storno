@@ -213,12 +213,16 @@ class InvoiceRepository extends ServiceEntityRepository
     /** Cache key part for the filters applyFilters() reads; sort and paging do not change the aggregates. */
     private function listFilterKey(array $filters): string
     {
-        $keys = ['currency', 'type', 'status', 'direction', 'clientId', 'search', 'dateFrom', 'dateTo', 'isDuplicate', 'isLateSubmission', 'isPaid', 'isOverdue', 'supplierId', 'vatTotalMin', 'vatTotalMax', 'totalMin', 'totalMax'];
+        $keys = ['currency', 'type', 'status', 'direction', 'clientId', 'search', 'dateFrom', 'dateTo', 'isDuplicate', 'isLateSubmission', 'isPaid', 'isOverdue', 'supplierId', 'vatTotalMin', 'vatTotalMax', 'totalMin', 'totalMax', 'seriesId', 'paymentState', 'efacturaState'];
         $normalized = [];
         foreach ($keys as $key) {
             if (isset($filters[$key])) {
                 $normalized[$key] = is_scalar($filters[$key]) ? (string) $filters[$key] : $filters[$key];
             }
+        }
+        // Overdue and isOverdue compare with today, so their figures change at midnight.
+        if (isset($filters['paymentState']) || isset($filters['isOverdue'])) {
+            $normalized['today'] = date('Y-m-d');
         }
 
         return hash('xxh128', json_encode($normalized, JSON_THROW_ON_ERROR));
@@ -342,6 +346,57 @@ class InvoiceRepository extends ServiceEntityRepository
         if (isset($filters['totalMax'])) {
             $qb->andWhere("$a.total <= :totalMax")
                 ->setParameter('totalMax', $filters['totalMax']);
+        }
+
+        if (isset($filters['seriesId']) && is_string($filters['seriesId'])) {
+            $qb->andWhere("$a.documentSeries = :seriesId")
+                ->setParameter('seriesId', $filters['seriesId']);
+        }
+
+        $this->applyListStateFilters($qb, $a, $filters);
+    }
+
+    /**
+     * The quick filters of the invoice list: `paymentState` (open, partial, overdue) and
+     * `efacturaState` (not_sent, rejected). The same definitions, in SQL, give the counts on the
+     * chips (InvoiceListSummaryService); the two must match.
+     */
+    private function applyListStateFilters(\Doctrine\ORM\QueryBuilder $qb, string $a, array $filters): void
+    {
+        $payment = $filters['paymentState'] ?? null;
+        if (is_string($payment) && in_array($payment, \App\Service\Insights\InvoiceListSummaryService::PAYMENT_STATES, true)) {
+            // Same set as InsightsAggregator::eligibleSql(); deleted rows are dropped by the soft-delete filter.
+            $qb->andWhere("$a.paidAt IS NULL")
+                ->andWhere("$a.total - $a.amountPaid > 0")
+                ->andWhere("$a.status NOT IN (:lsIneligible)")
+                ->andWhere("$a.documentType <> :lsProforma")
+                ->setParameter('lsIneligible', ['draft', 'cancelled', 'rejected'])
+                ->setParameter('lsProforma', DocumentType::PROFORMA->value);
+            if ($payment === 'partial') {
+                $qb->andWhere("$a.amountPaid > 0");
+            }
+            if ($payment === 'overdue') {
+                $qb->andWhere("$a.dueDate < :lsToday")
+                    ->setParameter('lsToday', (new \DateTimeImmutable('today'))->format('Y-m-d'));
+            }
+        }
+
+        $efactura = $filters['efacturaState'] ?? null;
+        if ($efactura === 'not_sent') {
+            $qb->andWhere("$a.direction = :lsOutgoing")
+                ->andWhere("$a.status IN (:lsUnsent)")
+                ->andWhere("$a.documentType <> :lsProformaType")
+                ->andWhere("$a.anafUploadId IS NULL")
+                ->andWhere("($a.anafStatus IS NULL OR $a.anafStatus NOT IN (:lsAnswered))")
+                ->setParameter('lsOutgoing', InvoiceDirection::OUTGOING->value)
+                ->setParameter('lsUnsent', ['issued', 'refund', 'refunded'])
+                ->setParameter('lsProformaType', DocumentType::PROFORMA->value)
+                ->setParameter('lsAnswered', ['ok', 'validated', 'nok']);
+        } elseif ($efactura === 'rejected') {
+            $qb->andWhere("$a.direction = :lsOutgoing")
+                ->andWhere("$a.status = :lsRejected")
+                ->setParameter('lsOutgoing', InvoiceDirection::OUTGOING->value)
+                ->setParameter('lsRejected', DocumentStatus::REJECTED->value);
         }
     }
 

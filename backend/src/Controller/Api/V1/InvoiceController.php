@@ -24,6 +24,7 @@ use App\Security\Permission;
 use App\Service\Export\CsvExportService;
 use App\Service\Export\SagaXmlExportService;
 use App\Service\Export\ZipExportService;
+use App\Service\Insights\InvoiceListSummaryService;
 use App\Service\Anaf\EFacturaXmlParser;
 use App\Service\Anaf\UblValidator;
 use App\Service\InvoiceXmlResolver;
@@ -84,7 +85,7 @@ class InvoiceController extends AbstractController
     ) {}
 
     #[Route('/invoices', methods: ['GET'])]
-    public function index(Request $request): JsonResponse
+    public function index(Request $request, InvoiceListSummaryService $listSummary): JsonResponse
     {
         $company = $this->resolveCompany($request);
         if (!$company) {
@@ -96,10 +97,24 @@ class InvoiceController extends AbstractController
         }
 
         $filters = $this->normalizeDateFilters($request->query->all());
+        foreach (['paymentState' => InvoiceListSummaryService::PAYMENT_STATES, 'efacturaState' => InvoiceListSummaryService::EFACTURA_STATES] as $key => $allowed) {
+            if (isset($filters[$key]) && $filters[$key] !== '' && !in_array($filters[$key], $allowed, true)) {
+                return $this->json(['error' => sprintf('Field "%s" must be one of: %s.', $key, implode(', ', $allowed))], Response::HTTP_BAD_REQUEST);
+            }
+        }
         $page = $request->query->getInt('page', 1);
         $limit = Pagination::clamp($request->query->getInt('limit', Pagination::DEFAULT_LIMIT));
 
         $result = $this->invoiceManager->listByCompany($company, $filters, $page, $limit);
+
+        // Asked for by the list page only, so other clients do not pay for the extra queries.
+        if ($request->query->getBoolean('withSummary')) {
+            $direction = in_array($filters['direction'] ?? null, ['outgoing', 'incoming'], true) ? $filters['direction'] : null;
+            [$from, $to] = $this->exportDateRange($request);
+            $result['summary'] = $listSummary->summary($company, $direction, $from, $to);
+            $result['counts'] = $listSummary->counts($company, $direction, $from, $to);
+            $result['efacturaStates'] = $listSummary->efacturaStates($result['data']);
+        }
 
         return $this->json($result, context: ['groups' => ['invoice:list']]);
     }

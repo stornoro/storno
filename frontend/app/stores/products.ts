@@ -2,11 +2,22 @@ import { defineStore } from 'pinia'
 import type { Product } from '~/types'
 import { PAGINATION } from '~/utils/constants'
 
+export interface ProductCatalogCounts {
+  all: number
+  active: number
+  services: number
+  anaf: number
+  uncategorized: number
+  unused: number
+}
+
 interface ProductPaginatedResponse {
   data: Product[]
   total: number
   page: number
   limit: number
+  counts?: ProductCatalogCounts
+  lastInvoiced?: Record<string, string>
 }
 
 export const useProductStore = defineStore('products', () => {
@@ -19,12 +30,18 @@ export const useProductStore = defineStore('products', () => {
   const page = ref(1)
   const limit = ref(PAGINATION.DEFAULT_LIMIT)
   const total = ref(0)
-  const sort = ref<'recent' | 'name' | 'priceHigh' | 'priceLow'>('recent')
+  // Alphabetical by default: sorted by creation, the products imported from ANAF fill the first pages.
+  const sort = ref<'recent' | 'name' | 'priceHigh' | 'priceLow'>('name')
   const typeFilter = ref<'' | 'product' | 'service'>('')
   const statusFilter = ref<'' | 'active' | 'inactive'>('')
   const usageFilter = ref<'' | 'sales' | 'purchases' | 'both' | 'internal'>('')
   const sourceFilter = ref<'' | 'anaf_sync' | 'manual'>('')
   const categoryFilter = ref<string>('')
+  /** Only products that were never put on an invoice line. */
+  const unusedFilter = ref(false)
+  const counts = ref<ProductCatalogCounts | null>(null)
+  /** Product id to the issue date of its latest invoice. */
+  const lastInvoiced = ref<Record<string, string>>({})
 
   // ── Getters ────────────────────────────────────────────────────────
   const totalPages = computed(() => Math.ceil(total.value / limit.value) || 1)
@@ -33,8 +50,12 @@ export const useProductStore = defineStore('products', () => {
   const isEmpty = computed(() => !loading.value && items.value.length === 0)
 
   // ── Actions ────────────────────────────────────────────────────────
+  let fetchTicket = 0
+
   async function fetchProducts(): Promise<void> {
     const { get } = useApi()
+    // A slow answer to an older request must not overwrite a newer one.
+    const mine = ++fetchTicket
     loading.value = true
     error.value = null
 
@@ -54,19 +75,26 @@ export const useProductStore = defineStore('products', () => {
       if (usageFilter.value) params.usage = usageFilter.value
       if (sourceFilter.value) params.source = sourceFilter.value
       if (categoryFilter.value) params.categoryId = categoryFilter.value
+      if (unusedFilter.value) params.unused = 1
+      params.withSummary = 1
 
       const response = await get<ProductPaginatedResponse>('/v1/products', params)
+      if (mine !== fetchTicket) return
 
       items.value = response.data
       total.value = response.total
       page.value = response.page
+      if (response.counts) counts.value = response.counts
+      lastInvoiced.value = response.lastInvoiced ?? {}
     }
     catch (err: any) {
+      if (mine !== fetchTicket) return
       error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-au putut incarca produsele.'
       items.value = []
+      total.value = 0
     }
     finally {
-      loading.value = false
+      if (mine === fetchTicket) loading.value = false
     }
   }
 
@@ -174,12 +202,15 @@ export const useProductStore = defineStore('products', () => {
     search.value = ''
     page.value = 1
     total.value = 0
-    sort.value = 'recent'
+    sort.value = 'name'
     typeFilter.value = ''
     statusFilter.value = ''
     usageFilter.value = ''
     sourceFilter.value = ''
     categoryFilter.value = ''
+    unusedFilter.value = false
+    counts.value = null
+    lastInvoiced.value = {}
   }
 
   return {
@@ -197,6 +228,9 @@ export const useProductStore = defineStore('products', () => {
     usageFilter,
     sourceFilter,
     categoryFilter,
+    unusedFilter,
+    counts,
+    lastInvoiced,
 
     // Getters
     totalPages,

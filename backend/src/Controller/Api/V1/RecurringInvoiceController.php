@@ -48,6 +48,11 @@ class RecurringInvoiceController extends AbstractController
 
         $result = $this->manager->listByCompany($company, $filters, $page, $limit);
 
+        // Asked for by the list page only, so other clients do not pay for the extra queries.
+        if ($request->query->getBoolean('withSummary')) {
+            $result += $this->manager->listSummary($company);
+        }
+
         return $this->json($result, context: ['groups' => ['recurring_invoice:list']]);
     }
 
