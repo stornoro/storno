@@ -2,10 +2,10 @@
 
 namespace App\Controller\Api\V1;
 
-use App\Entity\ProductCategory;
 use App\Repository\ProductCategoryRepository;
 use App\Security\OrganizationContext;
 use App\Security\Permission;
+use App\Service\Product\ProductCategoryCreator;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -21,6 +21,7 @@ class ProductCategoryController extends AbstractController
         private readonly ProductCategoryRepository $repository,
         private readonly OrganizationContext $organizationContext,
         private readonly EntityManagerInterface $entityManager,
+        private readonly ProductCategoryCreator $categoryCreator,
     ) {}
 
     #[Route('', methods: ['GET'])]
@@ -60,14 +61,7 @@ class ProductCategoryController extends AbstractController
             return $this->json(['error' => 'name is required.'], Response::HTTP_BAD_REQUEST);
         }
 
-        $category = new ProductCategory();
-        $category->setCompany($company);
-        $category->setName($name);
-        $category->setColor($this->normalizeColor($data['color'] ?? null));
-        $category->setSortOrder((int) ($data['sortOrder'] ?? 0));
-
-        $this->entityManager->persist($category);
-        $this->entityManager->flush();
+        $category = $this->categoryCreator->create($company, $name, $this->normalizeColor($data['color'] ?? null), (int) ($data['sortOrder'] ?? 0));
 
         return $this->json(
             $category,

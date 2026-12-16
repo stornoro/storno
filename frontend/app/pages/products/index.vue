@@ -506,6 +506,25 @@ async function confirmDelete() {
   }
 }
 
+// ── Grouping suggestions (AI review) ─────────────────────────────────
+const suggestionsExpanded = ref(false)
+const deciding = ref<string | null>(null)
+const visibleSuggestions = computed(() => suggestionsExpanded.value
+  ? productsStore.groupingSuggestions
+  : productsStore.groupingSuggestions.slice(0, 3))
+
+async function decideSuggestion(id: string, decision: 'accept' | 'dismiss') {
+  deciding.value = id
+  const ok = await productsStore.decideGroupingSuggestion(id, decision)
+  deciding.value = null
+  if (!ok) {
+    toast.add({ title: productsStore.error || $t('products.list.suggestions.failed'), color: 'error' })
+    return
+  }
+  toast.add({ title: $t(decision === 'accept' ? 'products.list.suggestions.merged' : 'products.list.suggestions.dismissed'), color: 'success' })
+  if (decision === 'accept') fetchProducts()
+}
+
 // ── Watchers ─────────────────────────────────────────────────────────
 watch([page], () => fetchProducts())
 
@@ -520,6 +539,7 @@ watch(() => companyStore.currentCompanyId, () => {
   productsStore.unusedFilter = false
   productsStore.counts = null
   fetchProducts()
+  productsStore.fetchGroupingSuggestions()
 })
 
 
@@ -537,6 +557,7 @@ watch(slideoverOpen, (open) => {
 
 onMounted(async () => {
   fetchProducts()
+  productsStore.fetchGroupingSuggestions()
   fetchDefaults()
   categoriesStore.fetchCategories()
 
@@ -644,6 +665,44 @@ onMounted(async () => {
         </UButton>
       </div>
 
+      <!-- Products an AI review found to be one product, waiting for the user -->
+      <div v-if="productsStore.groupingSuggestions.length" class="mb-4 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2">
+        <div v-for="suggestion in visibleSuggestions" :key="suggestion.id" class="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 [&:not(:first-child)]:border-t [&:not(:first-child)]:border-primary/15">
+          <UIcon name="i-lucide-combine" class="size-4 shrink-0 text-primary" />
+          <p class="min-w-0 flex-1 text-sm">
+            <span class="font-medium">{{ $t('products.list.suggestions.title', { count: suggestion.products.length }) }}:</span>
+            <span class="text-muted"> {{ suggestion.products.map(p => p.name).join(' · ') }}</span>
+          </p>
+          <div v-if="can(P.PRODUCT_EDIT)" class="flex shrink-0 gap-1.5">
+            <UButton
+              size="xs"
+              icon="i-lucide-merge"
+              :label="$t('products.list.suggestions.merge')"
+              :title="$t('products.list.suggestions.mergeHint', { name: suggestion.proposedName })"
+              :loading="deciding === suggestion.id"
+              :disabled="deciding !== null"
+              @click="decideSuggestion(suggestion.id, 'accept')"
+            />
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              :label="$t('products.list.suggestions.dismiss')"
+              :disabled="deciding !== null"
+              @click="decideSuggestion(suggestion.id, 'dismiss')"
+            />
+          </div>
+        </div>
+        <UButton
+          v-if="productsStore.groupingSuggestions.length > 3"
+          size="xs"
+          variant="link"
+          class="px-0"
+          :label="suggestionsExpanded ? $t('products.list.suggestions.showLess') : $t('products.list.suggestions.showAll', { count: productsStore.groupingSuggestions.length })"
+          @click="suggestionsExpanded = !suggestionsExpanded"
+        />
+      </div>
+
       <!-- Bulk Bar -->
       <SharedTableBulkBar :count="selectionCount" :loading="bulkLoading" @clear="clearSelection">
         <template #actions>
@@ -687,6 +746,7 @@ onMounted(async () => {
               </p>
               <p class="text-xs text-muted">
                 <span v-if="row.original.code" class="font-mono">{{ row.original.code }} &middot; </span>{{ row.original.isService ? $t('products.isService') : $t('products.isGoods') }}
+                <template v-if="(productsStore.nameVariants[row.original.id] ?? 0) > 1"> &middot; {{ $t('products.list.nameVariants', { count: productsStore.nameVariants[row.original.id] }) }}</template>
               </p>
             </div>
           </div>

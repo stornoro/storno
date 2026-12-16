@@ -77,6 +77,9 @@ class CompanyDataPurger
 
         // ── 3. Company-level tables (order matters for FKs) ───────
         $companyTables = [
+            'product_code_claim',
+            'product_ai_run',
+            'product_grouping_suggestion',
             'anaf_token_link',
             'borderou_transaction',
             'trial_balance',

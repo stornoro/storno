@@ -81,6 +81,7 @@ class InvoiceManagerMonthlyLimitTest extends TestCase
             $this->createMock(SupplierProductMatcher::class),
             $dispatcher,
             $license,
+            $this->createMock(\App\Service\Product\ProductMatcherInterface::class),
         );
         $manager->outgoingThisMonth = $outgoingThisMonth;
 
@@ -152,6 +153,7 @@ class InvoiceManagerMonthlyLimitTest extends TestCase
             $this->createMock(SupplierProductMatcher::class),
             $this->createMock(EventDispatcherInterface::class),
             $license,
+            $this->createMock(\App\Service\Product\ProductMatcherInterface::class),
         );
         $manager->outgoingThisMonth = 1;
 

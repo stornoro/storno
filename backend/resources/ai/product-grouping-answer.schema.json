@@ -1,0 +1,57 @@
+{
+  "title": "Product grouping answer",
+  "description": "The answer a model gives to backend/resources/ai/product-grouping-prompt.md. This file uses only the JSON Schema keywords the Anthropic structured output and claude --json-schema accept. ProductAiContract validates against it and adds what the schema cannot say: productIds holds 2 or more distinct ids of the input, every id appears in at most one group, confidence is from 0 to 1, name is 1 to 255 characters, category is 1 to 100 characters, reason is at most 500 characters.",
+  "type": "object",
+  "properties": {
+    "groups": {
+      "type": "array",
+      "description": "Sets of products that are one product. Leave it empty when there are none.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "productIds": {
+            "type": "array",
+            "description": "Two or more product ids from the input.",
+            "items": { "type": "string" }
+          },
+          "name": {
+            "type": "string",
+            "description": "Clean product name for the group, without dates, periods or amounts."
+          },
+          "confidence": {
+            "type": "number",
+            "description": "From 0 to 1. 0.9 or more only when you are sure."
+          },
+          "reason": {
+            "type": "string",
+            "description": "One short sentence: why these are the same product."
+          }
+        },
+        "required": ["productIds", "name", "confidence", "reason"],
+        "additionalProperties": false
+      }
+    },
+    "categories": {
+      "type": "array",
+      "description": "A category for products whose category is null.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "productId": { "type": "string" },
+          "category": {
+            "type": "string",
+            "description": "An existing category name of the company, or a new short one."
+          },
+          "confidence": {
+            "type": "number",
+            "description": "From 0 to 1."
+          }
+        },
+        "required": ["productId", "category", "confidence"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["groups", "categories"],
+  "additionalProperties": false
+}

@@ -122,6 +122,13 @@ class EFacturaXmlParser
             $projectReference = $this->getElementValue($projectRefEl, self::NS_CBC, 'ID');
         }
 
+        // BT-12: Contract reference
+        $contractReference = null;
+        $contractRefEl = $this->getFirstElement($root, self::NS_CAC, 'ContractDocumentReference');
+        if ($contractRefEl) {
+            $contractReference = $this->getElementValue($contractRefEl, self::NS_CBC, 'ID');
+        }
+
         // Attachments from AdditionalDocumentReference
         $attachments = $this->parseAttachments($root);
 
@@ -146,6 +153,7 @@ class EFacturaXmlParser
             projectReference: $projectReference,
             attachments: $attachments,
             ublExtensions: $ublExtensions['document'] ?? null,
+            contractReference: $contractReference,
         );
     }
 

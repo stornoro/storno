@@ -16,6 +16,15 @@ parameters:
     env(PUSH_RELAY_URL): ''      # push relay, tried before direct FCM; the SaaS has no Firebase key of its own and sends through the relay too. With this and FIREBASE_CREDENTIALS both empty, every push is recorded as not_configured
     env(PUSH_RELAY_SECRET): ''
     env(AWS_S3_BUCKET): ''
+    # AI product pass (app:products:ai-group). All empty: the command says no provider is set and nothing else changes.
+    env(AI_PROVIDER): ''         # anthropic, openai or ollama; picks one when several are set
+    env(ANTHROPIC_API_KEY): ''
+    env(ANTHROPIC_MODEL): ''     # empty = claude-haiku-5-5
+    env(OPENAI_API_KEY): ''
+    env(OPENAI_BASE_URL): ''     # empty = https://api.openai.com/v1; any OpenAI-compatible server
+    env(OPENAI_MODEL): ''        # required when OPENAI_API_KEY is set
+    env(OLLAMA_BASE_URL): ''
+    env(OLLAMA_MODEL): ''
     app.jwt_refresh_token_cookie_name: "%env(JWT_REFRESH_COOKIE_NAME)%"
     redirect_after_oauth2: '%env(REDIRECT_AFTER_OAUTH)%'
     app.anaf_oauth2_client_id: "%env(OAUTH_ANAF_CLIENT_ID)%"
@@ -301,6 +310,17 @@ services:
     App\Service\Borderou\Pdf\PdfWordExtractor:
         arguments:
             $pdftotextBinary: '%env(PDFTOTEXT_BIN)%'
+
+    App\Service\Product\Ai\Provider\ProductAiProviderFactory:
+        arguments:
+            $aiProvider: '%env(AI_PROVIDER)%'
+            $anthropicApiKey: '%env(ANTHROPIC_API_KEY)%'
+            $anthropicModel: '%env(ANTHROPIC_MODEL)%'
+            $openaiApiKey: '%env(OPENAI_API_KEY)%'
+            $openaiBaseUrl: '%env(OPENAI_BASE_URL)%'
+            $openaiModel: '%env(OPENAI_MODEL)%'
+            $ollamaBaseUrl: '%env(OLLAMA_BASE_URL)%'
+            $ollamaModel: '%env(OLLAMA_MODEL)%'
 
     # Wire the borderou import service with tagged parsers
     App\Service\Borderou\BorderouImportService:

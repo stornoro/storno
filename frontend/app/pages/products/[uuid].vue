@@ -252,6 +252,33 @@
               </dl>
             </section>
 
+            <!-- The invoice line texts grouped under this product -->
+            <section v-if="aliases.length > 1" class="rounded-lg border border-default bg-default p-5 space-y-3">
+              <div>
+                <h2 class="text-sm font-semibold text-highlighted">{{ $t('products.page.aliases.title') }}</h2>
+                <p class="mt-1 text-xs text-muted">{{ $t('products.page.aliases.hint') }}</p>
+              </div>
+              <ul class="divide-y divide-default text-sm">
+                <li v-for="alias in aliases" :key="alias.id" class="flex items-start justify-between gap-3 py-2.5">
+                  <div class="min-w-0">
+                    <p class="break-words">{{ alias.name }}</p>
+                    <p class="text-xs text-muted tabular-nums">
+                      {{ $t('products.page.aliases.lines', { count: alias.lineCount }, alias.lineCount) }} &middot; {{ $t('products.page.aliases.lastSeen', { date: date(alias.lastSeenAt) }) }}
+                    </p>
+                  </div>
+                  <UButton
+                    v-if="canEdit"
+                    size="xs"
+                    variant="ghost"
+                    color="neutral"
+                    icon="i-lucide-split"
+                    :label="$t('products.page.aliases.split')"
+                    @click="askSplit(alias)"
+                  />
+                </li>
+              </ul>
+            </section>
+
             <section class="rounded-lg border border-default bg-default p-5 space-y-3">
               <h2 class="text-sm font-semibold text-highlighted">{{ $t('products.page.sheet') }}</h2>
               <dl class="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 gap-y-2.5 text-sm">
@@ -300,6 +327,21 @@
         <USkeleton class="h-64 w-full" />
       </div>
 
+      <UModal v-model:open="splitOpen">
+        <template #header>
+          <h3 class="text-lg font-semibold">{{ $t('products.page.aliases.confirmTitle') }}</h3>
+        </template>
+        <template #body>
+          <p v-if="splitTarget" class="text-sm">{{ $t('products.page.aliases.confirmText', { name: splitTarget.name }) }}</p>
+        </template>
+        <template #footer>
+          <div class="flex justify-end gap-2">
+            <UButton variant="ghost" :label="$t('common.cancel')" @click="splitOpen = false" />
+            <UButton :label="$t('products.page.aliases.confirm')" :loading="splitting" @click="confirmSplit" />
+          </div>
+        </template>
+      </UModal>
+
       <UModal v-model:open="deleteOpen">
         <template #header>
           <h3 class="text-lg font-semibold">{{ $t('products.deleteConfirm') }}</h3>
@@ -323,6 +365,7 @@
 
 <script setup lang="ts">
 import type { Product } from '~/types'
+import type { ProductAlias } from '~/stores/products'
 import type { ProductInsights, ProductLinesPage } from '~/composables/useInsights'
 
 definePageMeta({ middleware: 'auth' })
@@ -362,6 +405,31 @@ const tileColor = computed(() => product.value?.color || product.value?.category
 
 const canInvoiceIt = computed(() =>
   !!product.value?.isActive && ['sales', 'both'].includes(product.value.usage) && can(P.INVOICE_CREATE))
+
+const canEdit = computed(() => can(P.PRODUCT_EDIT))
+const aliases = ref<ProductAlias[]>([])
+const splitOpen = ref(false)
+const splitTarget = ref<ProductAlias | null>(null)
+const splitting = ref(false)
+
+function askSplit(alias: ProductAlias) {
+  splitTarget.value = alias
+  splitOpen.value = true
+}
+
+async function confirmSplit() {
+  if (!splitTarget.value) return
+  splitting.value = true
+  const created = await store.splitAlias(id, splitTarget.value.id)
+  splitting.value = false
+  if (!created) {
+    toast.add({ title: $t('products.page.aliases.failed'), description: store.error ?? undefined, color: 'error' })
+    return
+  }
+  splitOpen.value = false
+  toast.add({ title: $t('products.page.aliases.done'), color: 'success' })
+  await navigateTo(`/products/${created.id}`)
+}
 
 const deleteOpen = ref(false)
 const deleting = ref(false)
@@ -502,6 +570,7 @@ onMounted(async () => {
   }
 
   get<typeof usage.value>(`/v1/products/${id}/usage`).then((u) => { usage.value = u }).catch(() => {})
+  store.fetchAliases(id).then((list) => { aliases.value = list })
 
   if (!canSeeInvoices.value) {
     insightsLoading.value = false

@@ -115,6 +115,7 @@ class ManagerCrossTenantGuardTest extends TestCase
             $this->createMock(SupplierProductMatcher::class),
             $dispatcher,
             $this->createMock(LicenseManager::class),
+            $this->createMock(\App\Service\Product\ProductMatcherInterface::class),
         );
     }
 

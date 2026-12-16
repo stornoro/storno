@@ -116,6 +116,18 @@ backend:
     META_PIXEL_ID: ""
     META_CAPI_ACCESS_TOKEN: ""
 
+    # ── AI product grouping (optional, app:products:ai-group run by hand) ─────
+    # All empty: off. ANTHROPIC_API_KEY, or OPENAI_API_KEY + OPENAI_MODEL, or
+    # OLLAMA_BASE_URL + OLLAMA_MODEL. AI_PROVIDER picks when several are set.
+    AI_PROVIDER: ""
+    ANTHROPIC_API_KEY: ""
+    ANTHROPIC_MODEL: ""
+    OPENAI_API_KEY: ""
+    OPENAI_BASE_URL: ""
+    OPENAI_MODEL: ""
+    OLLAMA_BASE_URL: ""
+    OLLAMA_MODEL: ""
+
     # ── Registration ─────────────────────────────────────────────────────────
     REGISTRATION_ENABLED: "1"
 

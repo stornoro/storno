@@ -6,10 +6,12 @@ use App\Http\SafeError;
 use App\Entity\Product;
 use App\Manager\ProductManager;
 use App\Repository\CompanyRepository;
+use App\Repository\ProductAliasRepository;
 use App\Repository\ProductCategoryRepository;
 use App\Repository\ProductRepository;
 use App\Service\Export\SagaXmlExportService;
 use App\Service\Insights\ProductInsightsService;
+use App\Service\Product\ProductAliasService;
 use App\Constants\Pagination;
 use App\Security\OrganizationContext;
 use App\Security\Permission;
@@ -33,6 +35,8 @@ class ProductController extends AbstractController
         private readonly EntityManagerInterface $entityManager,
         private readonly SagaXmlExportService $sagaXmlExportService,
         private readonly ProductInsightsService $productInsights,
+        private readonly ProductAliasRepository $productAliasRepository,
+        private readonly ProductAliasService $productAliasService,
     ) {}
 
     #[Route('', methods: ['GET'])]
@@ -75,6 +79,8 @@ class ProductController extends AbstractController
             $payload['lastInvoiced'] = $this->organizationContext->hasPermission(Permission::INVOICE_VIEW)
                 ? $this->productInsights->lastInvoiced($company, array_map(static fn (Product $p): string => $p->getId()->toRfc4122(), $products))
                 : new \stdClass();
+            // How many invoice line texts each product of the page carries, for those with more than one.
+            $payload['nameVariants'] = $this->productAliasRepository->countsFor(array_map(static fn (Product $p): string => $p->getId()->toRfc4122(), $products)) ?: new \stdClass();
         }
 
         $response = $this->json($payload, context: ['groups' => ['product:list']]);
@@ -291,6 +297,10 @@ class ProductController extends AbstractController
         $data = json_decode($request->getContent(), true);
 
         if (isset($data['name'])) {
+            if ($data['name'] !== $product->getName()) {
+                // A name the user chose is never replaced by a matcher.
+                $product->setAutoNamed(false);
+            }
             $product->setName($data['name']);
         }
         if (array_key_exists('code', $data)) {
@@ -431,6 +441,46 @@ class ProductController extends AbstractController
         }
 
         return $product;
+    }
+
+    /** The invoice line texts grouped under this product, with their line counts. */
+    #[Route('/{uuid}/aliases', methods: ['GET'])]
+    public function aliases(string $uuid): JsonResponse
+    {
+        $product = Uuid::isValid($uuid) ? $this->productRepository->find(Uuid::fromString($uuid)) : null;
+        if (!$product) {
+            return $this->json(['error' => 'Product not found.'], Response::HTTP_NOT_FOUND);
+        }
+        $this->denyAccessUnlessGranted('PRODUCT_VIEW', $product);
+
+        return $this->json(['data' => $this->productAliasRepository->variantsOf($product)]);
+    }
+
+    /** Moves the lines with one text of this product to a new product that keeps that text. */
+    #[Route('/{uuid}/aliases/{aliasId}/split', methods: ['POST'])]
+    public function splitAlias(string $uuid, string $aliasId): JsonResponse
+    {
+        $product = Uuid::isValid($uuid) ? $this->productRepository->find(Uuid::fromString($uuid)) : null;
+        if (!$product) {
+            return $this->json(['error' => 'Product not found.'], Response::HTTP_NOT_FOUND);
+        }
+        $this->denyAccessUnlessGranted('PRODUCT_EDIT', $product);
+
+        $alias = Uuid::isValid($aliasId) ? $this->productAliasRepository->find(Uuid::fromString($aliasId)) : null;
+        if (!$alias || !$alias->getProduct()->getId()->equals($product->getId())) {
+            return $this->json(['error' => 'Alias not found.'], Response::HTTP_NOT_FOUND);
+        }
+
+        try {
+            $result = $this->productAliasService->split($product, $alias);
+        } catch (\DomainException $e) {
+            return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        return $this->json([
+            'product' => $result['product'],
+            'movedLines' => $result['movedLines'],
+        ], Response::HTTP_CREATED, context: ['groups' => ['product:detail']]);
     }
 
     #[Route('/{uuid}/usage', methods: ['GET'])]
