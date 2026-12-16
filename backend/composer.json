@@ -7,7 +7,7 @@
         "php": ">=8.2",
         "ext-ctype": "*",
         "ext-iconv": "*",
-        "api-platform/core": "^3.2",
+        "api-platform/core": "^5.0",
         "aws/aws-php-sns-message-validator": "^1.10",
         "beberlei/doctrineextensions": "dev-master",
         "doctrine/doctrine-bundle": "^2.11",
