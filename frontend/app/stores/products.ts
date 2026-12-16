@@ -11,6 +11,31 @@ export interface ProductCatalogCounts {
   unused: number
 }
 
+/** One invoice line text grouped under a product. */
+export interface ProductAlias {
+  id: string
+  name: string
+  unitOfMeasure: string
+  origin: 'rule' | 'manual' | 'ai'
+  locked: boolean
+  lineCount: number
+  firstSeenAt: string
+  lastSeenAt: string
+}
+
+/** Products an AI review said are one product and did not merge on its own. */
+export interface ProductGroupingSuggestion {
+  id: string
+  proposedName: string
+  confidence: number
+  reason: string
+  notAppliedReason: string
+  origin: string
+  status: string
+  createdAt: string
+  products: { id: string, name: string, code: string | null, unitOfMeasure: string }[]
+}
+
 interface ProductPaginatedResponse {
   data: Product[]
   total: number
@@ -18,6 +43,7 @@ interface ProductPaginatedResponse {
   limit: number
   counts?: ProductCatalogCounts
   lastInvoiced?: Record<string, string>
+  nameVariants?: Record<string, number>
 }
 
 export const useProductStore = defineStore('products', () => {
@@ -42,6 +68,10 @@ export const useProductStore = defineStore('products', () => {
   const counts = ref<ProductCatalogCounts | null>(null)
   /** Product id to the issue date of its latest invoice. */
   const lastInvoiced = ref<Record<string, string>>({})
+  /** Product id to the number of invoice line texts it groups, for products with more than one. */
+  const nameVariants = ref<Record<string, number>>({})
+  /** Open grouping suggestions of the current company. */
+  const groupingSuggestions = ref<ProductGroupingSuggestion[]>([])
 
   // ── Getters ────────────────────────────────────────────────────────
   const totalPages = computed(() => Math.ceil(total.value / limit.value) || 1)
@@ -86,6 +116,7 @@ export const useProductStore = defineStore('products', () => {
       page.value = response.page
       if (response.counts) counts.value = response.counts
       lastInvoiced.value = response.lastInvoiced ?? {}
+      nameVariants.value = response.nameVariants ?? {}
     }
     catch (err: any) {
       if (mine !== fetchTicket) return
@@ -174,6 +205,54 @@ export const useProductStore = defineStore('products', () => {
     }
   }
 
+  async function fetchAliases(id: string): Promise<ProductAlias[]> {
+    const { get } = useApi()
+    try {
+      return (await get<{ data: ProductAlias[] }>(`/v1/products/${id}/aliases`)).data
+    }
+    catch {
+      return []
+    }
+  }
+
+  /** Moves the lines with this text to a new product; returns the new product. */
+  async function splitAlias(id: string, aliasId: string): Promise<Product | null> {
+    const { post } = useApi()
+    error.value = null
+    try {
+      return (await post<{ product: Product, movedLines: number }>(`/v1/products/${id}/aliases/${aliasId}/split`, {})).product
+    }
+    catch (err: any) {
+      error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-a putut desparti denumirea.'
+      return null
+    }
+  }
+
+  async function fetchGroupingSuggestions(): Promise<void> {
+    const { get } = useApi()
+    try {
+      groupingSuggestions.value = (await get<{ data: ProductGroupingSuggestion[] }>('/v1/products/grouping-suggestions')).data
+    }
+    catch {
+      groupingSuggestions.value = []
+    }
+  }
+
+  /** Merges the products of a suggestion, or records that they differ. Returns false on error. */
+  async function decideGroupingSuggestion(id: string, decision: 'accept' | 'dismiss'): Promise<boolean> {
+    const { post } = useApi()
+    error.value = null
+    try {
+      await post(`/v1/products/grouping-suggestions/${id}/${decision}`, {})
+      groupingSuggestions.value = groupingSuggestions.value.filter(s => s.id !== id)
+      return true
+    }
+    catch (err: any) {
+      error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-a putut salva decizia.'
+      return false
+    }
+  }
+
   function setSearch(query: string) {
     search.value = query
     page.value = 1
@@ -211,6 +290,8 @@ export const useProductStore = defineStore('products', () => {
     unusedFilter.value = false
     counts.value = null
     lastInvoiced.value = {}
+    nameVariants.value = {}
+    groupingSuggestions.value = []
   }
 
   return {
@@ -231,6 +312,8 @@ export const useProductStore = defineStore('products', () => {
     unusedFilter,
     counts,
     lastInvoiced,
+    nameVariants,
+    groupingSuggestions,
 
     // Getters
     totalPages,
@@ -246,6 +329,10 @@ export const useProductStore = defineStore('products', () => {
     checkProductUsage,
     deleteProduct,
     bulkDelete,
+    fetchAliases,
+    splitAlias,
+    fetchGroupingSuggestions,
+    decideGroupingSuggestion,
     setSearch,
     setPage,
     nextPage,

@@ -28,5 +28,7 @@ class ParsedInvoice
         public readonly ?string $projectReference = null,
         public readonly array $attachments = [],
         public readonly ?array $ublExtensions = null,
+        /** BT-12 ContractDocumentReference */
+        public readonly ?string $contractReference = null,
     ) {}
 }

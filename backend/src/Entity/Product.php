@@ -14,6 +14,7 @@ use Symfony\Component\Serializer\Attribute\Groups;
 #[ORM\Entity(repositoryClass: ProductRepository::class)]
 #[ORM\Index(name: 'idx_product_company_name', columns: ['company_id', 'name', 'deleted_at'])]
 #[ORM\Index(name: 'idx_product_company_code', columns: ['company_id', 'code', 'deleted_at'])]
+#[ORM\Index(name: 'idx_product_match_key', columns: ['company_id', 'unit_of_measure', 'match_key'])]
 class Product
 {
     use AuditableTrait;
@@ -105,6 +106,21 @@ class Product
     #[ORM\Column(nullable: true)]
     #[Groups(['product:detail'])]
     private ?\DateTimeImmutable $lastSyncedAt = null;
+
+    // Key the product matcher stores for the line texts this product was created from. Null
+    // for products made by hand and for products split off by the user.
+    #[ORM\Column(length: 255, nullable: true)]
+    private ?string $matchKey = null;
+
+    // True while the name is the one a matcher gave it. A rename by the user clears it, so a
+    // matcher never overwrites a name the user chose.
+    #[ORM\Column(options: ['default' => false])]
+    private bool $autoNamed = false;
+
+    // When ProductAutoCoder gave the product a code. Never cleared, so a code the user removes
+    // is not given again.
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $autoCodedAt = null;
 
     public function __construct()
     {
@@ -344,4 +360,40 @@ class Product
         return $this;
     }
 
+
+    public function getMatchKey(): ?string
+    {
+        return $this->matchKey;
+    }
+
+    public function setMatchKey(?string $matchKey): static
+    {
+        $this->matchKey = $matchKey !== null ? mb_substr($matchKey, 0, 255) : null;
+
+        return $this;
+    }
+
+    public function isAutoNamed(): bool
+    {
+        return $this->autoNamed;
+    }
+
+    public function setAutoNamed(bool $autoNamed): static
+    {
+        $this->autoNamed = $autoNamed;
+
+        return $this;
+    }
+
+    public function getAutoCodedAt(): ?\DateTimeImmutable
+    {
+        return $this->autoCodedAt;
+    }
+
+    public function setAutoCodedAt(?\DateTimeImmutable $autoCodedAt): static
+    {
+        $this->autoCodedAt = $autoCodedAt;
+
+        return $this;
+    }
 }

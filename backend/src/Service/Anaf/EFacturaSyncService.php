@@ -27,6 +27,8 @@ use App\Repository\InvoiceRepository;
 use App\Repository\OrganizationMembershipRepository;
 use App\Repository\ProductRepository;
 use App\Repository\SupplierRepository;
+use App\Service\Product\ProductLine;
+use App\Service\Product\ProductMatcherInterface;
 use App\Service\Product\SupplierProductMatcher;
 use App\Enum\DocumentType;
 use App\Manager\DocumentSeriesManager;
@@ -77,6 +79,7 @@ class EFacturaSyncService
         private readonly ManagerRegistry $managerRegistry,
         private readonly WebhookDispatcher $webhookDispatcher,
         private readonly TranslatorInterface $translator,
+        private readonly ProductMatcherInterface $productMatcher,
     ) {
         $this->entityManager = $entityManager;
     }
@@ -664,7 +667,7 @@ class EFacturaSyncService
 
             // Find-or-create product; for received invoices the supplier's own identifiers are remembered
             if ($parsedLine->description) {
-                $product = $this->findOrCreateProduct($company, $parsedLine, $result, $direction === InvoiceDirection::INCOMING ? $supplier : null);
+                $product = $this->findOrCreateProduct($company, $parsed, $parsedLine, $result, $direction === InvoiceDirection::INCOMING ? $supplier : null, $direction === InvoiceDirection::INCOMING);
                 $line->setProduct($product);
             }
 
@@ -1151,46 +1154,39 @@ class EFacturaSyncService
         return (bool) preg_match('/^[1-9]\d{12}$/', $clean);
     }
 
-    private function findOrCreateProduct(Company $company, ParsedInvoiceLine $line, SyncResult $result, ?Supplier $supplier = null): Product
+    private function findOrCreateProduct(Company $company, ParsedInvoice $invoice, ParsedInvoiceLine $line, SyncResult $result, ?Supplier $supplier = null, bool $incoming = false): Product
     {
         $identifiers = ['barcode' => $line->barcode, 'sellerCode' => $line->sellerItemCode, 'buyerCode' => $line->buyerItemCode];
+        $productLine = ProductLine::fromUbl(
+            $line->description,
+            UblXmlGenerator::reverseMapUnitOfMeasure($line->unitOfMeasure),
+            $line->ublExtensions,
+            $invoice->ublExtensions,
+            $invoice->contractReference,
+            incoming: $incoming,
+        );
 
         // What this supplier called the product last time (barcode → supplier code → description → our code)
         if ($supplier) {
-            $remembered = $this->supplierProductMatcher->match($company, $supplier, $identifiers, $line->description);
-            if ($remembered) {
-                $remembered->setLastSyncedAt(new \DateTimeImmutable());
-                return $remembered;
+            $product = $this->supplierProductMatcher->match($company, $supplier, $identifiers, $line->description);
+            if ($product) {
+                $product->setLastSyncedAt(new \DateTimeImmutable());
+                return $product;
             }
         }
 
-        // Lookup by name + unit + company
-        $existing = $this->productRepository->findOneBy([
-            'company' => $company,
-            'name' => mb_substr($line->description, 0, 255),
-            'unitOfMeasure' => $line->unitOfMeasure,
-        ]);
-
-        if ($existing) {
-            $existing->setLastSyncedAt(new \DateTimeImmutable());
-            if ($supplier) {
-                $this->supplierProductMatcher->learn($company, $supplier, $existing, $identifiers, $line->description);
-            }
-            return $existing;
+        $match = $this->productMatcher->resolve($company, $productLine, static function (Product $new) use ($line): void {
+            $new->setDefaultPrice($line->unitPrice);
+            $new->setVatRate($line->vatRate);
+            $new->setVatCategoryCode($line->vatCategoryCode);
+            $new->setSource('anaf_sync');
+        });
+        $product = $match->product;
+        if ($match->created) {
+            $result->incrementNewProducts();
         }
 
-        $product = new Product();
-        $product->setCompany($company);
-        $product->setName(mb_substr($line->description, 0, 255));
-        $product->setUnitOfMeasure(UblXmlGenerator::reverseMapUnitOfMeasure($line->unitOfMeasure));
-        $product->setDefaultPrice($line->unitPrice);
-        $product->setVatRate($line->vatRate);
-        $product->setVatCategoryCode($line->vatCategoryCode);
-        $product->setSource('anaf_sync');
         $product->setLastSyncedAt(new \DateTimeImmutable());
-
-        $this->entityManager->persist($product);
-        $result->incrementNewProducts();
         if ($supplier) {
             $this->supplierProductMatcher->learn($company, $supplier, $product, $identifiers, $line->description);
         }

@@ -26,6 +26,8 @@ use App\Service\EuVatRateService;
 use App\Service\LicenseManager;
 use App\Service\ReverseChargeHelper;
 use App\Validator\UblExtensionsValidator;
+use App\Service\Product\ProductLine;
+use App\Service\Product\ProductMatcherInterface;
 use App\Service\Product\SupplierProductMatcher;
 use App\Event\Invoice\InvoiceCreatedEvent;
 use App\Event\Invoice\InvoiceIssuedEvent;
@@ -60,6 +62,7 @@ class InvoiceManager
         private readonly SupplierProductMatcher $supplierProductMatcher,
         private readonly EventDispatcherInterface $eventDispatcher,
         private readonly LicenseManager $licenseManager,
+        private readonly ProductMatcherInterface $productMatcher,
     ) {}
 
     public function find(string $uuid): ?Invoice
@@ -1152,7 +1155,7 @@ class InvoiceManager
             }
 
             if ($product === null && $company && $line->getDescription()) {
-                $product = $this->findOrCreateProductFromLine($company, $line);
+                $product = $this->findOrCreateProductFromLine($company, $invoice, $line);
             }
 
             if ($product) {
@@ -1187,34 +1190,19 @@ class InvoiceManager
         $this->supplierProductMatcher->learn($company, $supplier, $product, $ids, $line->getDescription(), true);
     }
 
-    private function findOrCreateProductFromLine(Company $company, InvoiceLine $line): Product
+    private function findOrCreateProductFromLine(Company $company, Invoice $invoice, InvoiceLine $line): Product
     {
-        // Look up by name + unit + company
-        $existing = $this->productRepository->findOneBy([
-            'company' => $company,
-            'name' => mb_substr($line->getDescription(), 0, 255),
-            'unitOfMeasure' => $line->getUnitOfMeasure(),
-        ]);
+        $productLine = ProductLine::fromUbl((string) $line->getDescription(), $line->getUnitOfMeasure(), $line->getUblExtensions(), $invoice->getUblExtensions(), code: $line->getProductCode(), incoming: $invoice->getDirection() === InvoiceDirection::INCOMING);
 
-        if ($existing) {
-            return $existing;
-        }
-
-        $product = new Product();
-        $product->setCompany($company);
-        $product->setName(mb_substr($line->getDescription(), 0, 255));
-        $product->setUnitOfMeasure($line->getUnitOfMeasure());
-        $product->setDefaultPrice($line->getUnitPrice());
-        $product->setVatRate($line->getVatRate());
-        $product->setVatCategoryCode($line->getVatCategoryCode());
-        if ($line->getProductCode()) {
-            $product->setCode($line->getProductCode());
-        }
-        $product->setSource('api');
-
-        $this->entityManager->persist($product);
-
-        return $product;
+        return $this->productMatcher->resolve($company, $productLine, static function (Product $product) use ($line): void {
+            $product->setDefaultPrice($line->getUnitPrice());
+            $product->setVatRate($line->getVatRate());
+            $product->setVatCategoryCode($line->getVatCategoryCode());
+            if ($line->getProductCode()) {
+                $product->setCode($line->getProductCode());
+            }
+            $product->setSource('api');
+        })->product;
     }
 
     private function recalculateTotals(Invoice $invoice): void
