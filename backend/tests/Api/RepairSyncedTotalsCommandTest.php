@@ -75,6 +75,10 @@ class RepairSyncedTotalsCommandTest extends KernelTestCase
         $paid = $this->synced('1510.00', '1210.00', '-300.00', '1510.00');
         $paid->addPayment((new Payment())->setCompany($this->company)->setAmount('1510.00')->setCurrency('RON'));
         $paid->setAmountPaid('1510.00');
+        // partial advance, and the rest was paid here: only the advance is missing
+        $rest = $this->synced('810.00', '1210.00', '400.00', '810.00');
+        $rest->addPayment((new Payment())->setCompany($this->company)->setAmount('810.00')->setCurrency('RON'));
+        $rest->setAmountPaid('810.00')->setPaidAt(new \DateTimeImmutable('2026-05-20'))->setPaymentMethod('bank_transfer');
         // a healthy invoice is not even a candidate
         $healthy = $this->synced('1210.00', '1210.00', null, '1210.00');
         $this->em->flush();
@@ -89,8 +93,9 @@ class RepairSyncedTotalsCommandTest extends KernelTestCase
         self::assertSame('1210.00', $rows[$prepaid->getNumber()][8]);
         self::assertSame('fix', $rows[$carried->getNumber()][0]);
         self::assertSame('review', $rows[$paid->getNumber()][0]);
+        self::assertSame('fix', $rows[$rest->getNumber()][0]);
         self::assertArrayNotHasKey($healthy->getNumber(), $rows);
-        self::assertStringContainsString('Would fix 2, review 1', $dry->getErrorOutput());
+        self::assertStringContainsString('Would fix 3, review 1', $dry->getErrorOutput());
 
         $applied = $this->runCommand(true);
         self::assertSame(0, $applied->getStatusCode());
@@ -113,6 +118,13 @@ class RepairSyncedTotalsCommandTest extends KernelTestCase
         $paid = $this->em->find(Invoice::class, $paid->getId());
         self::assertSame('1510.00', $paid->getTotal(), 'an invoice with payments is never written');
         self::assertSame('1510.00', $paid->getAmountPaid());
+
+        $rest = $this->em->find(Invoice::class, $rest->getId());
+        self::assertSame('1210.00', $rest->getTotal());
+        self::assertSame('1210.00', $rest->getAmountPaid());
+        self::assertCount(2, $rest->getPayments());
+        self::assertSame('2026-05-20', $rest->getPaidAt()?->format('Y-m-d'), 'the date it was really settled is kept');
+        self::assertSame('bank_transfer', $rest->getPaymentMethod());
 
         // nothing left to correct; the one under review is still reported
         $again = $this->runCommand(true);

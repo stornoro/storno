@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Command\Efactura;
 
 use App\Command\Support\CommandProgress;
+use App\DTO\Sync\ParsedInvoice;
 use App\Entity\DocumentEvent;
 use App\Entity\Invoice;
 use App\Enum\DocumentStatus;
@@ -30,9 +31,10 @@ use Symfony\Component\Uid\Uuid;
  * Only looks at synced invoices whose total is not subtotal + VAT, reads the archived XML of
  * each and compares. Without --apply it writes nothing and prints one line per invoice:
  *
- *   fix      total is replaced, the declared advance becomes a payment
- *   review   the invoice already has payments or was marked paid by hand; never written,
- *            someone has to look at it
+ *   fix      total is replaced, the declared advance becomes a payment (also next to existing
+ *            payments, when the stored total was exactly the rest after the advance)
+ *   review   the invoice has payments that do not fit that case, or was marked paid by hand;
+ *            never written, someone has to look at it
  *   same     the XML agrees with the stored total (the difference has another cause)
  *   no-xml   the archived XML is missing or cannot be read
  *
@@ -217,7 +219,7 @@ class RepairSyncedTotalsCommand extends Command implements SignalableCommandInte
         // A payment row, or an amount paid on a positive total, was put there by a person or an
         // import against the wrong total. A zero or negative stored total settled itself.
         if (!$invoice->getPayments()->isEmpty()) {
-            return $row('review', $xmlTotal, $advance, 'has ' . $invoice->getPayments()->count() . ' payment(s)');
+            return $this->withPayments($invoice, $parsed, $xmlTotal, $advance, $apply, $row);
         }
         if (bccomp($stored, '0', 2) > 0 && (bccomp($invoice->getAmountPaid(), '0', 2) !== 0 || $invoice->getPaidAt() !== null)) {
             return $row('review', $xmlTotal, $advance, 'marked paid: ' . $invoice->getAmountPaid());
@@ -237,20 +239,73 @@ class RepairSyncedTotalsCommand extends Command implements SignalableCommandInte
                 PrepaidSettlement::apply($invoice, $parsed);
             }
 
-            $event = new DocumentEvent();
-            $event->setPreviousStatus($invoice->getStatus());
-            $event->setNewStatus($invoice->getStatus());
-            $event->setMetadata([
-                'action' => 'total_repaired',
-                'source' => 'app:efactura:repair-synced-totals',
-                'previousTotal' => $stored,
-                'total' => $xmlTotal,
-                'advance' => $advance,
-            ]);
-            $invoice->addEvent($event);
+            $this->recordRepair($invoice, $stored, $xmlTotal, $advance);
         }
 
         return $row('fix', $xmlTotal, $advance);
+    }
+
+    /**
+     * An invoice that already has payments is corrected in one case only: the stored total is
+     * exactly what was left after the declared advance, and the payments do not exceed it. Then
+     * the payments were right and only the advance is missing, so it is added next to them.
+     * Anything else (a carried balance paid in full, a payment larger than the rest) is a
+     * decision for a person.
+     *
+     * @param \Closure(string, string, string, string): list<string> $row
+     *
+     * @return list<string>
+     */
+    private function withPayments(Invoice $invoice, ParsedInvoice $parsed, string $xmlTotal, string $advance, bool $apply, \Closure $row): array
+    {
+        $stored = $invoice->getTotal();
+        $count = $invoice->getPayments()->count();
+        $paidRows = '0.00';
+        foreach ($invoice->getPayments() as $payment) {
+            $paidRows = bcadd($paidRows, $payment->getAmount(), 2);
+        }
+
+        $storedIsTheRest = bccomp($advance, '0', 2) > 0 && bccomp(bcsub($xmlTotal, $advance, 2), $stored, 2) === 0;
+        if (!$storedIsTheRest || bccomp($paidRows, $stored, 2) > 0) {
+            return $row('review', $xmlTotal, $advance, sprintf('has %d payment(s) of %s', $count, $paidRows));
+        }
+
+        if ($apply) {
+            $paidAt = $invoice->getPaidAt();
+            $method = $invoice->getPaymentMethod();
+            $invoice->setTotal($xmlTotal);
+            // null for a person's purchase: its listener keeps the invoice settled for the new total
+            if (PrepaidSettlement::apply($invoice, $parsed) !== null) {
+                $paid = bcadd($paidRows, $advance, 2);
+                $invoice->setAmountPaid($paid);
+                if (bccomp($paid, $xmlTotal, 2) >= 0) {
+                    $issued = $invoice->getIssueDate();
+                    $invoice->setPaidAt($paidAt ?? ($issued !== null ? \DateTimeImmutable::createFromInterface($issued) : new \DateTimeImmutable()));
+                    $invoice->setPaymentMethod($method ?? $invoice->getPaymentMethod());
+                } else {
+                    $invoice->setPaidAt(null);
+                    $invoice->setPaymentMethod($method);
+                }
+            }
+            $this->recordRepair($invoice, $stored, $xmlTotal, $advance);
+        }
+
+        return $row('fix', $xmlTotal, $advance, sprintf('advance added next to %d payment(s) of %s', $count, $paidRows));
+    }
+
+    private function recordRepair(Invoice $invoice, string $stored, string $xmlTotal, string $advance): void
+    {
+        $event = new DocumentEvent();
+        $event->setPreviousStatus($invoice->getStatus());
+        $event->setNewStatus($invoice->getStatus());
+        $event->setMetadata([
+            'action' => 'total_repaired',
+            'source' => 'app:efactura:repair-synced-totals',
+            'previousTotal' => $stored,
+            'total' => $xmlTotal,
+            'advance' => $advance,
+        ]);
+        $invoice->addEvent($event);
     }
 
     /** The company's own storage first, then the platform one (where the scheduled sync writes). */
