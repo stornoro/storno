@@ -32,7 +32,7 @@ final class InsightsAggregator
     private const PARTY_LIST_LIMIT = 25;
     private const TAG_BATCH = 500;
     /** Currencies given a BNR rate when an invoice carries none of its own. */
-    private const FALLBACK_CURRENCIES = ['EUR', 'USD', 'GBP', 'CHF', 'HUF', 'BGN', 'PLN', 'CZK', 'SEK', 'NOK', 'DKK', 'TRY', 'MDL', 'CAD', 'AUD', 'JPY'];
+    public const FALLBACK_CURRENCIES = ['EUR', 'USD', 'GBP', 'CHF', 'HUF', 'BGN', 'PLN', 'CZK', 'SEK', 'NOK', 'DKK', 'TRY', 'MDL', 'CAD', 'AUD', 'JPY'];
 
     private ?string $rateSql = null;
 

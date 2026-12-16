@@ -374,6 +374,8 @@ export interface Product {
   usage: string
   ncCode: string | null
   cpvCode: string | null
+  color?: string | null
+  sgrAmount?: string | null
   category?: { id: string, name: string, color: string | null } | null
   source: string
   lastSyncedAt: string | null

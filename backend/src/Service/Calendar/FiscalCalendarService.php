@@ -147,6 +147,61 @@ final class FiscalCalendarService
         return $this->invoiceRepository->hasActivity($company, new \DateTimeImmutable($period['from']), new \DateTimeImmutable($period['to'] . ' 23:59:59'));
     }
 
+    /**
+     * The obligations from the company profile and invoices whose reporting period ends in the
+     * given month: the monthly ones for that month, the quarterly ones when the month closes a
+     * quarter and, for December, the annual ones of that year. Only the forms Storno can hold
+     * (a `declarationType`) are returned; the financial statements and the dosar deadlines are left
+     * out. The profile is today's, so for an older period this is what the company would owe now.
+     *
+     * @return list<array<string, mixed>> calendar items without `daysLeft` and `status`
+     */
+    public function expectedForPeriodEnding(Company $company, int $year, int $month): array
+    {
+        [$nextYear, $nextMonth] = $month === 12 ? [$year + 1, 1] : [$year, $month + 1];
+        $periodEnd = sprintf('%04d-%02d', $year, $month);
+        $items = [];
+        foreach ($this->deadlinesDueIn($company, $nextYear, $nextMonth) as $item) {
+            if ($item['declarationType'] !== null && substr((string) $item['period']['to'], 0, 7) === $periodEnd) {
+                $items[] = $item;
+            }
+        }
+        if ($month === 12) {
+            foreach ($this->deadlinesDueIn($company, $year + 1, 5) as $item) {
+                if ($item['declarationType'] !== null && !isset($item['period']['month']) && !isset($item['period']['quarter']) && $item['period']['year'] === $year) {
+                    $items[] = $item;
+                }
+            }
+        }
+
+        return $items;
+    }
+
+    /**
+     * The deadline of a form for a period, by the same rules as the calendar but without looking at
+     * the company profile, so a declaration already stored gets its deadline even after the profile
+     * changed. `kind` is monthly, quarterly or annual; `endMonth` is the last month of the period.
+     * Null for the forms the calendar has no rule for.
+     */
+    public function dueDateFor(DeclarationType $type, string $kind, int $year, int $endMonth): ?string
+    {
+        if ($kind === 'annual') {
+            return $type === DeclarationType::D212 ? $this->item('D212', $year + 1, 5, 25, [], '', $type)['dueDate'] : null;
+        }
+        $day = match ($type) {
+            DeclarationType::D300, DeclarationType::D390, DeclarationType::D301, DeclarationType::D100, DeclarationType::D112 => 25,
+            DeclarationType::D394 => 30,
+            DeclarationType::D406 => 31, // item() caps the day at the last day of the month
+            default => null,
+        };
+        if ($day === null || $endMonth < 1 || $endMonth > 12) {
+            return null;
+        }
+        [$dueYear, $dueMonth] = $endMonth === 12 ? [$year + 1, 1] : [$year, $endMonth + 1];
+
+        return $this->item(strtoupper($type->value), $dueYear, $dueMonth, $day, [], '', $type)['dueDate'];
+    }
+
     /** @return list<array<string, mixed>> the deadlines whose nominal due date is in the given month */
     private function deadlinesDueIn(Company $company, int $year, int $month): array
     {

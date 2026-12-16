@@ -6,25 +6,69 @@ export interface RecurringInvoiceFilters {
   search: string
   isActive: boolean | null
   frequency: string | null
+  /** `soon`: active and due within 7 days. `past`: active and the next issue date has gone by. */
+  due: '' | 'soon' | 'past'
+  /** Only templates whose latest attempt to issue failed. */
+  failed: boolean
 }
 
+/** A row of the list: the template plus its latest failed attempt, if any. */
+export type RecurringListRow = RecurringInvoice & {
+  lastFailedAt?: string | null
+  lastFailureReason?: string | null
+}
+
+export interface RecurringCurrencyAmount {
+  currency: string
+  amount: string
+}
+
+export interface RecurringSummaryItem {
+  id: string
+  reference: string | null
+  clientName: string | null
+}
+
+export interface RecurringListSummary {
+  /** Estimated amounts with VAT, one entry per currency, largest first. */
+  active: { count: number, monthlyTotals: RecurringCurrencyAmount[] }
+  dueSoon: { count: number, totals: RecurringCurrencyAmount[], next: (RecurringSummaryItem & { nextIssuanceDate: string }) | null }
+  failed: { count: number, latest: (RecurringSummaryItem & { lastFailedAt: string | null, lastFailureReason: string | null }) | null }
+}
+
+export interface RecurringListCounts {
+  all: number
+  active: number
+  paused: number
+  dueSoon: number
+  overdue: number
+  failed: number
+}
+
+export interface RecurringBulkError { id: string, error: string }
+
 interface RecurringInvoicePaginatedResponse {
-  data: RecurringInvoice[]
+  data: RecurringListRow[]
   total: number
   page: number
   limit: number
+  summary?: RecurringListSummary
+  counts?: RecurringListCounts
+}
+
+function emptyFilters(): RecurringInvoiceFilters {
+  return { search: '', isActive: null, frequency: null, due: '', failed: false }
 }
 
 export const useRecurringInvoiceStore = defineStore('recurringInvoices', () => {
-  const items = ref<RecurringInvoice[]>([])
+  const items = ref<RecurringListRow[]>([])
   const loading = ref(true)
   const error = ref<string | null>(null)
 
-  const filters = ref<RecurringInvoiceFilters>({
-    search: '',
-    isActive: null,
-    frequency: null,
-  })
+  const filters = ref<RecurringInvoiceFilters>(emptyFilters())
+  /** Company-wide blocks and chip counts; kept from the last answer that had them. */
+  const summary = ref<RecurringListSummary | null>(null)
+  const counts = ref<RecurringListCounts | null>(null)
 
   const page = ref(1)
   const limit = ref(PAGINATION.DEFAULT_LIMIT)
@@ -33,8 +77,12 @@ export const useRecurringInvoiceStore = defineStore('recurringInvoices', () => {
   const totalPages = computed(() => Math.ceil(total.value / limit.value) || 1)
   const isEmpty = computed(() => !loading.value && items.value.length === 0)
 
+  let fetchTicket = 0
+
   async function fetchRecurringInvoices(): Promise<void> {
     const { get } = useApi()
+    // A slow answer to an older request must not overwrite a newer one.
+    const mine = ++fetchTicket
     loading.value = true
     error.value = null
 
@@ -47,19 +95,27 @@ export const useRecurringInvoiceStore = defineStore('recurringInvoices', () => {
       if (filters.value.search) params.search = filters.value.search
       if (filters.value.isActive !== null) params.isActive = filters.value.isActive
       if (filters.value.frequency) params.frequency = filters.value.frequency
+      if (filters.value.due) params.due = filters.value.due
+      if (filters.value.failed) params.failed = 1
+      params.withSummary = 1
 
       const response = await get<RecurringInvoicePaginatedResponse>('/v1/recurring-invoices', params)
+      if (mine !== fetchTicket) return
 
       items.value = response.data
       total.value = response.total
       page.value = response.page
+      if (response.summary) summary.value = response.summary
+      if (response.counts) counts.value = response.counts
     }
     catch (err: any) {
+      if (mine !== fetchTicket) return
       error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-au putut incarca facturile recurente.'
       items.value = []
+      total.value = 0
     }
     finally {
-      loading.value = false
+      if (mine === fetchTicket) loading.value = false
     }
   }
 
@@ -113,6 +169,7 @@ export const useRecurringInvoiceStore = defineStore('recurringInvoices', () => {
 
   async function issueNow(uuid: string): Promise<{ invoiceId: string, invoiceNumber: string, documentType: string } | null> {
     const { post } = useApi()
+    error.value = null
     try {
       return await post<{ invoiceId: string, invoiceNumber: string, documentType: string }>(`/v1/recurring-invoices/${uuid}/issue-now`)
     }
@@ -124,6 +181,7 @@ export const useRecurringInvoiceStore = defineStore('recurringInvoices', () => {
 
   async function toggleRecurringInvoice(uuid: string): Promise<RecurringInvoice | null> {
     const { post } = useApi()
+    error.value = null
     try {
       return await post<RecurringInvoice>(`/v1/recurring-invoices/${uuid}/toggle`)
     }
@@ -135,6 +193,7 @@ export const useRecurringInvoiceStore = defineStore('recurringInvoices', () => {
 
   async function bulkDelete(ids: string[]): Promise<{ deleted: number, errors: Array<{ id: string, error: string }> } | null> {
     const { post } = useApi()
+    error.value = null
     try {
       return await post<{ deleted: number, errors: Array<{ id: string, error: string }> }>('/v1/recurring-invoices/bulk-delete', { ids })
     }
@@ -146,6 +205,7 @@ export const useRecurringInvoiceStore = defineStore('recurringInvoices', () => {
 
   async function bulkIssueNow(ids: string[]): Promise<{ issued: number, errors: Array<{ id: string, error: string }> } | null> {
     const { post } = useApi()
+    error.value = null
     try {
       return await post<{ issued: number, errors: Array<{ id: string, error: string }> }>('/v1/recurring-invoices/bulk-issue-now', { ids })
     }
@@ -157,6 +217,7 @@ export const useRecurringInvoiceStore = defineStore('recurringInvoices', () => {
 
   async function bulkToggleActive(ids: string[], isActive: boolean): Promise<{ updated: number, errors: Array<{ id: string, error: string }> } | null> {
     const { post } = useApi()
+    error.value = null
     try {
       return await post<{ updated: number, errors: Array<{ id: string, error: string }> }>('/v1/recurring-invoices/bulk-toggle-active', { ids, isActive })
     }
@@ -177,7 +238,9 @@ export const useRecurringInvoiceStore = defineStore('recurringInvoices', () => {
     error.value = null
     page.value = 1
     total.value = 0
-    filters.value = { search: '', isActive: null, frequency: null }
+    filters.value = emptyFilters()
+    summary.value = null
+    counts.value = null
   }
 
   return {
@@ -188,6 +251,8 @@ export const useRecurringInvoiceStore = defineStore('recurringInvoices', () => {
     page,
     limit,
     total,
+    summary,
+    counts,
     totalPages,
     isEmpty,
     fetchRecurringInvoices,

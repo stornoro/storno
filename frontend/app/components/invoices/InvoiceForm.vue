@@ -698,6 +698,8 @@ const props = defineProps<{
   refundOf?: string
   copyOf?: string
   prefillClientId?: string
+  /** Opens a new invoice with this product on its first line (from the product page). */
+  prefillProductId?: string
 }>()
 
 const emit = defineEmits<{
@@ -1627,6 +1629,17 @@ onMounted(async () => {
     const prefillClient = clients.value.find(c => c.id === props.prefillClientId)
     if (prefillClient) {
       await onClientSelected(prefillClient)
+    }
+  }
+
+  if (props.prefillProductId && !props.invoice && !props.refundOf && !props.copyOf && form.lines[0]) {
+    try {
+      const product = await apiGet<Product>(`/v1/products/${props.prefillProductId}`)
+      productPickerLineIndex.value = 0
+      onProductSelected(product)
+    }
+    catch {
+      // The form still opens empty when the product cannot be read.
     }
   }
 

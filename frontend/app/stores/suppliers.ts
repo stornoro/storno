@@ -2,6 +2,51 @@ import { defineStore } from 'pinia'
 import type { Supplier } from '~/types'
 import { PAGINATION } from '~/utils/constants'
 
+/** What one partner owes, or is owed, in one currency. Amounts include VAT. */
+export interface PartyOpenBalance {
+  currency: string
+  total: string
+  overdue: string
+  openCount: number
+  overdueCount: number
+  oldestOverdueDate: string | null
+  nextDueDate: string | null
+}
+
+/** The figures of one row of the client or supplier list, sent with withSummary=1. */
+export interface PartyListRow {
+  /** Net of the last twelve months, in the company currency. */
+  net: string
+  invoiceCount: number
+  open: PartyOpenBalance[]
+  lastInvoiceDate: string | null
+  /** Clients only. */
+  payment?: { avgDaysLate: number | null, paidCount: number, minimum: number }
+  hasActiveRecurring?: boolean
+}
+
+/** The company-wide figures on top of the client or supplier list. */
+export interface PartyListSummary {
+  asOf: string
+  currency: string
+  period: { from: string, to: string }
+  open: Array<{ currency: string, total: string, overdue: string, partners: number, overduePartners: number, oldestOverdueDate: string | null }>
+  openPartners: number
+  overduePartners: number
+  oldestOverdueDate: string | null
+  net: string
+  invoicedPartners: number
+}
+
+export interface SupplierListCounts {
+  all: number
+  unpaid: number
+  overdue: number
+  inactive: number
+  nonVatPayer: number
+  noRecentInvoices: number
+}
+
 interface SupplierPaginatedResponse {
   data: Supplier[]
   total: number
@@ -9,7 +54,12 @@ interface SupplierPaginatedResponse {
   limit: number
   currency: string
   hasForeignCurrencies: boolean
+  counts?: SupplierListCounts
+  summary?: PartyListSummary | null
+  rows?: Record<string, PartyListRow>
 }
+
+export type SupplierSort = 'openBalance' | 'recent' | 'mostInvoiced' | 'mostInvoices' | 'recentActivity' | 'name'
 
 export interface SupplierDetailResponse {
   supplier: Supplier
@@ -28,18 +78,32 @@ export const useSupplierStore = defineStore('suppliers', () => {
   const total = ref(0)
   const currency = ref('RON')
   const hasForeignCurrencies = ref(false)
-  const sort = ref<'recent' | 'mostInvoiced' | 'mostInvoices' | 'recentActivity' | 'name'>('recent')
+  // The list asks for the largest open balance first: the suppliers to pay come on top.
+  const sort = ref<SupplierSort>('openBalance')
   const vatPayerFilter = ref<'' | 'yes' | 'no'>('')
   const hasInvoicesFilter = ref<'' | 'active' | 'dormant'>('')
   const sourceFilter = ref<'' | 'anaf_sync' | 'manual'>('')
+  // Quick filters of the list page.
+  const unpaidFilter = ref(false)
+  const overdueFilter = ref(false)
+  const inactiveFilter = ref(false)
+  const noRecentFilter = ref(false)
+  const counts = ref<SupplierListCounts | null>(null)
+  const summary = ref<PartyListSummary | null>(null)
+  /** Supplier id to the figures of its row. */
+  const rows = ref<Record<string, PartyListRow>>({})
 
   const totalPages = computed(() => Math.ceil(total.value / limit.value) || 1)
   const hasNextPage = computed(() => page.value < totalPages.value)
   const hasPreviousPage = computed(() => page.value > 1)
   const isEmpty = computed(() => !loading.value && items.value.length === 0)
 
+  let fetchTicket = 0
+
   async function fetchSuppliers(): Promise<void> {
     const { get } = useApi()
+    // A slow answer to an older request must not overwrite a newer one.
+    const mine = ++fetchTicket
     loading.value = true
     error.value = null
 
@@ -48,25 +112,39 @@ export const useSupplierStore = defineStore('suppliers', () => {
         page: page.value,
         limit: limit.value,
         sort: sort.value,
+        withSummary: 1,
       }
       if (search.value) params.search = search.value
       if (vatPayerFilter.value) params.vatPayer = vatPayerFilter.value
       if (hasInvoicesFilter.value) params.hasInvoices = hasInvoicesFilter.value
       if (sourceFilter.value) params.source = sourceFilter.value
+      if (unpaidFilter.value) params.hasOpenBalance = 1
+      if (overdueFilter.value) params.hasOverdue = 1
+      if (inactiveFilter.value) params.anafInactive = 1
+      if (noRecentFilter.value) params.noRecentInvoices = 1
 
       const response = await get<SupplierPaginatedResponse>('/v1/suppliers', params)
+      if (mine !== fetchTicket) return
       items.value = response.data
       total.value = response.total
       page.value = response.page
       currency.value = response.currency || 'RON'
       hasForeignCurrencies.value = response.hasForeignCurrencies ?? false
+      if (response.counts) counts.value = response.counts
+      summary.value = response.summary ?? null
+      rows.value = response.rows ?? {}
     }
     catch (err: any) {
+      if (mine !== fetchTicket) return
       error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-au putut incarca furnizorii.'
+      // A failed load shows no figures rather than the ones of the previous page.
       items.value = []
+      total.value = 0
+      summary.value = null
+      rows.value = {}
     }
     finally {
-      loading.value = false
+      if (mine === fetchTicket) loading.value = false
     }
   }
 
@@ -146,15 +224,23 @@ export const useSupplierStore = defineStore('suppliers', () => {
     search.value = ''
     page.value = 1
     total.value = 0
-    sort.value = 'recent'
+    sort.value = 'openBalance'
     vatPayerFilter.value = ''
     hasInvoicesFilter.value = ''
     sourceFilter.value = ''
+    unpaidFilter.value = false
+    overdueFilter.value = false
+    inactiveFilter.value = false
+    noRecentFilter.value = false
+    counts.value = null
+    summary.value = null
+    rows.value = {}
   }
 
   return {
     items, loading, error, search, page, limit, total, currency, hasForeignCurrencies,
     sort, vatPayerFilter, hasInvoicesFilter, sourceFilter,
+    unpaidFilter, overdueFilter, inactiveFilter, noRecentFilter, counts, summary, rows,
     totalPages, hasNextPage, hasPreviousPage, isEmpty,
     fetchSuppliers, fetchSupplier, createSupplier, updateSupplier, deleteSupplier, bulkDelete, setSearch, setPage, $reset,
   }

@@ -46,6 +46,11 @@ class ProformaInvoiceController extends AbstractController
 
         $result = $this->proformaInvoiceManager->listByCompany($company, $filters, $page, $limit);
 
+        // Asked for by the list page only, so other clients do not pay for the extra query.
+        if ($request->query->getBoolean('withSummary')) {
+            $result += $this->proformaInvoiceManager->listSummary($company);
+        }
+
         return $this->json($result, context: ['groups' => ['proforma:list']]);
     }
 

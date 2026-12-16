@@ -7,6 +7,7 @@ use App\Entity\Company;
 use App\Entity\Supplier;
 use App\Service\Cache\CompanyStatsCache;
 use App\Service\ExchangeRateService;
+use App\Service\Insights\PartyListSummaryService;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\DBAL\ParameterType;
@@ -22,6 +23,7 @@ class SupplierRepository extends ServiceEntityRepository
         ManagerRegistry $registry,
         private readonly ExchangeRateService $exchangeRateService,
         private readonly CompanyStatsCache $statsCache,
+        private readonly PartyListSummaryService $partyListSummary,
     ) {
         parent::__construct($registry, Supplier::class);
     }
@@ -78,9 +80,6 @@ class SupplierRepository extends ServiceEntityRepository
         ];
     }
 
-    /**
-     * @return array{data: array<array<string, mixed>>, total: int, hasForeignCurrencies: bool}
-     */
     /** Allowed sort keys → SQL ORDER BY fragments. The trailing id breaks ties so pages never overlap. */
     private const SORT_MAP = [
         'recent'         => 's.created_at DESC, s.id DESC',
@@ -88,6 +87,8 @@ class SupplierRepository extends ServiceEntityRepository
         'mostInvoices'   => 'invoiceCount DESC, s.created_at DESC, s.id DESC',
         'recentActivity' => 'lastInvoiceDate DESC, s.created_at DESC, s.id DESC',
         'name'           => 's.name ASC, s.id ASC',
+        // Open balance in RON, for ordering only (PartyListSummaryService::openBalanceRonJoin).
+        'openBalance'    => 'COALESCE(ob.open_ron, 0) DESC, s.name ASC, s.id ASC',
     ];
 
     /**
@@ -101,13 +102,20 @@ class SupplierRepository extends ServiceEntityRepository
 
     private const SUPPLIER_COLUMNS = '
         s.id, s.name, s.cif, s.vat_code AS vatCode, s.is_vat_payer AS isVatPayer,
-        s.address, s.city, s.email, s.last_synced_at AS lastSyncedAt, s.source,
+        s.address, s.city, s.county, s.email, s.phone, s.last_synced_at AS lastSyncedAt, s.source,
         s.affiliated, s.inactive, s.vat_registered AS vatRegistered, s.vat_on_collection AS vatOnCollection,
         s.efactura_registered AS efacturaRegistered, s.vies_valid AS viesValid, s.vat_status_checked_at AS vatStatusCheckedAt,
         s.created_at AS createdAt';
 
     /**
-     * @param array{search?: ?string, sort?: ?string, vatPayer?: ?string, hasInvoices?: ?string, source?: ?string} $filters
+     * The quick filters of the list page (hasOpenBalance, hasOverdue, noRecentInvoices) use the
+     * predicates of PartyListSummaryService, so they agree with its chip counts. The lifetime
+     * invoiceCount, invoiceTotal and lastInvoiceDate keep their own older rules: every invoice
+     * not deleted, matched by CIF.
+     *
+     * @param array{search?: ?string, sort?: ?string, vatPayer?: ?string, hasInvoices?: ?string, source?: ?string, hasOpenBalance?: bool, hasOverdue?: bool, noRecentInvoices?: bool, anafInactive?: bool} $filters
+     *
+     * @return array{data: array<array<string, mixed>>, total: int, hasForeignCurrencies: bool}
      */
     public function findByCompanyGrouped(Company $company, int $page = 1, int $limit = 20, ?string $search = null, array $filters = []): array
     {
@@ -135,6 +143,9 @@ class SupplierRepository extends ServiceEntityRepository
             $clauses[] = 's.source = :source';
             $extraParams['source'] = $filters['source'];
         }
+        if (!empty($filters['anafInactive'])) {
+            $clauses[] = 's.inactive = 1';
+        }
         // "Has invoices" probes (invoice.company_id, invoice.sender_cif) once per supplier instead of
         // aggregating the totals. A scalar subquery with LIMIT 1 keeps it a per-row index probe:
         // MariaDB rewrites EXISTS into a semi-join that materializes every incoming invoice first.
@@ -146,6 +157,20 @@ class SupplierRepository extends ServiceEntityRepository
                 WHERE hi.company_id = :companyId AND hi.sender_cif = s.cif AND hi.deleted_at IS NULL AND hi.direction = 'incoming'
                 LIMIT 1
             ) IS " . ($hasInvoices === 'active' ? 'NOT NULL' : 'NULL');
+        }
+        if (!empty($filters['hasOpenBalance'])) {
+            $clauses[] = PartyListSummaryService::openSql(PartyListSummaryService::SUPPLIER, 's');
+            $filtersByInvoices = true;
+        }
+        if (!empty($filters['hasOverdue'])) {
+            $clauses[] = PartyListSummaryService::openSql(PartyListSummaryService::SUPPLIER, 's', true);
+            $extraParams['today'] = date('Y-m-d');
+            $filtersByInvoices = true;
+        }
+        if (!empty($filters['noRecentInvoices'])) {
+            $clauses[] = PartyListSummaryService::noRecentInvoicesSql(PartyListSummaryService::SUPPLIER, 's');
+            $extraParams['windowStart'] = PartyListSummaryService::windowStart();
+            $filtersByInvoices = true;
         }
         $whereExtra = $clauses ? ' AND ' . implode(' AND ', $clauses) : '';
 
@@ -189,17 +214,19 @@ class SupplierRepository extends ServiceEntityRepository
             ), self::STATS_TTL);
         } else {
             // Cut the page from the supplier table alone, then aggregate invoices only for its
-            // CIFs through the (company_id, sender_cif) index.
-            $suppliers = $conn->fetchAllAssociative(
-                'SELECT ' . self::SUPPLIER_COLUMNS . "
+            // CIFs through the (company_id, sender_cif) index. Ordering by the open balance joins
+            // the open invoices of the whole company, so that page is cached like the stat sorts.
+            $pageSql = 'SELECT ' . self::SUPPLIER_COLUMNS . '
                 FROM supplier s
+                ' . ($sortKey === 'openBalance' ? $this->partyListSummary->openBalanceRonJoin(PartyListSummaryService::SUPPLIER, 'ob') . ' ON ob.party_id = s.id' : '') . "
                 WHERE s.company_id = :companyId AND s.deleted_at IS NULL
                 $whereExtra
                 ORDER BY $orderBy
-                LIMIT :pageLimit OFFSET :pageOffset",
-                array_merge(['companyId' => $companyId, 'pageLimit' => $limit, 'pageOffset' => $offset], $extraParams),
-                $pageTypes,
-            );
+                LIMIT :pageLimit OFFSET :pageOffset";
+            $pageParams = array_merge(['companyId' => $companyId, 'pageLimit' => $limit, 'pageOffset' => $offset], $extraParams);
+            $suppliers = $sortKey === 'openBalance'
+                ? $this->statsCache->get($companyId, 'suppliers.page|' . json_encode([$page, $limit, $extraParams, $hasInvoices, $sortKey, date('Y-m-d')]), fn () => $conn->fetchAllAssociative($pageSql, $pageParams, $pageTypes), self::STATS_TTL)
+                : $conn->fetchAllAssociative($pageSql, $pageParams, $pageTypes);
 
             $cifs = array_values(array_unique(array_filter(array_column($suppliers, 'cif'), static fn ($cif) => $cif !== null)));
             $stats = [];

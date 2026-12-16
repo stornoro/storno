@@ -40,7 +40,7 @@ class ProductRepository extends ServiceEntityRepository
     ];
 
     /**
-     * @param array{sort?: ?string, type?: ?string, status?: ?string, usage?: ?string, categoryId?: ?string, source?: ?string} $filters
+     * @param array{sort?: ?string, type?: ?string, status?: ?string, usage?: ?string, categoryId?: ?string, source?: ?string, unused?: bool} $filters
      * @return Paginator<Product>
      */
     public function findByCompanyPaginated(Company $company, int $page = 1, int $limit = 20, ?string $search = null, array $filters = []): Paginator
@@ -80,9 +80,16 @@ class ProductRepository extends ServiceEntityRepository
             }
         }
 
+        // Never put on any invoice line, drafts included.
+        if (!empty($filters['unused'])) {
+            $qb->andWhere('NOT EXISTS (SELECT 1 FROM ' . \App\Entity\InvoiceLine::class . ' il WHERE il.product = p)');
+        }
+
         $sortKey = is_string($filters['sort'] ?? null) ? $filters['sort'] : 'recent';
         [$sortField, $sortDir] = self::PRODUCT_SORT_MAP[$sortKey] ?? self::PRODUCT_SORT_MAP['recent'];
         $qb->orderBy($sortField, $sortDir);
+        // Many products share a price or a creation second; without a unique last key pages overlap.
+        $qb->addOrderBy('p.id', 'ASC');
 
         $qb->setFirstResult(($page - 1) * $limit)
             ->setMaxResults($limit);

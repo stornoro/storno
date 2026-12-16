@@ -3,6 +3,7 @@
 namespace App\Service;
 
 use App\Entity\DocumentEvent;
+use App\Http\SafeError;
 use App\Entity\RecurringInvoice;
 use App\Service\Recurring\TemplateExpression;
 use App\Enum\DocumentStatus;
@@ -125,6 +126,9 @@ class RecurringInvoiceProcessor
                     'id' => (string) $recurringInvoice->getId(),
                     'error' => $e->getMessage(),
                 ]);
+                if (!$dryRun) {
+                    $this->recordFailure($recurringInvoice, $e);
+                }
             }
         }
 
@@ -155,6 +159,9 @@ class RecurringInvoiceProcessor
             }
 
             return $result;
+        } catch (\Throwable $e) {
+            $this->recordFailure($ri, $e);
+            throw $e;
         } finally {
             $lock->release();
         }
@@ -448,6 +455,7 @@ class RecurringInvoiceProcessor
         $ri->setLastInvoiceNumber($invoice->getNumber());
         $ri->setLastInvoiceId($invoice->getId());
         $ri->setLastDocumentType('invoice');
+        $ri->clearFailure();
 
         $this->advanceNextIssuanceDate($ri);
 
@@ -482,6 +490,7 @@ class RecurringInvoiceProcessor
         $ri->setLastInvoiceNumber($proforma->getNumber());
         $ri->setLastInvoiceId($proforma->getId());
         $ri->setLastDocumentType('proforma');
+        $ri->clearFailure();
 
         $this->advanceNextIssuanceDate($ri);
 
@@ -494,6 +503,31 @@ class RecurringInvoiceProcessor
             'invoiceNumber' => $proforma->getNumber(),
             'documentType' => 'proforma',
         ];
+    }
+
+    /**
+     * Stores when and why issuing from the template failed, so the list can show it. Written with
+     * a plain UPDATE: the failure may have left the entity manager closed or holding half-made
+     * documents, and a flush here would save those too. The reason goes through SafeError, so
+     * database and network errors become a fixed sentence.
+     */
+    private function recordFailure(RecurringInvoice $ri, \Throwable $e): void
+    {
+        $at = new \DateTimeImmutable();
+        $ri->recordFailure($at, SafeError::message($e));
+
+        try {
+            $this->entityManager->getConnection()->executeStatement(
+                'UPDATE recurring_invoice SET last_failed_at = :at, last_failure_reason = :reason WHERE id = :id',
+                ['at' => $at->format('Y-m-d H:i:s'), 'reason' => $ri->getLastFailureReason(), 'id' => $ri->getId()->toRfc4122()],
+            );
+        } catch (\Throwable $writeError) {
+            // Not being able to note the failure must not hide the failure itself.
+            $this->logger->error('Could not record the failed issue of recurring invoice {id}: {error}', [
+                'id' => (string) $ri->getId(),
+                'error' => $writeError->getMessage(),
+            ]);
+        }
     }
 
     private function publishInvoiceChange(\App\Entity\Company $company, string $type): void

@@ -9,6 +9,7 @@ use App\Repository\CompanyRepository;
 use App\Repository\ProductCategoryRepository;
 use App\Repository\ProductRepository;
 use App\Service\Export\SagaXmlExportService;
+use App\Service\Insights\ProductInsightsService;
 use App\Constants\Pagination;
 use App\Security\OrganizationContext;
 use App\Security\Permission;
@@ -31,6 +32,7 @@ class ProductController extends AbstractController
         private readonly ProductCategoryRepository $productCategoryRepository,
         private readonly EntityManagerInterface $entityManager,
         private readonly SagaXmlExportService $sagaXmlExportService,
+        private readonly ProductInsightsService $productInsights,
     ) {}
 
     #[Route('', methods: ['GET'])]
@@ -55,16 +57,27 @@ class ProductController extends AbstractController
             'usage'      => $request->query->get('usage'),
             'categoryId' => $request->query->get('categoryId'),
             'source'     => $request->query->get('source'),
+            'unused'     => $request->query->getBoolean('unused'),
         ];
 
         $paginator = $this->productManager->list($company, $page, $limit, $search, $filters);
+        $products = array_values(iterator_to_array($paginator));
 
-        $response = $this->json([
-            'data' => array_values(iterator_to_array($paginator)),
+        $payload = [
+            'data' => $products,
             'total' => count($paginator),
             'page' => $page,
             'limit' => $limit,
-        ], context: ['groups' => ['product:list']]);
+        ];
+        // Asked for by the list page only, so other clients do not pay for the extra queries.
+        if ($request->query->getBoolean('withSummary')) {
+            $payload['counts'] = $this->productInsights->catalogCounts($company);
+            $payload['lastInvoiced'] = $this->organizationContext->hasPermission(Permission::INVOICE_VIEW)
+                ? $this->productInsights->lastInvoiced($company, array_map(static fn (Product $p): string => $p->getId()->toRfc4122(), $products))
+                : new \stdClass();
+        }
+
+        $response = $this->json($payload, context: ['groups' => ['product:list']]);
         $response->setMaxAge(30);
         $response->setPrivate();
         $response->setVary(['X-Company', 'Authorization']);
@@ -372,6 +385,54 @@ class ProductController extends AbstractController
         return number_format($f, 2, '.', '');
     }
 
+    /** What the company sold and bought under this product in the last 12 months. */
+    #[Route('/{uuid}/insights', methods: ['GET'])]
+    public function insights(string $uuid): JsonResponse
+    {
+        $product = $this->findForInsights($uuid);
+        if ($product instanceof JsonResponse) {
+            return $product;
+        }
+
+        return $this->json($this->productInsights->forProduct($product->getCompany(), $product));
+    }
+
+    /** The invoice lines linked to this product, newest first. */
+    #[Route('/{uuid}/lines', methods: ['GET'])]
+    public function lines(string $uuid, Request $request): JsonResponse
+    {
+        $product = $this->findForInsights($uuid);
+        if ($product instanceof JsonResponse) {
+            return $product;
+        }
+
+        $direction = $request->query->get('direction');
+
+        return $this->json($this->productInsights->lines(
+            $product->getCompany(),
+            $product,
+            max(1, $request->query->getInt('page', 1)),
+            Pagination::clamp($request->query->getInt('limit', Pagination::DEFAULT_LIMIT)),
+            in_array($direction, ['outgoing', 'incoming'], true) ? $direction : null,
+            trim((string) $request->query->get('search', '')) ?: null,
+        ));
+    }
+
+    /** Figures taken from invoices need the right to see invoices, on top of the product. */
+    private function findForInsights(string $uuid): Product|JsonResponse
+    {
+        $product = Uuid::isValid($uuid) ? $this->productRepository->find(Uuid::fromString($uuid)) : null;
+        if (!$product || $product->getCompany() === null) {
+            return $this->json(['error' => 'Product not found.'], Response::HTTP_NOT_FOUND);
+        }
+        $this->denyAccessUnlessGranted('PRODUCT_VIEW', $product);
+        if (!$this->organizationContext->hasPermission(Permission::INVOICE_VIEW)) {
+            return $this->json(['error' => 'Permission denied.'], Response::HTTP_FORBIDDEN);
+        }
+
+        return $product;
+    }
+
     #[Route('/{uuid}/usage', methods: ['GET'])]
     public function usage(string $uuid): JsonResponse
     {
@@ -404,7 +465,8 @@ class ProductController extends AbstractController
     private function getProductUsage(Product $product): array
     {
         $conn = $this->entityManager->getConnection();
-        $productId = $product->getId()->toBinary();
+        // The id columns are char(36), so the binary form never matched a row.
+        $productId = $product->getId()->toRfc4122();
 
         $invoiceCount = (int) $conn->fetchOne(
             'SELECT COUNT(DISTINCT il.invoice_id) FROM invoice_line il WHERE il.product_id = ?',

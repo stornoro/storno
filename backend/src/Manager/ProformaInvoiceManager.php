@@ -39,6 +39,16 @@ class ProformaInvoiceManager
         return $this->proformaInvoiceRepository->findByCompanyPaginated($company, $filters, $page, $limit);
     }
 
+    /**
+     * Company-wide blocks and quick filter counts for the list page.
+     *
+     * @return array{summary: array<string, mixed>, counts: array<string, int>}
+     */
+    public function listSummary(Company $company): array
+    {
+        return $this->proformaInvoiceRepository->listSummary($company);
+    }
+
     public function create(Company $company, array $data, User $user): ProformaInvoice
     {
         $proforma = new ProformaInvoice();

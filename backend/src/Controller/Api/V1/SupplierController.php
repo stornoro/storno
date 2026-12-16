@@ -9,6 +9,7 @@ use App\Repository\InvoiceRepository;
 use App\Repository\SupplierRepository;
 use App\Service\Export\SagaXmlExportService;
 use App\Service\Partner\PartnerVerificationService;
+use App\Service\Insights\PartyListSummaryService;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 use App\Constants\Pagination;
 use App\Security\OrganizationContext;
@@ -31,6 +32,7 @@ class SupplierController extends AbstractController
         private readonly EntityManagerInterface $entityManager,
         private readonly SagaXmlExportService $sagaXmlExportService,
         private readonly PartnerVerificationService $partnerVerification,
+        private readonly PartyListSummaryService $partyListSummary,
     ) {}
 
     #[Route('/suppliers', methods: ['GET'])]
@@ -49,22 +51,37 @@ class SupplierController extends AbstractController
         $limit = Pagination::clamp($request->query->getInt('limit', Pagination::DEFAULT_LIMIT));
         $search = $request->query->get('search');
         $filters = [
-            'sort'        => $request->query->get('sort'),
-            'vatPayer'    => $request->query->get('vatPayer'),
-            'hasInvoices' => $request->query->get('hasInvoices'),
-            'source'      => $request->query->get('source'),
+            'sort'             => $request->query->get('sort'),
+            'vatPayer'         => $request->query->get('vatPayer'),
+            'hasInvoices'      => $request->query->get('hasInvoices'),
+            'source'           => $request->query->get('source'),
+            'hasOpenBalance'   => $request->query->getBoolean('hasOpenBalance'),
+            'hasOverdue'       => $request->query->getBoolean('hasOverdue'),
+            'noRecentInvoices' => $request->query->getBoolean('noRecentInvoices'),
+            'anafInactive'     => $request->query->getBoolean('anafInactive'),
         ];
 
         $result = $this->supplierRepository->findByCompanyGrouped($company, $page, $limit, $search, $filters);
 
-        return $this->json([
+        $payload = [
             'data' => $result['data'],
             'total' => $result['total'],
             'page' => $page,
             'limit' => $limit,
             'currency' => $company->getDefaultCurrency() ?? 'RON',
             'hasForeignCurrencies' => $result['hasForeignCurrencies'] ?? false,
-        ]);
+        ];
+        // Asked for by the list page only, so other clients do not pay for the extra queries.
+        if ($request->query->getBoolean('withSummary')) {
+            $canSeeInvoices = $this->organizationContext->hasPermission(Permission::INVOICE_VIEW);
+            $payload['counts'] = $this->partyListSummary->counts($company, PartyListSummaryService::SUPPLIER);
+            $payload['summary'] = $canSeeInvoices ? $this->partyListSummary->summary($company, PartyListSummaryService::SUPPLIER) : null;
+            $payload['rows'] = $canSeeInvoices
+                ? $this->partyListSummary->rows($company, PartyListSummaryService::SUPPLIER, array_column($result['data'], 'id'))
+                : new \stdClass();
+        }
+
+        return $this->json($payload);
     }
 
     #[Route('/suppliers/export/csv', methods: ['GET'])]

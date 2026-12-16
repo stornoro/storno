@@ -132,6 +132,19 @@ class RecurringInvoice
     #[Groups(['recurring_invoice:list', 'recurring_invoice:detail'])]
     private ?string $lastDocumentType = null;
 
+    /**
+     * When the latest attempt to issue from this template failed, scheduled or manual. Cleared by
+     * the next successful issue, so a value here means the latest attempt failed.
+     */
+    #[ORM\Column(nullable: true)]
+    #[Groups(['recurring_invoice:list', 'recurring_invoice:detail'])]
+    private ?\DateTimeImmutable $lastFailedAt = null;
+
+    /** Why that attempt failed, in words safe to show the user (no SQL, paths or hosts). */
+    #[ORM\Column(length: 255, nullable: true)]
+    #[Groups(['recurring_invoice:list', 'recurring_invoice:detail'])]
+    private ?string $lastFailureReason = null;
+
     #[ORM\Column(type: Types::TEXT, nullable: true)]
     #[Groups(['recurring_invoice:detail'])]
     private ?string $notes = null;
@@ -477,6 +490,33 @@ class RecurringInvoice
     public function setLastDocumentType(?string $lastDocumentType): static
     {
         $this->lastDocumentType = $lastDocumentType;
+
+        return $this;
+    }
+
+    public function getLastFailedAt(): ?\DateTimeImmutable
+    {
+        return $this->lastFailedAt;
+    }
+
+    public function getLastFailureReason(): ?string
+    {
+        return $this->lastFailureReason;
+    }
+
+    /** Records a failed attempt to issue; the reason is cut to fit the column. */
+    public function recordFailure(\DateTimeImmutable $at, string $reason): static
+    {
+        $this->lastFailedAt = $at;
+        $this->lastFailureReason = mb_substr(trim($reason), 0, 255);
+
+        return $this;
+    }
+
+    public function clearFailure(): static
+    {
+        $this->lastFailedAt = null;
+        $this->lastFailureReason = null;
 
         return $this;
     }

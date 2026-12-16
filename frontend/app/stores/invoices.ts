@@ -19,6 +19,60 @@ export interface InvoiceFilters {
   vatTotalMax: string | null
   totalMin: string | null
   totalMax: string | null
+  /** Quick filter on the balance: open, partly paid, overdue. */
+  paymentState: InvoicePaymentStateFilter | null
+  /** Quick filter on e-Factura, outgoing invoices only. */
+  efacturaState: InvoiceEfacturaStateFilter | null
+  seriesId: string | null
+}
+
+export type InvoicePaymentStateFilter = 'open' | 'partial' | 'overdue'
+export type InvoiceEfacturaStateFilter = 'not_sent' | 'rejected'
+
+/** Where an invoice stands with e-Factura, as the list endpoint reports it. */
+export type InvoiceEfacturaState =
+  | 'draft' | 'cancelled' | 'not_sent' | 'scheduled' | 'processing' | 'validated' | 'rejected'
+  | 'received' | 'imported' | 'manual' | 'none'
+
+/** Invoices behind each quick filter, for the direction and period of the list. */
+export interface InvoiceListCounts {
+  all: number
+  draft: number
+  open: number
+  partial: number
+  overdue: number
+  /** Absent for incoming invoices. */
+  notSent?: number
+  rejected?: number
+}
+
+export interface InvoiceOpenBalance {
+  currency: string
+  amount: string
+  invoiceCount: number
+  overdueAmount: string
+  overdueCount: number
+  oldestOverdueDueDate: string | null
+}
+
+export interface InvoiceInvoicedNet {
+  currency: string
+  net: string
+  invoiceCount: number
+}
+
+export interface InvoiceListDirectionSummary {
+  /** Over every issue date, one entry per currency, the company currency first. */
+  open: InvoiceOpenBalance[]
+  /** In the selected period, one entry per currency. */
+  invoiced: InvoiceInvoicedNet[]
+}
+
+export interface InvoiceListSummary {
+  asOf: string
+  period: { from: string | null, to: string | null }
+  outgoing?: InvoiceListDirectionSummary
+  incoming?: InvoiceListDirectionSummary
 }
 
 interface InvoiceTotals {
@@ -38,6 +92,9 @@ interface InvoicePaginatedResponse {
   totals: InvoiceTotals | null
   currency: string
   distinctCurrencies: string[]
+  summary?: InvoiceListSummary
+  counts?: InvoiceListCounts
+  efacturaStates?: Record<string, InvoiceEfacturaState>
 }
 
 export const useInvoiceStore = defineStore('invoices', () => {
@@ -62,6 +119,9 @@ export const useInvoiceStore = defineStore('invoices', () => {
     vatTotalMax: null,
     totalMin: null,
     totalMax: null,
+    paymentState: null,
+    efacturaState: null,
+    seriesId: null,
   })
 
   const page = ref(1)
@@ -74,6 +134,10 @@ export const useInvoiceStore = defineStore('invoices', () => {
   const totals = ref<InvoiceTotals>({ subtotal: '0.00', vatTotal: '0.00', total: '0.00', receivable: '0.00', payable: '0.00' })
   const activeCurrency = ref<string>('RON')
   const distinctCurrencies = ref<string[]>([])
+  const summary = ref<InvoiceListSummary | null>(null)
+  const counts = ref<InvoiceListCounts | null>(null)
+  /** Invoice id to its e-Factura state, for the rows on the current page. */
+  const efacturaStates = ref<Record<string, InvoiceEfacturaState>>({})
 
   // ── Getters ────────────────────────────────────────────────────────
   const totalPages = computed(() => Math.ceil(total.value / limit.value) || 1)
@@ -94,8 +158,12 @@ export const useInvoiceStore = defineStore('invoices', () => {
   })
 
   // ── Actions ────────────────────────────────────────────────────────
+  let fetchTicket = 0
+
   async function fetchInvoices(): Promise<void> {
     const { get } = useApi()
+    // A slow answer to an older request must not overwrite a newer one.
+    const mine = ++fetchTicket
     loading.value = true
     error.value = null
 
@@ -120,10 +188,15 @@ export const useInvoiceStore = defineStore('invoices', () => {
       if (filters.value.vatTotalMax) params.vatTotalMax = filters.value.vatTotalMax
       if (filters.value.totalMin) params.totalMin = filters.value.totalMin
       if (filters.value.totalMax) params.totalMax = filters.value.totalMax
+      if (filters.value.paymentState) params.paymentState = filters.value.paymentState
+      if (filters.value.efacturaState) params.efacturaState = filters.value.efacturaState
+      if (filters.value.seriesId) params.seriesId = filters.value.seriesId
       if (sort.value) params.sort = sort.value
       if (order.value) params.order = order.value
+      params.withSummary = 1
 
       const response = await get<InvoicePaginatedResponse>('/v1/invoices', params)
+      if (mine !== fetchTicket) return
 
       items.value = response.data
       total.value = response.total
@@ -134,13 +207,34 @@ export const useInvoiceStore = defineStore('invoices', () => {
       totals.value = response.totals ?? { subtotal: '0.00', vatTotal: '0.00', total: '0.00', receivable: '0.00', payable: '0.00' }
       activeCurrency.value = response.currency ?? 'RON'
       distinctCurrencies.value = response.distinctCurrencies ?? []
+      summary.value = response.summary ?? null
+      counts.value = response.counts ?? null
+      efacturaStates.value = response.efacturaStates ?? {}
     }
     catch (err: any) {
+      if (mine !== fetchTicket) return
       error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-au putut incarca facturile.'
       items.value = []
+      total.value = 0
+      // Figures from another filter set would read as current, so they go too.
+      summary.value = null
+      counts.value = null
+      efacturaStates.value = {}
     }
     finally {
-      loading.value = false
+      if (mine === fetchTicket) loading.value = false
+    }
+  }
+
+  async function downloadPdf(uuid: string): Promise<Blob | null> {
+    const { apiFetch } = useApi()
+    error.value = null
+    try {
+      return await apiFetch<Blob>(`/v1/invoices/${uuid}/pdf`, { method: 'GET', responseType: 'blob' })
+    }
+    catch (err: any) {
+      error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-a putut descărca PDF-ul.'
+      return null
     }
   }
 
@@ -190,6 +284,9 @@ export const useInvoiceStore = defineStore('invoices', () => {
       vatTotalMax: null,
       totalMin: null,
       totalMax: null,
+      paymentState: null,
+      efacturaState: null,
+      seriesId: null,
     }
     page.value = 1
   }
@@ -529,6 +626,9 @@ export const useInvoiceStore = defineStore('invoices', () => {
     total.value = 0
     sort.value = null
     order.value = null
+    summary.value = null
+    counts.value = null
+    efacturaStates.value = {}
     clearFilters()
   }
 
@@ -548,6 +648,9 @@ export const useInvoiceStore = defineStore('invoices', () => {
     totals,
     activeCurrency,
     distinctCurrencies,
+    summary,
+    counts,
+    efacturaStates,
 
     // Getters
     totalPages,
@@ -567,6 +670,7 @@ export const useInvoiceStore = defineStore('invoices', () => {
     previousPage,
     exportCsv,
     exportZip,
+    downloadPdf,
     deleteAllPayments,
     fetchPayments,
     recordPayment,
