@@ -79,7 +79,7 @@ class ProductAiApplier
             }
         }
 
-        foreach ($answer['groups'] as $group) {
+        foreach ($this->joinSameReference($answer['groups']) as $group) {
             $ids = ProductGroupingSuggestion::normalizeIds($group['productIds']);
             $hash = ProductGroupingSuggestion::hashOf($ids);
             try {
@@ -94,6 +94,42 @@ class ProductAiApplier
         $this->categories($company, $answer['categories'], $dryRun, $say, $count, $progress);
 
         return $counts;
+    }
+
+    /**
+     * A small model often answers with pairs: two groups with the same proposed name for one
+     * subscription under four wordings. Groups whose names are equal and carry a reference number
+     * of five digits or more (a contract or client number) are joined into one, with the lowest
+     * confidence of the parts. The joined group still goes through every check. Names without
+     * such a number are left as the model gave them: "Chirie" twice may be two rentals.
+     *
+     * @param list<array{productIds: list<string>, name: string, confidence: float|int, reason?: string}> $groups
+     *
+     * @return list<array{productIds: list<string>, name: string, confidence: float|int, reason?: string}>
+     */
+    private function joinSameReference(array $groups): array
+    {
+        $out = [];
+        $at = [];
+        foreach ($groups as $group) {
+            $name = (string) ($group['name'] ?? '');
+            $key = preg_match('/\d{5,}/', $name) === 1
+                ? mb_strtolower((string) preg_replace('/\s+/u', ' ', trim($name)))
+                : null;
+            if ($key === null || !isset($at[$key])) {
+                if ($key !== null) {
+                    $at[$key] = count($out);
+                }
+                $out[] = $group;
+                continue;
+            }
+            $first = &$out[$at[$key]];
+            $first['productIds'] = array_values(array_unique(array_merge($first['productIds'], $group['productIds'])));
+            $first['confidence'] = min((float) $first['confidence'], (float) $group['confidence']);
+            unset($first);
+        }
+
+        return $out;
     }
 
     /**

@@ -295,6 +295,58 @@ class ProductAiPassTest extends KernelTestCase
         self::assertStringContainsString('already applied', $second->getDisplay());
     }
 
+    public function testPairsWithTheSameReferenceNameBecomeOneGroupAndAutomaticCodesDoNotKeepThemApart(): void
+    {
+        $telecom = $this->supplier('Furnizor Telecom SA');
+        $names = [
+            'Ab. Cablu TV, mentenanta si alte servicii cf. 4000000001 din 15.03.2023',
+            'Ab. Cablu TV, mentenanta, servicii accesorii si asociate cf. 4000000001 din 15.03.2023 af. 01.04.202',
+            'Ab. Cablu TV, mentenanta, servicii accesorii si asociate cf. 4000000001 din 15.03.2023 af. 01.01.202',
+            'Ab. Cablu TV, mentenanta, servicii accesorii si asociate cf. 4000000001 din 15.03.2023 af. 01.02.202',
+        ];
+        $p = [];
+        foreach ($names as $i => $name) {
+            $p[$i] = $this->product($name);
+            $this->line($p[$i], $name, $telecom, '2026-0' . ($i + 1) . '-02');
+        }
+        $this->line($p[0], $names[0], $telecom, '2026-11-02');
+        // The first two carry codes the app gave them, as after app:products:group.
+        foreach ([0 => 'A0006', 1 => 'A0003'] as $i => $code) {
+            $this->conn->executeStatement('UPDATE product SET code = ?, auto_coded_at = NOW() WHERE id = ?', [$code, $this->id($p[$i])]);
+        }
+        // Two rentals the model named alike, with no reference number in the name: they stay two groups.
+        $rent = [];
+        foreach (['Chirie spatiu A ianuarie', 'Chirie spatiu A februarie', 'Chirie spatiu B ianuarie', 'Chirie spatiu B februarie'] as $i => $name) {
+            $rent[$i] = $this->product($name);
+            $this->line($rent[$i], $name, $telecom);
+        }
+
+        $tester = new CommandTester((new Application(self::$kernel))->find('app:products:ai-export'));
+        $tester->execute(['--company' => $this->companyId], ['capture_stderr_separately' => true]);
+        $export = json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
+        foreach ($export['products'] as $row) {
+            if (in_array($row['id'], [$this->id($p[0]), $this->id($p[1])], true)) {
+                self::assertNull($row['code'], 'an automatic code is not sent to the model');
+            }
+        }
+
+        $name = 'Abonament Cablu TV, mentenanță și servicii asociate cf. 4000000001';
+        $run = $this->apply(['groups' => [
+            ['productIds' => [$this->id($p[0]), $this->id($p[1])], 'name' => $name, 'confidence' => 0.95, 'reason' => 'Same subscription.'],
+            ['productIds' => [$this->id($p[2]), $this->id($p[3])], 'name' => $name, 'confidence' => 0.93, 'reason' => 'Same subscription.'],
+            ['productIds' => [$this->id($rent[0]), $this->id($rent[1])], 'name' => 'Chirie', 'confidence' => 0.95, 'reason' => 'Same rental.'],
+            ['productIds' => [$this->id($rent[2]), $this->id($rent[3])], 'name' => 'Chirie', 'confidence' => 0.95, 'reason' => 'Same rental.'],
+        ], 'categories' => []]);
+        self::assertStringContainsString('3 groups merged', $run->getDisplay());
+
+        $alive = array_values(array_filter($p, fn (Product $x): bool => $this->row($x)['deleted_at'] === null));
+        self::assertCount(1, $alive, 'four wordings, one product');
+        self::assertSame($this->id($p[0]), $this->id($alive[0]), 'the product with the most lines stays');
+        self::assertSame('A0006', $this->row($p[0])['code']);
+        self::assertSame(5, (int) $this->conn->fetchOne('SELECT COUNT(*) FROM invoice_line WHERE product_id = ?', [$this->id($p[0])]));
+        self::assertCount(2, array_filter($rent, fn (Product $x): bool => $this->row($x)['deleted_at'] === null), 'the two rentals stay two products');
+    }
+
     public function testEachFailingCheckIsASuggestionOrARejection(): void
     {
         $s1 = $this->supplier('Furnizor Unu SRL');

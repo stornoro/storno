@@ -153,9 +153,10 @@ class ProductAliasService implements ResetInterface
                 throw new \DomainException('A product split off by the user is not merged.');
             }
             // A code is never changed, cleared or moved: a duplicate may only carry the survivor's own code.
-            $survivorCode = mb_strtolower(trim((string) $survivor['code']));
-            foreach ($this->conn->fetchFirstColumn("SELECT code FROM product WHERE id IN (:ids) AND code IS NOT NULL AND code <> ''", ['ids' => $duplicateIds], $ids) as $code) {
-                if (mb_strtolower(trim((string) $code)) !== $survivorCode) {
+            // A code the app assigned itself (ProductMergeRules::automaticCode) does not count.
+            $survivorCode = ProductMergeRules::code($survivor);
+            foreach ($this->conn->fetchAllAssociative("SELECT code, auto_coded_at FROM product WHERE id IN (:ids) AND code IS NOT NULL AND code <> ''", ['ids' => $duplicateIds], $ids) as $row) {
+                if (($code = ProductMergeRules::code($row)) !== null && $code !== $survivorCode) {
                     throw new \DomainException('Products with different codes are not merged, and a product with a code is the survivor.');
                 }
             }
