@@ -120,8 +120,12 @@ final class GroupingProductMatcher implements ProductMatcherInterface
             $product = $best['product'];
             $this->aliases->assign($company, $product, $name, $unit, $key, ProductAlias::ORIGIN_RULE);
             if ($product->isAutoNamed()) {
-                $display = $this->names->displayName([$name, ...array_map('strval', array_keys($best['names']))], $hints);
-                if ($display !== '' && $display !== $product->getName()) {
+                // Cut from the texts the product already has, so their spelling and case stay;
+                // the product's own name first when it is one of them.
+                $known = array_map('strval', array_keys($best['names']));
+                usort($known, static fn (string $a, string $b): int => ($b === $product->getName()) <=> ($a === $product->getName()));
+                $display = $this->names->displayName([...$known, $name]);
+                if ($display !== '' && !$this->names->sameText($display, (string) $product->getName())) {
                     $product->setName($display);
                 }
             }

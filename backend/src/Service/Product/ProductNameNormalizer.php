@@ -50,6 +50,16 @@ final class ProductNameNormalizer
     /** A text shorter than this is never read as a longer one cut short. */
     private const MIN_TRUNCATED_LENGTH = 20;
     private const KEY_LENGTH = 255;
+    /**
+     * Words that only introduce a period ("aferenta lunii", "in perioada", "pentru"). Dropped with
+     * the period they announce, wherever it sits in the text. Compared without diacritics.
+     */
+    private const LEAD_IN = [
+        'in', 'pe', 'pt', 'la', 'de', 'din', 'af', 'aferent', 'aferenta', 'aferente', 'pentru',
+        'perioada', 'perioadei', 'luna', 'lunii', 'lunile', 'anul', 'anului', 'for', 'period', 'month',
+    ];
+    /** Dashes a supplier may write between two dates or as a separator; read as "-". */
+    private const DASHES = ["\u{2013}" => '-', "\u{2014}" => '-'];
 
     /** @var array<string, array<string, mixed>> */
     private array $cache = [];
@@ -206,16 +216,41 @@ final class ProductNameNormalizer
             return mb_substr($first, 0, 255);
         }
 
+        $tokens = $base['tokens'];
         $drop = [];
         foreach (array_keys($remove) as $u) {
             for ($i = $base['units'][$u]['from']; $i <= $base['units'][$u]['to']; ++$i) {
                 $drop[$i] = true;
             }
         }
+        // A dash or slash between two removed dates goes with them ("01.11.2026 - 30.11.2026").
+        foreach ($tokens as $i => $t) {
+            if ($t['t'] === 'p' && in_array($t['v'], ['-', '/'], true) && isset($drop[$i - 1]) && isset($drop[$i + 1])) {
+                $drop[$i] = true;
+            }
+        }
+        // So do the words that only announced it, before it ("af.", "aferenta lunii", "in perioada").
+        foreach (array_keys($drop) as $i) {
+            if (isset($drop[$i - 1])) {
+                continue;
+            }
+            $j = $i - 1;
+            while ($j > 0) {
+                if ($tokens[$j]['v'] === '.' && $j > 1 && $this->abbreviation($tokens[$j - 1])) {
+                    $drop[$j] = $drop[$j - 1] = true;
+                    $j -= 2;
+                } elseif ($tokens[$j]['t'] === 'w' && in_array($tokens[$j]['v'], self::LEAD_IN, true)) {
+                    $drop[$j] = true;
+                    --$j;
+                } else {
+                    break;
+                }
+            }
+        }
 
         $out = '';
         $removedAtEnd = false;
-        foreach ($base['tokens'] as $i => $t) {
+        foreach ($tokens as $i => $t) {
             if (isset($drop[$i])) {
                 $removedAtEnd = true;
                 continue;
@@ -282,7 +317,7 @@ final class ProductNameNormalizer
     private function tokenize(string $text): array
     {
         $text = class_exists(\Normalizer::class) ? (\Normalizer::normalize($text, \Normalizer::FORM_C) ?: $text) : $text;
-        $text = str_replace(["\u{00A0}", "\u{2013}", "\u{2014}"], [' ', '-', '-'], $text);
+        $text = str_replace("\u{00A0}", ' ', $text);
         preg_match_all('/\p{L}[\p{L}\p{M}]*|[0-9]+|\s+|[^\p{L}0-9\s]/u', trim($text), $m);
 
         $tokens = [];
@@ -297,7 +332,8 @@ final class ProductNameNormalizer
             } elseif (preg_match('/^\p{L}/u', $piece)) {
                 $tokens[] = ['t' => 'w', 'v' => $this->fold($piece), 'raw' => $piece, 'pre' => $pre];
             } else {
-                $tokens[] = ['t' => 'p', 'v' => $piece, 'raw' => $piece, 'pre' => $pre];
+                // An en or em dash is compared as "-" but kept as written in the display name.
+                $tokens[] = ['t' => 'p', 'v' => self::DASHES[$piece] ?? $piece, 'raw' => $piece, 'pre' => $pre];
             }
             $pre = '';
         }
@@ -310,9 +346,11 @@ final class ProductNameNormalizer
             if (isset(self::MONTHS[$t['v']])) {
                 // Short forms are also ordinary words ("mai" is "more", "noi" is "we"): they count
                 // as a month only next to a number.
+                // "13/Mar/26" counts too: a separator may stand between the number and the month.
                 $nextNumber = ($tokens[$i + 1]['t'] ?? '') === 'n'
-                    || (($tokens[$i + 1]['v'] ?? '') === '.' && ($tokens[$i + 2]['t'] ?? '') === 'n');
-                $prevNumber = ($tokens[$i - 1]['t'] ?? '') === 'n';
+                    || (in_array($tokens[$i + 1]['v'] ?? '', self::SEPARATORS, true) && ($tokens[$i + 2]['t'] ?? '') === 'n');
+                $prevNumber = ($tokens[$i - 1]['t'] ?? '') === 'n'
+                    || (in_array($tokens[$i - 1]['v'] ?? '', ['/', '-'], true) && ($tokens[$i - 2]['t'] ?? '') === 'n');
                 if (mb_strlen($t['v']) > 4 || $nextNumber || $prevNumber) {
                     $tokens[$i]['t'] = 'm';
                     $tokens[$i]['v'] = (string) self::MONTHS[$t['v']];
@@ -398,9 +436,13 @@ final class ProductNameNormalizer
             if ($k > 0 && $tokens[$k - 1]['t'] === 'n' && !isset($roles[$k - 1]) && $this->isDay($tokens[$k - 1]['v'])) {
                 $day = $k - 1;
                 $from = $k - 1;
+            } elseif ($k > 1 && in_array($tokens[$k - 1]['v'], ['/', '-'], true) && $tokens[$k - 2]['t'] === 'n' && !isset($roles[$k - 2]) && $this->isDay($tokens[$k - 2]['v'])) {
+                // "13/Mar/26"
+                $day = $k - 2;
+                $from = $k - 2;
             }
             $u = count($units);
-            $units[] = ['kind' => 'month', 'from' => $from, 'to' => $to, 'y' => $year !== null ? $this->fullYear($tokens[$year]['v']) : null, 'm' => (int) $t['v'], 'd' => $day !== null ? (int) $tokens[$day]['v'] : null];
+            $units[] = ['kind' => $day !== null && $year !== null ? 'date' : 'month', 'from' => $from, 'to' => $to, 'y' => $year !== null ? $this->fullYear($tokens[$year]['v']) : null, 'm' => (int) $t['v'], 'd' => $day !== null ? (int) $tokens[$day]['v'] : null];
             $roles[$k] = ['role' => 'M', 'unit' => $u];
             if ($year !== null) {
                 $roles[$year] = ['role' => 'Y', 'unit' => $u];
@@ -427,6 +469,25 @@ final class ProductNameNormalizer
             $units[] = ['kind' => 'quarter', 'from' => $from, 'to' => $j, 'y' => (int) $tokens[$j]['v'], 'm' => null, 'd' => (int) $t['v']];
             $roles[$q] = ['role' => 'Q', 'unit' => $u];
             $roles[$j] = ['role' => 'Y', 'unit' => $u];
+        }
+
+        // A date right after a document number is part of the reference, not a period:
+        // "contract nr. 1 / 10.01.2025", "cf. 4000000001 din 15.03.2023". It must be equal in
+        // both texts, so its tokens lose their date roles.
+        foreach ($units as $u => $unit) {
+            $f = $unit['from'];
+            $by = $tokens[$f - 1] ?? null;
+            $number = $tokens[$f - 2] ?? null;
+            if ($by === null || $number === null || $number['t'] !== 'n' || isset($roles[$f - 2])) {
+                continue;
+            }
+            if (($by['t'] === 'p' && $by['v'] === '/') || ($by['t'] === 'w' && $by['v'] === 'din')) {
+                foreach ($roles as $k => $r) {
+                    if ($r['unit'] === $u) {
+                        unset($roles[$k]);
+                    }
+                }
+            }
         }
 
         return [$roles, $units];
@@ -686,19 +747,30 @@ final class ProductNameNormalizer
 
     private function tidy(string $text, bool $cutAtEnd): string
     {
-        $text = (string) preg_replace('/\(\s*\)|\[\s*\]/u', ' ', $text);
+        // Line breaks left by the supplier's HTML: "lt;br gt;", "&lt;br&gt;", "<br/>".
+        $text = (string) preg_replace('/(?:&lt;|<|(?<![\p{L}\p{N}])lt;)\s*\/?\s*br\s*\/?\s*(?:&gt;|>|gt;)?/iu', ' ', $text);
+        // Brackets left holding only separators or the words that announced a removed period.
+        $text = (string) preg_replace_callback('/\(([^()]*)\)|\[([^\[\]]*)\]/u', function (array $m): string {
+            $inside = ($m[1] ?? '') !== '' ? $m[1] : ($m[2] ?? '');
+            $words = preg_split('/[\s\-:;,.\/|\x{2013}\x{2014}]+/u', $inside, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            foreach ($words as $word) {
+                if (!in_array($this->fold($word), self::LEAD_IN, true)) {
+                    return $m[0];
+                }
+            }
+
+            return ' ';
+        }, $text);
         $text = trim((string) preg_replace('/\s+/u', ' ', $text));
 
         for ($round = 0; $round < 4; ++$round) {
             $before = $text;
-            $text = (string) preg_replace('/[\s\-:;,\/(|]+$/u', '', $text);
+            $text = (string) preg_replace('/[\s\-:;,\/(|\x{2013}\x{2014}]+$/u', '', $text);
             if ($cutAtEnd) {
-                // A short lower-case word or abbreviation left last once the date is gone only
-                // introduced it ("af.", "pt.", "pe", "in"). The first word always stays.
-                if (preg_match('/^(.*\S)\s+\p{Ll}{1,6}\.$/u', $text, $m) || preg_match('/^(.*\S)\s+\p{Ll}{1,3}$/u', $text, $m)) {
-                    $text = $m[1];
-                } elseif (preg_match('/^(.*\S)\s+(?:perioada|perioadei|luna|lunii|lunile|aferent|aferenta|aferente|pentru|anul|anului|period|month)$/iu', $text, $m)) {
-                    // The same for the longer words that announce a period: "in perioada", "pentru luna".
+                // A lower-case abbreviation or a lead-in word left last once the date is gone only
+                // introduced it ("af.", "pt.", "in perioada"). The first word always stays.
+                if (preg_match('/^(.*\S)\s+\p{Ll}{1,6}\.$/u', $text, $m)
+                    || (preg_match('/^(.*\S)\s+(\p{L}+)$/u', $text, $m) && in_array($this->fold($m[2]), self::LEAD_IN, true))) {
                     $text = $m[1];
                 }
             }
@@ -708,7 +780,19 @@ final class ProductNameNormalizer
             }
         }
 
-        return trim((string) preg_replace('/^[\s\-:;,.\/)|]+/u', '', $text));
+        return trim((string) preg_replace('/^[\s\-:;,.\/)|\x{2013}\x{2014}]+/u', '', $text));
+    }
+
+    /** A lower-case abbreviation of up to six letters ("af", "pt", "trim"), followed by a dot in the text. */
+    private function abbreviation(array $token): bool
+    {
+        return $token['t'] === 'w' && mb_strlen($token['raw']) <= 6 && $token['raw'] === mb_strtolower($token['raw']);
+    }
+
+    /** Equal once case, diacritics and spacing are ignored. */
+    public function sameText(string $a, string $b): bool
+    {
+        return $this->fold($this->collapse($a)) === $this->fold($this->collapse($b));
     }
 
     private function collapse(string $text): string

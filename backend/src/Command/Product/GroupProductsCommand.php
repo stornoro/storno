@@ -159,7 +159,7 @@ final class GroupProductsCommand extends Command implements SignalableCommandInt
         $period = "CASE WHEN JSON_VALID(il.ubl_extensions) THEN JSON_UNQUOTE(JSON_EXTRACT(il.ubl_extensions, '$.invoicePeriod.%s')) END";
         $texts = $this->conn->fetchAllAssociative(
             'SELECT il.product_id, LEFT(TRIM(il.description), 255) COLLATE utf8mb4_bin AS name, il.unit_of_measure AS unit,
-                    COALESCE(MIN(i.issue_date), CURDATE()) AS first_date, COALESCE(MAX(i.issue_date), CURDATE()) AS last_date,
+                    COALESCE(MIN(i.issue_date), CURDATE()) AS first_date, COALESCE(MAX(i.issue_date), CURDATE()) AS last_date, COUNT(*) AS line_count,
                     MAX(' . sprintf($period, 'startDate') . ') AS period_start, MAX(' . sprintf($period, 'endDate') . ') AS period_end
              FROM invoice_line il JOIN invoice i ON i.id = il.invoice_id JOIN product p ON p.id = il.product_id
              WHERE p.company_id = :c AND p.deleted_at IS NULL AND TRIM(il.description) <> \'\'
@@ -172,6 +172,7 @@ final class GroupProductsCommand extends Command implements SignalableCommandInt
         $names = [];
         $hints = [];
         $lastDate = [];
+        $lineCount = [];
         foreach ($texts as $t) {
             $p = $products[$t['product_id']] ?? null;
             if ($p === null) {
@@ -181,6 +182,7 @@ final class GroupProductsCommand extends Command implements SignalableCommandInt
                 $names[$t['product_id']][$t['name']] = true;
                 $hints[$t['product_id'] . "\0" . $t['name']] = LineHints::fromStrings($t['period_start'], $t['period_end']);
                 $lastDate[$t['name']] = max($lastDate[$t['name']] ?? '', (string) $t['last_date']);
+                $lineCount[$t['name']] = ($lineCount[$t['name']] ?? 0) + (int) $t['line_count'];
             }
         }
 
@@ -351,16 +353,23 @@ final class GroupProductsCommand extends Command implements SignalableCommandInt
             $progress->count('merged', count($merge));
             $progress->count('skipped', count($skip));
 
+            // The text the new name is cut from: the survivor's own name when it is one of the texts,
+            // then the text on the most lines, then one written with diacritics, then the newest.
             $groupNames = [];
             foreach ([$ids[0], ...$merge] as $id) {
                 foreach (array_keys($names[$id]) as $text) {
-                    $groupNames[(string) $text] = $lastDate[$text] ?? '';
+                    $text = (string) $text;
+                    $groupNames[$text] = [$text === $survivor['name'], $lineCount[$text] ?? 0, $this->hasDiacritics($text), $lastDate[$text] ?? ''];
                 }
             }
-            arsort($groupNames);
+            uasort($groupNames, static fn (array $a, array $b): int => $b <=> $a);
             // The survivor keeps its name unless a matcher gave it (old automatic products whose name is one of their line texts).
             $autoNamed = ProductMergeRules::autoNamed($survivor, $names[$ids[0]]);
-            $newName = $autoNamed && $merge !== [] ? $this->names->displayName(array_keys($groupNames)) : null;
+            $newName = $autoNamed && $merge !== [] ? $this->names->displayName(array_map('strval', array_keys($groupNames))) : null;
+            // Texts that differ only by case, spacing or diacritics leave the name as it is.
+            if ($newName !== null && $this->names->sameText($newName, (string) $survivor['name'])) {
+                $newName = null;
+            }
 
             $header();
             $output->writeln(sprintf(
@@ -413,6 +422,11 @@ final class GroupProductsCommand extends Command implements SignalableCommandInt
             $output->writeln(sprintf('  [%s] code %s for "%s" (%d texts, received only)', $p['unit_of_measure'], $code, $p['name'], count($variants[$id])));
             $progress->count('codes');
         }
+    }
+
+    private function hasDiacritics(string $text): bool
+    {
+        return (bool) preg_match('/[ăâîșşțţĂÂÎȘŞȚŢ]/u', $text);
     }
 
     /**

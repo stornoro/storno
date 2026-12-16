@@ -210,4 +210,41 @@ class GroupProductsCommandTest extends KernelTestCase
         self::assertSame($after, $this->snapshot(), 'a second run changes nothing');
         self::assertStringNotContainsString('merge "', $second->getDisplay());
     }
+
+    public function testTextsThatDifferOnlyByCaseKeepTheSurvivorsName(): void
+    {
+        $title = $this->product('Energie Electrica Activa', 'kwh', 'anaf_sync', created: '-3 days');
+        foreach (['2026-08-02', '2026-09-02', '2026-10-02'] as $day) {
+            $this->line($title, 'Energie Electrica Activa', 'kwh', $day, true);
+        }
+        $upper = $this->product('ENERGIE ELECTRICA ACTIVA', 'kwh', 'anaf_sync');
+        $this->line($upper, 'ENERGIE ELECTRICA ACTIVA', 'kwh', '2026-11-02', true);
+
+        $shouting = $this->product('TRANSPORT', 'km', created: '-3 days');
+        $this->line($shouting, 'TRANSPORT', 'km', '2026-08-02');
+        $this->line($shouting, 'TRANSPORT', 'km', '2026-09-02');
+        $quiet = $this->product('Transport', 'km');
+        $this->line($quiet, 'Transport', 'km', '2026-11-02');
+
+        // The period goes, the case of the survivor's own text stays.
+        $green = $this->product('Certificate verzi facturate in perioada 01.10.2026-31.10.2026', 'buc', 'anaf_sync', created: '-3 days');
+        $this->line($green, 'Certificate verzi facturate in perioada 01.10.2026-31.10.2026', 'buc', '2026-11-03', true);
+        $this->line($green, 'Certificate verzi facturate in perioada 01.10.2026-31.10.2026', 'buc', '2026-11-04', true);
+        $greenCaps = $this->product('Certificate Verzi facturate in perioada 01.11.2026-30.11.2026', 'buc', 'anaf_sync');
+        $this->line($greenCaps, 'Certificate Verzi facturate in perioada 01.11.2026-30.11.2026', 'buc', '2026-12-03', true);
+
+        $dry = $this->runCommand(true)->getDisplay();
+        self::assertStringContainsString('keep "Energie Electrica Activa" (3 lines)', $dry);
+        self::assertStringContainsString('keep "TRANSPORT" (2 lines)', $dry);
+        self::assertStringNotContainsString('name becomes "ENERGIE', $dry);
+        self::assertStringNotContainsString('name becomes "Transport"', $dry);
+        self::assertStringContainsString('name becomes "Certificate verzi facturate"', $dry);
+
+        $this->runCommand(false);
+        $name = fn (Product $p): string => (string) $this->conn->fetchOne('SELECT name FROM product WHERE id = ?', [$p->getId()->toRfc4122()]);
+        self::assertSame('Energie Electrica Activa', $name($title));
+        self::assertSame('TRANSPORT', $name($shouting));
+        self::assertSame('Certificate verzi facturate', $name($green));
+        self::assertNotNull($this->conn->fetchOne('SELECT deleted_at FROM product WHERE id = ?', [$upper->getId()->toRfc4122()]));
+    }
 }

@@ -52,7 +52,24 @@ class ProductNameNormalizerTest extends TestCase
         yield 'case and diacritics' => ['Chirie spațiu', 'CHIRIE SPATIU', true, 'Chirie spațiu'];
         yield 'model month and year reads as a period' => ['Model 12.2024', 'Model 11.2024', true, 'Model'];
 
+        // From the production dry run of 2.7.84.
+        yield 'contract date kept, month removed' => ['Chiria aferenta lunii mai 2026 - conform contract nr 1 / 10.01.2025', 'Chiria aferenta lunii aprilie 2026 - conform contract nr 1 / 10.01.2025', true, 'Chiria - conform contract nr 1 / 10.01.2025'];
+        yield 'month abbreviations between slashes' => ['Business Plan - Monthly (13/Mar/26 - 13/Apr/26)', 'Business Plan - Monthly (01/Apr/26 - 01/May/26)', true, 'Business Plan - Monthly'];
+        yield 'empty brackets go, text after them stays' => ['Dual - exemplu-optic.ro (10/06/2026 - 09/07/2026)Dedicated IP: Nu', 'Dual - exemplu-optic.ro (10/07/2026 - 09/08/2026)Dedicated IP: Nu', true, 'Dual - exemplu-optic.ro Dedicated IP: Nu'];
+        yield 'empty brackets at the end' => ['Essential - srv-server-03 (25/06/2026 - 24/07/2026)', 'Essential - srv-server-03 (25/07/2026 - 24/08/2026)', true, 'Essential - srv-server-03'];
+        yield 'lead-in and range dash before text that stays' => ['Ab. Telefonie Mobila cf. 8000000002 din 08.09.2026 af. 01.11.2026 - 30.11.2026 (5.00 EUR)', 'Ab. Telefonie Mobila cf. 8000000002 din 08.09.2026 af. 01.10.2026 - 31.10.2026 (5.00 EUR)', true, 'Ab. Telefonie Mobila cf. 8000000002 din 08.09.2026 (5.00 EUR)'];
+        yield 'bracket with a lead-in word only' => ['Chirie Hala C3 — Contract nr. 3 / 11.10.2026 (perioada 20 octombrie – 19 noiembrie)', 'Chirie Hala C3 — Contract nr. 3 / 11.10.2026 (perioada 20 noiembrie – 19 decembrie)', true, 'Chirie Hala C3 — Contract nr. 3 / 11.10.2026'];
+        yield 'html line break left by the supplier' => ['CONSUM APA RECE (RGR) lt;br gt;30/11/2025 31/12/2025', 'CONSUM APA RECE (RGR) lt;br gt;31/12/2025 31/01/2026', true, 'CONSUM APA RECE (RGR)'];
+        yield 'html line break, encoded' => ['Gaze naturale &lt;br&gt;01.11.2026-30.11.2026', 'Gaze naturale &lt;br&gt;01.12.2026-31.12.2026', true, 'Gaze naturale'];
+        yield 'em dash kept as written' => ['Superficie Frunzelor 29 — rată lunară octombrie 2026', 'Superficie Frunzelor 29 — rată lunară noiembrie 2026', true, 'Superficie Frunzelor 29 — rată lunară'];
+        yield 'case only, first text kept' => ['Energie Electrica Activa', 'ENERGIE ELECTRICA ACTIVA', true, 'Energie Electrica Activa'];
+        yield 'case only, motor fuel' => ['Efix Motorina 51', 'EFIX MOTORINA 51', true, 'Efix Motorina 51'];
+        yield 'case of the first text kept when the period goes' => ['Certificate verzi facturate in perioada 01.11.2026-30.11.2026', 'Certificate Verzi facturate in perioada 01.10.2026-31.10.2026', true, 'Certificate verzi facturate'];
+
         // Anything else differs: two products.
+        yield 'contract date after nr / differs' => ['Chirie conform contract NR. 1 / 10.01.2025', 'Chirie conform contract NR. 1 / 12.03.2026', false, null];
+        yield 'contract date differs, same month' => ['Chiria aferenta lunii aprilie 2026 - conform contract nr 1 / 10.01.2025', 'Chiria aferenta lunii aprilie 2026 - conform contract nr 1 / 12.03.2026', false, null];
+        yield 'contract date after din differs' => ['Servicii cf. contract 77 din 01.02.2025 iulie 2026', 'Servicii cf. contract 77 din 01.03.2025 iulie 2026', false, null];
         yield 'other contract number' => [self::TV . '01.07.2026 - 31.07.2026', str_replace('4000000001', '4010099999', self::TV) . '01.10.2026 - 31.10.2026', false, null];
         yield 'internet is not cable' => [self::TV . '01.11.2026 - 30.11.2026', self::NET . '01.11.2026 - 30.11.2026', false, null];
         yield 'reconnection is its own product' => ['Reconectare neplata cf. 4000000001 din 15.03.2023 af. 23.11.2026 - 23.11.2026', self::TV . '01.11.2026 - 30.11.2026', false, null];
