@@ -65,9 +65,19 @@ class EFacturaXmlParser
 
         $subtotal = '0.00';
         $total = '0.00';
+        $payableAmount = null;
+        $prepaidAmount = null;
         if ($monetaryTotal) {
             $subtotal = $this->getElementValue($monetaryTotal, self::NS_CBC, 'TaxExclusiveAmount') ?? '0.00';
-            $total = $this->getElementValue($monetaryTotal, self::NS_CBC, 'PayableAmount') ?? '0.00';
+            $payableAmount = $this->numericOrNull($this->getElementValue($monetaryTotal, self::NS_CBC, 'PayableAmount'));
+            $prepaidAmount = $this->numericOrNull($this->getElementValue($monetaryTotal, self::NS_CBC, 'PrepaidAmount'));
+            $total = $this->invoiceTotal($monetaryTotal, $payableAmount);
+        }
+
+        $paymentMeansCode = null;
+        $paymentMeans = $this->getFirstElement($root, self::NS_CAC, 'PaymentMeans');
+        if ($paymentMeans) {
+            $paymentMeansCode = $this->getElementValue($paymentMeans, self::NS_CBC, 'PaymentMeansCode');
         }
 
         $taxTotal = $this->getFirstElement($root, self::NS_CAC, 'TaxTotal');
@@ -154,6 +164,9 @@ class EFacturaXmlParser
             attachments: $attachments,
             ublExtensions: $ublExtensions['document'] ?? null,
             contractReference: $contractReference,
+            payableAmount: $payableAmount,
+            prepaidAmount: $prepaidAmount,
+            paymentMeansCode: $paymentMeansCode,
         );
     }
 
@@ -332,6 +345,29 @@ class EFacturaXmlParser
         }
 
         return $lines;
+    }
+
+    /**
+     * The value of the document: TaxInclusiveAmount (BT-112) plus the rounding the issuer applied
+     * (BT-114). PayableAmount (BT-115) is what is left to pay after an advance, or with a carried
+     * balance on top, so it is only the fallback for a document that states nothing else.
+     */
+    private function invoiceTotal(\DOMElement $monetaryTotal, ?string $payableAmount): string
+    {
+        $taxInclusive = $this->numericOrNull($this->getElementValue($monetaryTotal, self::NS_CBC, 'TaxInclusiveAmount'));
+        if ($taxInclusive === null) {
+            return $payableAmount ?? '0.00';
+        }
+        $rounding = $this->numericOrNull($this->getElementValue($monetaryTotal, self::NS_CBC, 'PayableRoundingAmount'));
+
+        return $rounding === null ? $taxInclusive : bcadd($taxInclusive, $rounding, 2);
+    }
+
+    private function numericOrNull(?string $value): ?string
+    {
+        $value = $value === null ? '' : trim($value);
+
+        return is_numeric($value) ? $value : null;
     }
 
     /** Max. absolute difference (document currency) between the lines' VAT and the TaxSubtotal that is treated as rounding. */

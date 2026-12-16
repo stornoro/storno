@@ -553,6 +553,8 @@ class EFacturaSyncService
             $invoice->setAmountPaid($parsed->total);
             $invoice->setPaidAt($parsed->issueDate ? new \DateTimeImmutable($parsed->issueDate) : new \DateTimeImmutable());
         }
+        // An advance declared on the document (PrepaidAmount) is a payment already made
+        PrepaidSettlement::apply($invoice, $parsed);
         if ($parsed->dueDate) {
             $invoice->setDueDate(new \DateTime($parsed->dueDate));
         }

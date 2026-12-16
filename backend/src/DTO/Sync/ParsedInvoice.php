@@ -30,5 +30,11 @@ class ParsedInvoice
         public readonly ?array $ublExtensions = null,
         /** BT-12 ContractDocumentReference */
         public readonly ?string $contractReference = null,
+        /** BT-115: what is left to pay. Differs from $total when an advance or a carried balance is declared. */
+        public readonly ?string $payableAmount = null,
+        /** BT-113: paid before the invoice was issued. */
+        public readonly ?string $prepaidAmount = null,
+        /** BT-81, UNCL 4461 (48 = card, 30 = credit transfer, 10 = cash). */
+        public readonly ?string $paymentMeansCode = null,
     ) {}
 }
