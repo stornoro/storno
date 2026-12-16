@@ -105,7 +105,7 @@ class ProductAiApplier
     public function hardCheck(string $companyId, array $ids): ?string
     {
         $rows = $this->conn->fetchAllAssociativeIndexed(
-            'SELECT id, company_id, deleted_at, name, code FROM product WHERE id IN (:ids)',
+            'SELECT id, company_id, deleted_at, name, code, auto_coded_at FROM product WHERE id IN (:ids)',
             ['ids' => $ids],
             ['ids' => ArrayParameterType::STRING],
         );

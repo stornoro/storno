@@ -58,12 +58,25 @@ class ProductMergeRules
         return $this->conn->fetchAllAssociativeIndexed(self::PRODUCT_SQL . ' AND p.id IN (:ids)', ['c' => $companyId, 'ids' => $ids], ['ids' => ArrayParameterType::STRING]);
     }
 
-    /** The product code, lower case, or null when it has none. */
+    /**
+     * The product code, lower case, or null when it has none. A code the app assigned itself
+     * (A0001, still unchanged) counts as none: it says nothing about what the product is, so it
+     * must not keep two products apart.
+     */
     public static function code(array $p): ?string
     {
         $code = mb_strtolower(trim((string) $p['code']));
+        if ($code === '' || self::automaticCode($p)) {
+            return null;
+        }
 
-        return $code === '' ? null : $code;
+        return $code;
+    }
+
+    /** True when the product still carries the code ProductAutoCoder gave it. */
+    public static function automaticCode(array $p): bool
+    {
+        return ($p['auto_coded_at'] ?? null) !== null && preg_match('/^A\d{4,}$/i', trim((string) $p['code'])) === 1;
     }
 
     /** Made by the user by hand or by an import. */
@@ -132,8 +145,8 @@ class ProductMergeRules
             $a = $products[$x];
             $b = $products[$y];
 
-            return [self::code($b) !== null, self::marked($b), (int) $b['line_count'], $a['created_at'], $x]
-                <=> [self::code($a) !== null, self::marked($a), (int) $a['line_count'], $b['created_at'], $y];
+            return [self::code($b) !== null, self::marked($b), self::automaticCode($b), (int) $b['line_count'], $a['created_at'], $x]
+                <=> [self::code($a) !== null, self::marked($a), self::automaticCode($a), (int) $a['line_count'], $b['created_at'], $y];
         });
 
         return array_values($ids);

@@ -71,8 +71,15 @@ on_interrupt() {
 }
 trap on_interrupt INT TERM
 
-prompt="$(docker exec "$container" cat resources/ai/product-grouping-prompt.md)" || die "cannot read the prompt from $container."
-schema="$(docker exec "$container" cat resources/ai/product-grouping-answer.schema.json | jq -c .)" || die "cannot read the answer schema from $container."
+# The checkout this script sits in is newer than the image after a git pull, so its files win.
+ai_dir="$(cd "$(dirname "$0")/.." && pwd)/backend/resources/ai"
+if [ -f "$ai_dir/product-grouping-prompt.md" ] && [ -f "$ai_dir/product-grouping-answer.schema.json" ]; then
+  prompt="$(cat "$ai_dir/product-grouping-prompt.md")"
+  schema="$(jq -c . "$ai_dir/product-grouping-answer.schema.json")" || die "cannot read the answer schema from $ai_dir."
+else
+  prompt="$(docker exec "$container" cat resources/ai/product-grouping-prompt.md)" || die "cannot read the prompt from $container."
+  schema="$(docker exec "$container" cat resources/ai/product-grouping-answer.schema.json | jq -c .)" || die "cannot read the answer schema from $container."
+fi
 
 if [ "${#companies[@]}" -eq 0 ]; then
   while IFS= read -r id; do

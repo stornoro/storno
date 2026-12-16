@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Service\Product\Ai;
 
+use App\Service\Product\ProductMergeRules;
 use Doctrine\DBAL\Connection;
 
 /**
@@ -45,7 +46,7 @@ class ProductAiExporter
     {
         $size = max(1, $size);
         $products = $this->conn->fetchAllAssociativeIndexed(
-            'SELECT p.id, p.name, p.unit_of_measure, p.vat_rate, p.default_price, p.currency, p.code, c.name AS category
+            'SELECT p.id, p.name, p.unit_of_measure, p.vat_rate, p.default_price, p.currency, p.code, p.auto_coded_at, c.name AS category
              FROM product p LEFT JOIN product_category c ON c.id = p.category_id
              WHERE p.company_id = :c AND p.deleted_at IS NULL AND p.is_active = 1',
             ['c' => $companyId],
@@ -164,7 +165,8 @@ class ProductAiExporter
 
         $shape = function (string $id) use ($products, $aliases, $sold, $supplierNames): array {
             $p = $products[$id];
-            $code = trim((string) $p['code']);
+            // A code the app assigned itself is left out: the model would read two of them as two articles.
+            $code = ProductMergeRules::automaticCode($p) ? '' : trim((string) $p['code']);
 
             return [
                 'id' => $id,

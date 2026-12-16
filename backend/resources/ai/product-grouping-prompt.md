@@ -39,6 +39,10 @@ Never group products when any of these is true:
 - they are goods of a different model, size, colour, strength or package size;
 - you are not sure.
 
+A group holds every product that is the same thing, not only pairs. When a subscription exists under three wordings, all three ids go in one group. Before answering, look at each group again and check whether another product in the list belongs to it.
+
+A `code` that is null tells you nothing. Two products without a code, or one with and one without, can be the same product.
+
 Each product id appears in at most one group. Use only ids from the input. A product that has no twin is left out; do not make groups of one.
 
 For each group give:
@@ -65,14 +69,15 @@ Products (shortened):
 
 - `a1`: "Ab. Cablu TV, mentenanta si alte servicii cf. 4000000001 din 15.03.2023", unit "luna", VAT 21, supplier "Furnizor Telecom SA"
 - `a2`: "Ab. Cablu TV, mentenanta, servicii accesorii si asociate cf. 4000000001 din 15.03.2023 af. 01.01.202", unit "luna", VAT 21, supplier "Furnizor Telecom SA"
+- `a5`: "Ab. Cablu TV, mentenanta, servicii accesorii si asociate cf. 4000000001 din 15.03.2023 af. 01.04.202", unit "luna", VAT 21, supplier "Furnizor Telecom SA"
 - `a3`: "Ab. Internet, mentenanta si alte servicii cf. 4000000001 din 15.03.2023", unit "luna", VAT 21, supplier "Furnizor Telecom SA"
 - `a4`: "Ab. Internet, mentenanta, servicii accesorii si asociate cf. 4000000001 din 15.03.2023 af. 01.01.202", unit "luna", VAT 21, supplier "Furnizor Telecom SA"
 
 Answer:
 
-{"groups": [{"productIds": ["a1", "a2"], "name": "Abonament Cablu TV, mentenanță și servicii asociate cf. 4000000001", "confidence": 0.95, "reason": "Same cable TV subscription under one contract; older wording and a text cut at 100 characters."}, {"productIds": ["a3", "a4"], "name": "Abonament Internet, mentenanță și servicii asociate cf. 4000000001", "confidence": 0.95, "reason": "Same internet subscription under one contract; older wording and a text cut at 100 characters."}], "categories": [{"productId": "a1", "category": "Telecomunicații", "confidence": 0.9}, {"productId": "a3", "category": "Telecomunicații", "confidence": 0.9}]}
+{"groups": [{"productIds": ["a1", "a2", "a5"], "name": "Abonament Cablu TV, mentenanță și servicii asociate cf. 4000000001", "confidence": 0.95, "reason": "Same cable TV subscription under one contract; older wording and texts cut at 100 characters."}, {"productIds": ["a3", "a4"], "name": "Abonament Internet, mentenanță și servicii asociate cf. 4000000001", "confidence": 0.95, "reason": "Same internet subscription under one contract; older wording and a text cut at 100 characters."}], "categories": [{"productId": "a1", "category": "Telecomunicații", "confidence": 0.9}, {"productId": "a3", "category": "Telecomunicații", "confidence": 0.9}]}
 
-Cable TV and internet share the contract number and the supplier, but they are two services, so they stay in two groups.
+Cable TV and internet share the contract number and the supplier, but they are two services, so they stay in two groups. The three cable TV products are one group of three, not two pairs.
 
 ## Example 2
 
