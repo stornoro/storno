@@ -17,27 +17,26 @@ use Doctrine\DBAL\Connection;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * Applies an answer that passed ProductAiContract to one company. Nothing the model says is
- * trusted: every group is checked here.
+ * Applies an answer that passed ProductAiContract to one company. A model's group is never merged
+ * here: a small model is sure about wrong pairs too (a monthly and a yearly plan of one service).
+ * Every group that can be merged at all is stored as an open suggestion, and the user accepts or
+ * dismisses it on the product list.
  *
  * Rejected, never stored (no user decision can merge these):
  * - an id that is not a product of the company, or a deleted product;
- * - two different non-empty codes;
+ * - two different non-empty codes (a code the app assigned does not count);
  * - a set that holds every product of a set the user dismissed.
  *
- * Stored as an open suggestion, with the reasons:
- * - different units of measure or VAT rates;
- * - different suppliers, when each side has some (a product with no received line has none);
- * - a product with an alias the user split off;
- * - a product app:products:group would not delete (ProductMergeRules::keepReason against the
- *   survivor: made by the user, a different category, description, colour, NC, CPV or SGR amount);
- * - confidence below ProductAiContract::GROUP_CONFIDENCE.
+ * Stored with the checks that failed, one per line as `code: detail`, so the list can show them
+ * and put the suggestions with none first:
+ * - `units`, `vat`: different units of measure or VAT rates;
+ * - `suppliers`: different suppliers, when each side has some (a product with no received line has none);
+ * - `split`: a product with an alias the user split off;
+ * - `kept`: a product app:products:group would not delete (ProductMergeRules::keepReason against the
+ *   survivor: made by the user, a different category, description, colour, NC, CPV or SGR amount).
  *
- * A group that passes is merged with origin `ai` (ProductAliasService::merge), the survivor
- * picked by ProductMergeRules, renamed to the proposed name only when it was named by a matcher,
- * then given an automatic code when ProductAutoCoder's conditions hold. Each group runs in its own
- * transaction. A set already seen (any status) is skipped, so the same answer applied twice
- * changes nothing the second time.
+ * A set already stored (any status) is skipped, so the same answer applied twice stores nothing
+ * new. mergeGroup() does the merge when the user accepts.
  *
  * Categories go only to products with none, at or above CATEGORY_CONFIDENCE, matched to an
  * existing category by ProductCategoryCreator::matchKey, else created, NEW_CATEGORY_CAP at most
@@ -59,12 +58,12 @@ class ProductAiApplier
      *              categories: list<array{productId: string, category: string, confidence: float}>} $answer
      * @param callable(string): void $say receives one line per decision
      *
-     * @return array<string, int> merged, suggested, rejected, unchanged, failed, categorised, categoriesCreated, categoriesSkipped
+     * @return array<string, int> suggested, rejected, unchanged, failed, categorised, categoriesCreated, categoriesSkipped
      */
     public function apply(Company $company, array $answer, bool $dryRun, callable $say, ?CommandProgress $progress = null): array
     {
         $companyId = $company->getId()->toRfc4122();
-        $counts = array_fill_keys(['merged', 'suggested', 'rejected', 'unchanged', 'failed', 'categorised', 'categoriesCreated', 'categoriesSkipped'], 0);
+        $counts = array_fill_keys(['suggested', 'rejected', 'unchanged', 'failed', 'categorised', 'categoriesCreated', 'categoriesSkipped'], 0);
         $count = static function (string $key) use (&$counts, $progress): void {
             ++$counts[$key];
             $progress?->count($key);
@@ -168,15 +167,17 @@ class ProductAiApplier
     }
 
     /**
-     * Merges the products into the survivor ProductMergeRules picks, renames it when a matcher
-     * named it, and gives it an automatic code when ProductAutoCoder's conditions hold. The caller
+     * Merges the products of an accepted suggestion into the survivor ProductMergeRules picks,
+     * renames it when a matcher named it, and gives it an automatic code when ProductAutoCoder's
+     * conditions hold. The moved aliases get origin `manual`: the user decided. A product with a
+     * split-off alias is merged too, its locked aliases stay locked on the survivor. The caller
      * holds the transaction and has run hardCheck().
      *
      * @param list<string> $ids
      *
      * @return array{survivor: string, merged: list<string>, name: ?string, code: ?string}
      */
-    public function mergeGroup(string $companyId, array $ids, string $proposedName, string $origin, bool $userConfirmed): array
+    public function mergeGroup(string $companyId, array $ids, string $proposedName): array
     {
         $products = $this->rules->fetchProducts($companyId, $ids);
         if (count($products) < 2) {
@@ -187,7 +188,7 @@ class ProductAiApplier
         $survivor = $products[$survivorId];
         $texts = array_flip($this->lineTexts($survivorId));
 
-        $this->aliases->merge($companyId, $survivorId, array_slice($order, 1), $origin, $userConfirmed);
+        $this->aliases->merge($companyId, $survivorId, array_slice($order, 1), ProductAlias::ORIGIN_MANUAL, true);
 
         $name = mb_substr(trim($proposedName), 0, 255);
         $renamed = null;
@@ -225,66 +226,36 @@ class ProductAiApplier
         }
 
         $products = $this->rules->fetchProducts($companyId, $ids);
-        $reasons = $this->softChecks($ids, $products, (float) $group['confidence']);
-        $names = $this->names($ids, $products);
-
-        if ($reasons !== []) {
-            $why = implode('; ', $reasons);
-            $say(sprintf('suggest: %s (%s)', $names, $why));
-            if (!$dryRun) {
-                $this->insertSuggestion($companyId, $ids, $group, $why, ProductGroupingSuggestion::STATUS_OPEN);
-            }
-            $known[$hash] = ProductGroupingSuggestion::STATUS_OPEN;
-
-            return 'suggested';
+        $checks = $this->softChecks($ids, $products);
+        $say(sprintf('suggest: %s%s, proposed name "%s"', $this->names($ids, $products), $checks !== [] ? ' (' . implode('; ', $checks) . ')' : '', $group['name']));
+        if (!$dryRun) {
+            $this->insertSuggestion($companyId, $ids, $group, $checks);
         }
+        $known[$hash] = ProductGroupingSuggestion::STATUS_OPEN;
 
-        if ($dryRun) {
-            $order = ProductMergeRules::survivorFirst($ids, $products);
-            $say(sprintf('merge: keep "%s", merge %s, proposed name "%s"', $products[$order[0]]['name'], $this->names(array_slice($order, 1), $products), $group['name']));
-            $known[$hash] = ProductGroupingSuggestion::STATUS_APPLIED;
-
-            return 'merged';
-        }
-
-        $result = $this->conn->transactional(function () use ($companyId, $ids, $group): array {
-            $result = $this->mergeGroup($companyId, $ids, $group['name'], ProductAlias::ORIGIN_AI, false);
-            $this->insertSuggestion($companyId, $ids, $group, '', ProductGroupingSuggestion::STATUS_APPLIED);
-
-            return $result;
-        });
-        $known[$hash] = ProductGroupingSuggestion::STATUS_APPLIED;
-        $say(sprintf(
-            'merge: keep "%s", merge %s%s%s',
-            $products[$result['survivor']]['name'],
-            $this->names($result['merged'], $products),
-            $result['name'] !== null ? sprintf(', name becomes "%s"', $result['name']) : '',
-            $result['code'] !== null ? ', code ' . $result['code'] : '',
-        ));
-
-        return 'merged';
+        return 'suggested';
     }
 
     /**
-     * The reasons a group that passed hardCheck is not merged without the user.
+     * The checks a group that passed hardCheck fails, each as `code: detail` (see the class doc).
      *
      * @param list<string> $ids
      * @param array<string, array<string, mixed>> $products
      *
      * @return list<string>
      */
-    private function softChecks(array $ids, array $products, float $confidence): array
+    private function softChecks(array $ids, array $products): array
     {
         $reasons = [];
         $units = array_unique(array_map(static fn (array $p): string => mb_strtolower(trim((string) $p['unit_of_measure'])), $products));
         sort($units);
         if (count($units) > 1) {
-            $reasons[] = sprintf('different units (%s)', implode(', ', $units));
+            $reasons[] = 'units: ' . implode(', ', $units);
         }
         $rates = array_unique(array_map(static fn (array $p): string => number_format((float) $p['vat_rate'], 2, '.', ''), $products));
         sort($rates);
         if (count($rates) > 1) {
-            $reasons[] = sprintf('different VAT rates (%s)', implode(', ', $rates));
+            $reasons[] = 'vat: ' . implode(', ', $rates);
         }
 
         $suppliers = [];
@@ -304,24 +275,20 @@ class ProductAiApplier
             $sets[implode(',', array_unique($keys))] = true;
         }
         if (count($sets) > 1) {
-            $reasons[] = 'different suppliers';
+            $reasons[] = 'suppliers';
         }
 
         foreach ($ids as $id) {
             if ($products[$id]['pinned']) {
-                $reasons[] = sprintf('"%s" was split off by the user', $products[$id]['name']);
+                $reasons[] = sprintf('split: "%s"', $this->oneLine($products[$id]['name']));
             }
         }
 
         $order = ProductMergeRules::survivorFirst($ids, $products);
         foreach (array_slice($order, 1) as $id) {
             if (($why = ProductMergeRules::keepReason($products[$order[0]], $products[$id])) !== null) {
-                $reasons[] = sprintf('"%s": %s', $products[$id]['name'], $why);
+                $reasons[] = sprintf('kept: "%s" %s', $this->oneLine($products[$id]['name']), $why);
             }
-        }
-
-        if ($confidence < ProductAiContract::GROUP_CONFIDENCE) {
-            $reasons[] = sprintf('confidence %s below %s', rtrim(rtrim(number_format($confidence, 3, '.', ''), '0'), '.'), ProductAiContract::GROUP_CONFIDENCE);
         }
 
         return $reasons;
@@ -422,19 +389,38 @@ class ProductAiApplier
         ));
     }
 
-    /** @param list<string> $ids */
-    private function insertSuggestion(string $companyId, array $ids, array $group, string $why, string $status): void
+    /**
+     * @param list<string> $ids
+     * @param list<string> $checks
+     */
+    private function insertSuggestion(string $companyId, array $ids, array $group, array $checks): void
     {
         $ids = ProductGroupingSuggestion::normalizeIds($ids);
+        // One check per line; a check that would not fit the column is left out whole.
+        $stored = '';
+        foreach ($checks as $check) {
+            $next = $stored === '' ? $check : $stored . "\n" . $check;
+            if (mb_strlen($next) > 500) {
+                break;
+            }
+            $stored = $next;
+        }
         $this->conn->executeStatement(
-            'INSERT IGNORE INTO product_grouping_suggestion (id, company_id, set_hash, product_ids, proposed_name, confidence, reason, not_applied_reason, origin, status, created_at, decided_at)
-             VALUES (:id, :c, :hash, :ids, :name, :confidence, :reason, :why, :origin, :status, NOW(), ' . ($status === ProductGroupingSuggestion::STATUS_OPEN ? 'NULL' : 'NOW()') . ')',
+            'INSERT IGNORE INTO product_grouping_suggestion (id, company_id, set_hash, product_ids, proposed_name, confidence, reason, not_applied_reason, origin, status, created_at)
+             VALUES (:id, :c, :hash, :ids, :name, :confidence, :reason, :checks, :origin, :status, NOW())',
             [
                 'id' => Uuid::v7()->toRfc4122(), 'c' => $companyId, 'hash' => ProductGroupingSuggestion::hashOf($ids), 'ids' => json_encode($ids, JSON_THROW_ON_ERROR),
                 'name' => mb_substr(trim((string) $group['name']), 0, 255), 'confidence' => number_format(max(0.0, min(1.0, (float) $group['confidence'])), 3, '.', ''),
-                'reason' => mb_substr(trim((string) $group['reason']), 0, 500), 'why' => mb_substr($why, 0, 500), 'origin' => ProductAlias::ORIGIN_AI, 'status' => $status,
+                'reason' => mb_substr(trim((string) $group['reason']), 0, 500), 'checks' => $stored,
+                'origin' => ProductGroupingSuggestion::ORIGIN_AI, 'status' => ProductGroupingSuggestion::STATUS_OPEN,
             ],
         );
+    }
+
+    /** A product name on one line, for the stored checks. */
+    private function oneLine(mixed $name): string
+    {
+        return trim((string) preg_replace('/\s+/u', ' ', (string) $name));
     }
 
     /** @param list<string> $ids */

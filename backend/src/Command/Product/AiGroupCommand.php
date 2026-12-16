@@ -33,7 +33,7 @@ use Symfony\Component\Uid\Uuid;
  */
 #[AsCommand(
     name: 'app:products:ai-group',
-    description: 'Ask the configured AI provider which products are the same and which category they go in, then apply the answer',
+    description: 'Ask the configured AI provider which products are the same and which category they go in, then store the groups as suggestions and set the categories',
 )]
 final class AiGroupCommand extends Command implements SignalableCommandInterface
 {
@@ -108,12 +108,12 @@ final class AiGroupCommand extends Command implements SignalableCommandInterface
         $progress = new CommandProgress($output, 'products:ai-group', count($companies));
         $progress->start(sprintf(
             '%s %d companies with %s, at most %d products per request',
-            $dryRun ? 'Dry run, nothing is written. Ask about' : 'Group and categorise the products of',
+            $dryRun ? 'Dry run, nothing is written. Ask about' : 'Find suggestions and categories for the products of',
             count($companies),
             $provider->name(),
             ProductAiContract::BATCH_SIZE,
         ));
-        foreach (['merged', 'suggested', 'rejected', 'categorised', 'batches'] as $counter) {
+        foreach (['suggested', 'rejected', 'categorised', 'batches'] as $counter) {
             $progress->count($counter, 0);
         }
 
@@ -182,7 +182,7 @@ final class AiGroupCommand extends Command implements SignalableCommandInterface
             $output->writeln(sprintf(
                 '<comment>Stopped after %d of %d companies.</comment> %s',
                 $done, count($companies),
-                $all ? 'Finished companies have their run recorded, so run the same command again to continue.' : 'Run the same command again; groups already applied are skipped.',
+                $all ? 'Finished companies have their run recorded, so run the same command again to continue.' : 'Run the same command again; groups already stored are skipped.',
             ));
 
             return Command::FAILURE;

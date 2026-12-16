@@ -61,14 +61,14 @@ class ProductGroupingSuggestionTest extends ApiTestCase
     }
 
     /** @param list<string> $ids */
-    private function suggestion(array $ids, string $name): string
+    private function suggestion(array $ids, string $name, float $confidence = 0.85, string $checks = ''): string
     {
         $id = Uuid::v7()->toRfc4122();
         $sorted = ProductGroupingSuggestion::normalizeIds($ids);
         $this->conn()->executeStatement(
             "INSERT INTO product_grouping_suggestion (id, company_id, set_hash, product_ids, proposed_name, confidence, reason, not_applied_reason, origin, status, created_at)
-             VALUES (?, ?, ?, ?, ?, 0.85, 'Same subscription.', 'confidence 0.85 below 0.9', 'ai', 'open', NOW())",
-            [$id, $this->companyId, ProductGroupingSuggestion::hashOf($ids), json_encode($sorted), $name . ' ' . $this->tag],
+             VALUES (?, ?, ?, ?, ?, ?, 'Same subscription.', ?, 'ai', 'open', NOW())",
+            [$id, $this->companyId, ProductGroupingSuggestion::hashOf($ids), json_encode($sorted), $name . ' ' . $this->tag, $confidence, $checks],
         );
 
         return $id;
@@ -86,7 +86,7 @@ class ProductGroupingSuggestionTest extends ApiTestCase
         $merge = $this->suggestion([$a, $b], 'Abonament TV');
         $c = $this->product('Servicii IT');
         $d = $this->product('Servicii IT lunare');
-        $differ = $this->suggestion([$c, $d], 'Servicii IT');
+        $differ = $this->suggestion([$c, $d], 'Servicii IT', 0.99, "units: buc, luna\nsplit: \"Servicii IT lunare\"");
         $e = $this->product('Toner', 'T-1');
         $f = $this->product('Toner XL', 'T-2');
         $coded = $this->suggestion([$e, $f], 'Toner');
@@ -96,7 +96,11 @@ class ProductGroupingSuggestionTest extends ApiTestCase
         $mine = array_column(array_filter($list['data'], fn (array $s): bool => str_contains($s['proposedName'], $this->tag)), null, 'id');
         self::assertCount(3, $mine);
         self::assertSame(0.85, $mine[$merge]['confidence']);
-        self::assertSame('confidence 0.85 below 0.9', $mine[$merge]['notAppliedReason']);
+        self::assertSame([], $mine[$merge]['checks']);
+        self::assertSame([['code' => 'units', 'detail' => 'buc, luna'], ['code' => 'split', 'detail' => '"Servicii IT lunare"']], $mine[$differ]['checks']);
+        // No failed check first, then by confidence: the 0.85 ones without checks come before the 0.99 one with checks.
+        $order = array_keys($mine);
+        self::assertSame($differ, end($order));
         self::assertEqualsCanonicalizing([$a, $b], array_column($mine[$merge]['products'], 'id'));
         self::assertSame(['id', 'name', 'code', 'unitOfMeasure'], array_keys($mine[$merge]['products'][0]));
 

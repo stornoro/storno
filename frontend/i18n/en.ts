@@ -2364,6 +2364,15 @@ export default defineI18nLocale(async () => {
         failed: 'Could not save the decision.',
         showAll: 'Show all ({count})',
         showLess: 'Show fewer',
+        checks: {
+          label: 'Check first:',
+          units: 'different units of measure',
+          vat: 'different VAT rates',
+          suppliers: 'different suppliers',
+          split: 'one was split off by hand',
+          kept: 'one has its own data (added by hand, another category or description)',
+          other: 'other differences',
+        },
       },
     },
     page: {

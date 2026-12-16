@@ -2363,6 +2363,15 @@ export default defineI18nLocale(async () => {
           failed: 'Nu s-a putut salva decizia.',
           showAll: 'Arată toate ({count})',
           showLess: 'Arată mai puține',
+          checks: {
+            label: 'De verificat:',
+            units: 'unități de măsură diferite',
+            vat: 'cote de TVA diferite',
+            suppliers: 'furnizori diferiți',
+            split: 'unul a fost despărțit manual',
+            kept: 'unul are date proprii (adăugat manual, altă categorie sau descriere)',
+            other: 'alte diferențe',
+          },
         },
       },
       page: {

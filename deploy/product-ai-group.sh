@@ -5,7 +5,8 @@
 #   1. app:products:ai-export prints one batch of a company's products as JSON;
 #   2. claude -p reads it with the prompt and answer schema taken out of the container
 #      (backend/resources/ai/), and answers with JSON;
-#   3. app:products:ai-apply checks that answer and applies it.
+#   3. app:products:ai-apply checks that answer, stores its groups as suggestions for the user
+#      (nothing is merged) and sets the categories.
 #
 # Companies come from --company, or from app:products:ai-companies (products changed since the
 # last AI run). They run in id order; --from=<id> starts at that company. The last batch of a
@@ -25,7 +26,7 @@ script="$0"
 args=("$@")
 
 usage() {
-  sed -n '2,17p' "$script" | sed 's/^# \{0,1\}//'
+  sed -n '2,16p' "$script" | sed 's/^# \{0,1\}//'
 }
 
 die() {
@@ -100,7 +101,7 @@ tty=0
 [ -t 2 ] && tty=1
 echo "[product-ai-group] $([ "$dry_run" -eq 1 ] && echo 'Dry run, nothing is written. ')$total companies, container $container, model $model, $batch_size products per request${from:+, from $from}" >&2
 
-merged=0 suggested=0 rejected=0 categorised=0 failed=0 done_count=0
+suggested=0 rejected=0 categorised=0 failed=0 done_count=0
 start_s="$(date +%s)"
 
 progress() {
@@ -111,7 +112,7 @@ progress() {
   if [ "$done_count" -gt 0 ]; then
     eta="$((elapsed * (total - done_count) / done_count))s"
   fi
-  local counters="merged=$merged suggested=$suggested rejected=$rejected categorised=$categorised failed=$failed"
+  local counters="suggested=$suggested rejected=$rejected categorised=$categorised failed=$failed"
   if [ "$tty" -eq 1 ]; then
     width=30
     filled=$((total > 0 ? done_count * width / total : width))
@@ -125,8 +126,7 @@ progress() {
 # Adds the numbers of one ai-apply summary line to the counters.
 count_summary() {
   local line="$1" n
-  n="$(grep -oE '[0-9]+ groups merged' <<< "$line" | grep -oE '^[0-9]+' || echo 0)"; merged=$((merged + n))
-  n="$(grep -oE '[0-9]+ stored as suggestions' <<< "$line" | grep -oE '^[0-9]+' || echo 0)"; suggested=$((suggested + n))
+  n="$(grep -oE '[0-9]+ groups (stored|to store) as suggestions' <<< "$line" | grep -oE '^[0-9]+' || echo 0)"; suggested=$((suggested + n))
   n="$(grep -oE '[0-9]+ rejected' <<< "$line" | grep -oE '^[0-9]+' || echo 0)"; rejected=$((rejected + n))
   n="$(grep -oE '[0-9]+ products given a category' <<< "$line" | grep -oE '^[0-9]+' || echo 0)"; categorised=$((categorised + n))
 }
@@ -194,5 +194,5 @@ for id in ${companies[@]+"${companies[@]}"}; do
 done
 current=""
 
-echo "[product-ai-group] done: $done_count companies, $failed failed, merged=$merged suggested=$suggested rejected=$rejected categorised=$categorised" >&2
+echo "[product-ai-group] done: $done_count companies, $failed failed, suggested=$suggested rejected=$rejected categorised=$categorised" >&2
 [ "$failed" -eq 0 ]

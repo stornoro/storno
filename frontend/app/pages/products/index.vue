@@ -513,6 +513,13 @@ const visibleSuggestions = computed(() => suggestionsExpanded.value
   ? productsStore.groupingSuggestions
   : productsStore.groupingSuggestions.slice(0, 3))
 
+/** The failed checks of a suggestion as one translated line, or '' when it fails none. */
+function suggestionChecks(suggestion: { checks: { code: string }[] }): string {
+  const known = ['units', 'vat', 'suppliers', 'split', 'kept']
+  const codes = [...new Set(suggestion.checks.map(c => c.code))]
+  return codes.map(code => $t(`products.list.suggestions.checks.${known.includes(code) ? code : 'other'}`)).join(', ')
+}
+
 async function decideSuggestion(id: string, decision: 'accept' | 'dismiss') {
   deciding.value = id
   const ok = await productsStore.decideGroupingSuggestion(id, decision)
@@ -672,6 +679,9 @@ onMounted(async () => {
           <p class="min-w-0 flex-1 text-sm">
             <span class="font-medium">{{ $t('products.list.suggestions.title', { count: suggestion.products.length }) }}:</span>
             <span class="text-muted"> {{ suggestion.products.map(p => p.name).join(' · ') }}</span>
+            <span v-if="suggestion.checks.length" class="block text-xs text-warning">
+              {{ $t('products.list.suggestions.checks.label') }} {{ suggestionChecks(suggestion) }}
+            </span>
           </p>
           <div v-if="can(P.PRODUCT_EDIT)" class="flex shrink-0 gap-1.5">
             <UButton

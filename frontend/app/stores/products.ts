@@ -16,20 +16,21 @@ export interface ProductAlias {
   id: string
   name: string
   unitOfMeasure: string
-  origin: 'rule' | 'manual' | 'ai'
+  origin: 'rule' | 'manual'
   locked: boolean
   lineCount: number
   firstSeenAt: string
   lastSeenAt: string
 }
 
-/** Products an AI review said are one product and did not merge on its own. */
+/** Products an AI review said are one product. Nothing is merged until the user accepts. */
 export interface ProductGroupingSuggestion {
   id: string
   proposedName: string
   confidence: number
   reason: string
-  notAppliedReason: string
+  /** Checks the set fails; empty when it fails none. */
+  checks: { code: 'units' | 'vat' | 'suppliers' | 'split' | 'kept' | string, detail: string }[]
   origin: string
   status: string
   createdAt: string

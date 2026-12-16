@@ -11,11 +11,14 @@ use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * A set of products a reviewer (the AI pass) said are one product.
+ * A set of products a reviewer (the AI pass) said are one product. Nothing is merged until the
+ * user accepts it.
  *
  * `status`: `open` waits for the user; `accepted` the user merged them; `dismissed` the user said
- * they differ, and no later run proposes this set or a larger set that holds it again;
- * `applied` ai-apply merged them on its own, kept so a second run with the same answer skips it.
+ * they differ, and no later run proposes this set or a larger set that holds it again.
+ *
+ * `checks` (column not_applied_reason) lists the checks the set fails, one per line as
+ * `code: detail` (codes in ProductAiApplier). Empty when it fails none.
  *
  * `setHash` is the SHA-1 of the sorted product ids, one row per set and company.
  * `productIds` holds the ids as a JSON array in a text column, so the column is the same on
@@ -30,7 +33,7 @@ class ProductGroupingSuggestion
     public const STATUS_OPEN = 'open';
     public const STATUS_ACCEPTED = 'accepted';
     public const STATUS_DISMISSED = 'dismissed';
-    public const STATUS_APPLIED = 'applied';
+    public const ORIGIN_AI = 'ai';
 
     #[ORM\Id]
     #[ORM\Column(type: UuidType::NAME, unique: true)]
@@ -55,9 +58,8 @@ class ProductGroupingSuggestion
     #[ORM\Column(length: 500)]
     private string $reason = '';
 
-    /** Why ai-apply did not merge the set itself; empty for an applied set. */
-    #[ORM\Column(length: 500)]
-    private string $notAppliedReason = '';
+    #[ORM\Column(name: 'not_applied_reason', length: 500)]
+    private string $checks = '';
 
     #[ORM\Column(length: 10)]
     private string $origin;
@@ -72,7 +74,7 @@ class ProductGroupingSuggestion
     private ?\DateTimeImmutable $decidedAt = null;
 
     /** @param list<string> $productIds */
-    public function __construct(Company $company, array $productIds, string $proposedName, float $confidence, string $reason, string $notAppliedReason, string $origin, string $status = self::STATUS_OPEN)
+    public function __construct(Company $company, array $productIds, string $proposedName, float $confidence, string $reason, string $checks, string $origin, string $status = self::STATUS_OPEN)
     {
         $this->id = Uuid::v7();
         $this->company = $company;
@@ -82,7 +84,7 @@ class ProductGroupingSuggestion
         $this->proposedName = mb_substr(trim($proposedName), 0, 255);
         $this->confidence = number_format(max(0.0, min(1.0, $confidence)), 3, '.', '');
         $this->reason = mb_substr(trim($reason), 0, 500);
-        $this->notAppliedReason = mb_substr(trim($notAppliedReason), 0, 500);
+        $this->checks = mb_substr(trim($checks), 0, 500);
         $this->origin = $origin;
         $this->status = $status;
         $this->createdAt = new \DateTimeImmutable();
@@ -125,7 +127,20 @@ class ProductGroupingSuggestion
     public function getProposedName(): string { return $this->proposedName; }
     public function getConfidence(): float { return (float) $this->confidence; }
     public function getReason(): string { return $this->reason; }
-    public function getNotAppliedReason(): string { return $this->notAppliedReason; }
+    /** @return list<array{code: string, detail: string}> */
+    public function getChecks(): array
+    {
+        $out = [];
+        foreach (preg_split('/\R/', $this->checks) ?: [] as $line) {
+            if (trim($line) === '') {
+                continue;
+            }
+            [$code, $detail] = array_pad(explode(':', $line, 2), 2, '');
+            $out[] = ['code' => trim($code), 'detail' => trim($detail)];
+        }
+
+        return $out;
+    }
     public function getOrigin(): string { return $this->origin; }
     public function getStatus(): string { return $this->status; }
     public function getCreatedAt(): \DateTimeImmutable { return $this->createdAt; }

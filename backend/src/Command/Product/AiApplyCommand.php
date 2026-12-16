@@ -21,12 +21,12 @@ use Symfony\Component\Uid\Uuid;
 
 /**
  * Reads a model's answer (stdin or --file), validates it against ProductAiContract and applies
- * it to one company with ProductAiApplier. An answer that breaks the contract is rejected whole
- * and nothing is written.
+ * it to one company with ProductAiApplier: its groups become suggestions for the user, its
+ * categories are set. An answer that breaks the contract is rejected whole and nothing is written.
  */
 #[AsCommand(
     name: 'app:products:ai-apply',
-    description: 'Check and apply an AI answer that groups products and gives them categories',
+    description: 'Check an AI answer, store its product groups as suggestions and set its categories',
 )]
 final class AiApplyCommand extends Command
 {
@@ -89,12 +89,12 @@ final class AiApplyCommand extends Command
         $progress = new CommandProgress($output, 'products:ai-apply', count($answer['groups']) + count($answer['categories']));
         $progress->start(sprintf(
             '%s an AI answer to company %s: %d groups, %d categories',
-            $dryRun ? 'Dry run, nothing is written. Check' : 'Check and apply',
+            $dryRun ? 'Dry run, nothing is written. Check' : 'Check and store',
             $company->getId()->toRfc4122(),
             count($answer['groups']),
             count($answer['categories']),
         ));
-        foreach (['merged', 'suggested', 'rejected', 'categorised'] as $counter) {
+        foreach (['suggested', 'rejected', 'categorised'] as $counter) {
             $progress->count($counter, 0);
         }
 
@@ -114,9 +114,9 @@ final class AiApplyCommand extends Command
     public static function summary(array $c, bool $dryRun): string
     {
         return sprintf(
-            '%s%d groups merged, %d stored as suggestions, %d rejected, %d already seen, %d failed; %d products given a category, %d categories %s, %d skipped over the limit of %d new categories.',
+            '%s%d groups %s as suggestions, %d rejected, %d already seen, %d failed; %d products given a category, %d categories %s, %d skipped over the limit of %d new categories.',
             $dryRun ? 'Dry run: ' : '',
-            $c['merged'] ?? 0, $c['suggested'] ?? 0, $c['rejected'] ?? 0, $c['unchanged'] ?? 0, $c['failed'] ?? 0,
+            $c['suggested'] ?? 0, $dryRun ? 'to store' : 'stored', $c['rejected'] ?? 0, $c['unchanged'] ?? 0, $c['failed'] ?? 0,
             $c['categorised'] ?? 0, $c['categoriesCreated'] ?? 0, $dryRun ? 'to create' : 'created', $c['categoriesSkipped'] ?? 0, ProductAiContract::NEW_CATEGORY_CAP,
         );
     }

@@ -14,8 +14,8 @@ use Symfony\Component\Uid\Uuid;
  * several texts; the product page lists them and the user can split one off into its own
  * product, after which the alias is locked to that product.
  *
- * `origin` says who attached the text to the product: `rule` (a matcher), `manual` (the user,
- * by a split) or `ai` (a reviewing process). `matchKey` is whatever key the matcher in use
+ * `origin` says who attached the text to the product: `rule` (a matcher) or `manual` (the user,
+ * by a split or by accepting a grouping suggestion). `matchKey` is whatever key the matcher in use
  * stores for the text; it can be null.
  */
 #[ORM\Entity(repositoryClass: ProductAliasRepository::class)]
@@ -26,7 +26,6 @@ class ProductAlias
 {
     public const ORIGIN_RULE = 'rule';
     public const ORIGIN_MANUAL = 'manual';
-    public const ORIGIN_AI = 'ai';
 
     #[ORM\Id]
     #[ORM\Column(type: UuidType::NAME, unique: true)]

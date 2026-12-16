@@ -29,8 +29,6 @@ class ProductAiContract
     public const PROMPT_FILE = 'resources/ai/product-grouping-prompt.md';
     public const SCHEMA_FILE = 'resources/ai/product-grouping-answer.schema.json';
 
-    /** A group at or above this confidence is merged when every check passes. */
-    public const GROUP_CONFIDENCE = 0.9;
     /** A category at or above this confidence is applied. */
     public const CATEGORY_CONFIDENCE = 0.8;
     /** At most this many categories are created in one run. */

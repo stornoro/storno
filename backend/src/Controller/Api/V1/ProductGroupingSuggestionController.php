@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Controller\Api\V1;
 
-use App\Entity\ProductAlias;
 use App\Entity\ProductGroupingSuggestion;
 use App\Repository\ProductGroupingSuggestionRepository;
 use App\Security\OrganizationContext;
@@ -21,7 +20,7 @@ use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * Product sets the AI pass proposed as one product and did not merge on its own. The user merges
+ * Product sets the AI pass proposed as one product. It never merges them itself: the user merges
  * them (accept) or says they differ (dismiss, remembered so the set is not proposed again).
  */
 #[Route('/api/v1/products/grouping-suggestions')]
@@ -36,7 +35,10 @@ class ProductGroupingSuggestionController extends AbstractController
     ) {
     }
 
-    /** Open suggestions whose products are still at least two active products. */
+    /**
+     * Open suggestions whose products are still at least two active products: those that fail no
+     * check first, then by confidence.
+     */
     #[Route('', methods: ['GET'], priority: 10)]
     public function index(Request $request): JsonResponse
     {
@@ -98,7 +100,7 @@ class ProductGroupingSuggestionController extends AbstractController
 
         try {
             $result = $this->conn->transactional(function () use ($companyId, $active, $suggestion): array {
-                $result = $this->applier->mergeGroup($companyId, $active, $suggestion->getProposedName(), ProductAlias::ORIGIN_MANUAL, true);
+                $result = $this->applier->mergeGroup($companyId, $active, $suggestion->getProposedName());
                 $this->conn->executeStatement(
                     'UPDATE product_grouping_suggestion SET status = :s, decided_at = NOW() WHERE id = :id',
                     ['s' => ProductGroupingSuggestion::STATUS_ACCEPTED, 'id' => $suggestion->getId()->toRfc4122()],
@@ -161,7 +163,7 @@ class ProductGroupingSuggestionController extends AbstractController
             'proposedName' => $s->getProposedName(),
             'confidence' => $s->getConfidence(),
             'reason' => $s->getReason(),
-            'notAppliedReason' => $s->getNotAppliedReason(),
+            'checks' => $s->getChecks(),
             'origin' => $s->getOrigin(),
             'status' => $s->getStatus(),
             'createdAt' => $s->getCreatedAt()->format(\DATE_ATOM),

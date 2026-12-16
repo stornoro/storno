@@ -12,6 +12,7 @@ use App\Entity\InvoiceLine;
 use App\Entity\Product;
 use App\Entity\ProductAlias;
 use App\Entity\ProductCategory;
+use App\Entity\ProductGroupingSuggestion;
 use App\Entity\Supplier;
 use App\Enum\DocumentStatus;
 use App\Enum\DocumentType;
@@ -26,16 +27,16 @@ use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
-use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\Uid\Uuid;
 
 /**
  * The AI product pass on a company of its own, with fixed answers and a fake provider: no model
- * and no network are called.
+ * and no network are called. The pass only stores suggestions; merges go through the accept
+ * endpoint, as a user would.
  */
-class ProductAiPassTest extends KernelTestCase
+class ProductAiPassTest extends ApiTestCase
 {
     private EntityManagerInterface $em;
     private Connection $conn;
@@ -47,11 +48,16 @@ class ProductAiPassTest extends KernelTestCase
 
     protected function setUp(): void
     {
-        self::bootKernel();
+        parent::setUp();
+        $this->login();
+        $templateId = $this->getFirstCompanyId();
+        // One kernel for the whole test: the commands, the endpoint and the fixtures share it.
+        $this->client->disableReboot();
         $this->em = self::getContainer()->get(EntityManagerInterface::class);
         $this->conn = self::getContainer()->get(Connection::class);
 
-        $template = $this->em->getRepository(Company::class)->findOneBy([]);
+        // In the organization of the logged-in user, so the endpoint lets it in.
+        $template = $this->em->getRepository(Company::class)->find(Uuid::fromString($templateId));
         self::assertNotNull($template, 'fixtures must provide a company');
         $this->company = (new Company())
             ->setOrganization($template->getOrganization())
@@ -86,9 +92,15 @@ class ProductAiPassTest extends KernelTestCase
         parent::tearDown();
     }
 
+    /** The test company, managed by the entity manager even after a command reset it. */
+    private function company(): Company
+    {
+        return $this->em->getReference(Company::class, $this->company->getId());
+    }
+
     private function product(string $name, string $unit = 'luna', string $source = 'anaf_sync', ?string $code = null, string $vat = '21.00', bool $autoNamed = true): Product
     {
-        $product = (new Product())->setCompany($this->company)->setName($name)->setUnitOfMeasure($unit)->setSource($source)
+        $product = (new Product())->setCompany($this->company())->setName($name)->setUnitOfMeasure($unit)->setSource($source)
             ->setCode($code)->setVatRate($vat)->setAutoNamed($autoNamed)->setMatchKey(mb_strtolower($name));
         $this->em->persist($product);
         $this->em->flush();
@@ -98,7 +110,7 @@ class ProductAiPassTest extends KernelTestCase
 
     private function supplier(string $name): Supplier
     {
-        $supplier = (new Supplier())->setCompany($this->company)->setName($name)->setCif('RO' . random_int(10000000, 99999999));
+        $supplier = (new Supplier())->setCompany($this->company())->setName($name)->setCif('RO' . random_int(10000000, 99999999));
         $this->em->persist($supplier);
         $this->em->flush();
 
@@ -108,7 +120,7 @@ class ProductAiPassTest extends KernelTestCase
     private function line(Product $product, string $text, ?Supplier $supplier = null, string $issued = '2026-11-10', ?string $unit = null, string $total = '10.00'): Invoice
     {
         $invoice = (new Invoice())
-            ->setCompany($this->company)
+            ->setCompany($this->company())
             ->setDocumentType(DocumentType::INVOICE)
             ->setStatus(DocumentStatus::ISSUED)
             ->setDirection($supplier ? InvoiceDirection::INCOMING : InvoiceDirection::OUTGOING)
@@ -146,11 +158,38 @@ class ProductAiPassTest extends KernelTestCase
 
     private function apply(array|string $answer, bool $dryRun = false, int $expect = 0): CommandTester
     {
-        $tester = new CommandTester((new Application(self::$kernel))->find('app:products:ai-apply'));
+        $tester = new CommandTester((new Application($this->client->getKernel()))->find('app:products:ai-apply'));
         $tester->execute(['--company' => $this->companyId, '--file' => $this->answerFile($answer)] + ($dryRun ? ['--dry-run' => true] : []), ['capture_stderr_separately' => true]);
         self::assertSame($expect, $tester->getStatusCode(), $tester->getDisplay() . $tester->getErrorOutput());
 
         return $tester;
+    }
+
+    /** The suggestion stored for exactly these products, or null. */
+    private function suggestion(Product ...$products): ?array
+    {
+        $row = $this->conn->fetchAssociative(
+            'SELECT id, status, confidence, not_applied_reason, product_ids FROM product_grouping_suggestion WHERE company_id = ? AND set_hash = ?',
+            [$this->companyId, ProductGroupingSuggestion::hashOf(array_map(fn (Product $p): string => $this->id($p), $products))],
+        );
+
+        return $row === false ? null : $row;
+    }
+
+    /** POST accept for the suggestion of these products, as the user. */
+    private function accept(Product ...$products): array
+    {
+        $suggestion = $this->suggestion(...$products);
+        self::assertNotNull($suggestion, 'a suggestion for these products');
+        $result = $this->apiPost('/api/v1/products/grouping-suggestions/' . $suggestion['id'] . '/accept', [], ['X-Company' => $this->companyId]);
+        $this->assertResponseIsSuccessful();
+
+        return $result;
+    }
+
+    private function openCount(): int
+    {
+        return (int) $this->conn->fetchOne("SELECT COUNT(*) FROM product_grouping_suggestion WHERE company_id = ? AND status = 'open'", [$this->companyId]);
     }
 
     /** Every product, alias, line link, category and suggestion of the company. */
@@ -177,17 +216,17 @@ class ProductAiPassTest extends KernelTestCase
         $telecom = $this->supplier('Furnizor Telecom SA');
         $tv = $this->product('Ab. Cablu TV, mentenanta si alte servicii cf. 4000000001 din 15.03.2023');
         $this->line($tv, 'Ab. Cablu TV, mentenanta si alte servicii cf. 4000000001 din 15.03.2023', $telecom, total: '777.77');
-        $this->em->persist(new ProductAlias($this->company, $tv, 'Ab. Cablu TV cf. 4000000001 af. 01.10.2026', 'luna'));
+        $this->em->persist(new ProductAlias($this->company(), $tv, 'Ab. Cablu TV cf. 4000000001 af. 01.10.2026', 'luna'));
         $sold = $this->product('Refacturare utilitati Octombrie 2026', 'buc', 'api', code: 'RF-1');
-        $client = (new Client())->setCompany($this->company)->setName('Client Secret SRL')->setCui('RO11223344');
+        $client = (new Client())->setCompany($this->company())->setName('Client Secret SRL')->setCui('RO11223344');
         $this->em->persist($client);
         $invoice = $this->line($sold, 'Refacturare utilitati Octombrie 2026', total: '888.88');
         $invoice->setClient($client)->setReceiverName('Client Secret SRL');
-        $category = (new ProductCategory())->setCompany($this->company)->setName('Telecomunicații');
+        $category = (new ProductCategory())->setCompany($this->company())->setName('Telecomunicații');
         $this->em->persist($category);
         $this->em->flush();
 
-        $tester = new CommandTester((new Application(self::$kernel))->find('app:products:ai-export'));
+        $tester = new CommandTester((new Application($this->client->getKernel()))->find('app:products:ai-export'));
         $tester->execute(['--company' => $this->companyId], ['capture_stderr_separately' => true]);
         self::assertSame(0, $tester->getStatusCode(), $tester->getErrorOutput());
         $json = $tester->getDisplay();
@@ -240,18 +279,18 @@ class ProductAiPassTest extends KernelTestCase
         self::assertSame($expected, $ids, 'the changed product and the one sharing its supplier, not the other supplier');
     }
 
-    public function testGoodAnswerMergesChecksAndIsANoOpTheSecondTime(): void
+    public function testGoodAnswerOnlySuggestsAndAcceptMerges(): void
     {
         $telecom = $this->supplier('Furnizor Telecom SA');
-        // Cable TV: both named by the matcher; the survivor has more lines and gets the proposed name and the next code.
+        // Cable TV: both named by the matcher; once accepted, the survivor has more lines and gets the proposed name and the next code.
         $tv = $this->product('Ab. Cablu TV, mentenanta si alte servicii cf. 4000000001 din 15.03.2023');
         $this->line($tv, 'Ab. Cablu TV, mentenanta si alte servicii cf. 4000000001 din 15.03.2023', $telecom, '2026-10-02');
         $this->line($tv, 'Ab. Cablu TV, mentenanta si alte servicii cf. 4000000001 din 15.03.2023', $telecom, '2026-11-02');
         $tvOld = $this->product('Ab. Cablu TV, mentenanta, servicii accesorii si asociate cf. 4000000001 din 15.03.2023 af. 01.01.202');
         $this->line($tvOld, 'Ab. Cablu TV, mentenanta, servicii accesorii si asociate cf. 4000000001 din 15.03.2023 af. 01.01.202', $telecom, '2025-01-05');
-        $this->em->persist(new ProductAlias($this->company, $tvOld, 'Ab. Cablu TV vechi af. 01.01.2025', 'luna'));
+        $this->em->persist(new ProductAlias($this->company(), $tvOld, 'Ab. Cablu TV vechi af. 01.01.2025', 'luna'));
         $this->em->flush();
-        // Internet: the coded product survives with its code and its own name (named by the user).
+        // Internet: once accepted, the coded product survives with its code and its own name (named by the user).
         $net = $this->product('Internet fibra', code: 'INT-1', autoNamed: false);
         $this->line($net, 'Ab. Internet, mentenanta si alte servicii cf. 4000000001', $telecom);
         $netOld = $this->product('Ab. Internet, mentenanta, servicii accesorii', autoNamed: false);
@@ -267,32 +306,57 @@ class ProductAiPassTest extends KernelTestCase
         $before = $this->snapshot();
         $dry = $this->apply($answer, true);
         self::assertSame($before, $this->snapshot(), 'a dry run writes nothing');
-        self::assertStringContainsString('Dry run: 2 groups merged', $dry->getDisplay());
+        self::assertStringContainsString('Dry run: 2 groups to store as suggestions', $dry->getDisplay());
 
+        // The pass stores two open suggestions and changes no product, line or alias.
+        $products = fn (): string => json_encode([
+            $this->conn->fetchAllAssociative('SELECT id, name, code, deleted_at FROM product WHERE company_id = ? ORDER BY id', [$this->companyId]),
+            $this->conn->fetchAllAssociative('SELECT product_id, name, origin FROM product_alias WHERE company_id = ? ORDER BY name', [$this->companyId]),
+            $this->conn->fetchAllAssociative('SELECT il.id, il.product_id FROM invoice_line il JOIN invoice i ON i.id = il.invoice_id WHERE i.company_id = ? ORDER BY il.id', [$this->companyId]),
+        ]);
+        $productsBefore = $products();
         $run = $this->apply($answer);
         self::assertStringContainsString('[products:ai-apply]', $run->getErrorOutput());
-        self::assertStringContainsString('2 groups merged', $run->getDisplay());
+        self::assertStringContainsString('2 groups stored as suggestions', $run->getDisplay());
+        self::assertSame($productsBefore, $products(), 'nothing is merged by the pass');
+        self::assertSame(2, $this->openCount());
+        self::assertSame('', $this->suggestion($tv, $tvOld)['not_applied_reason'], 'same unit, VAT and supplier: no failed check');
+        self::assertSame('0.950', $this->suggestion($tv, $tvOld)['confidence']);
 
+        $after = $this->snapshot();
+        $second = $this->apply($answer);
+        self::assertSame($after, $this->snapshot(), 'the same answer twice stores nothing new');
+        self::assertStringContainsString('already open', $second->getDisplay());
+        self::assertStringContainsString('0 groups stored as suggestions', $second->getDisplay());
+
+        // Accepting through the endpoint does the merge.
+        $result = $this->accept($tv, $tvOld);
+        self::assertSame($this->id($tv), $result['productId']);
+        self::assertSame([$this->id($tvOld)], $result['mergedProductIds']);
+        self::assertSame('A0001', $result['code']);
         self::assertNull($this->row($tv)['deleted_at']);
         self::assertNotNull($this->row($tvOld)['deleted_at']);
         self::assertSame('Abonament Cablu TV cf. 4000000001', $this->row($tv)['name']);
         self::assertSame('A0001', $this->row($tv)['code'], 'received only, two texts: the next automatic code');
         self::assertSame(3, (int) $this->conn->fetchOne('SELECT COUNT(*) FROM invoice_line WHERE product_id = ?', [$this->id($tv)]));
+        // The aliases of the merged product move to the survivor with origin manual: the user decided.
+        self::assertSame([$this->id($tv), ProductAlias::ORIGIN_MANUAL], array_values($this->conn->fetchAssociative('SELECT product_id, origin FROM product_alias WHERE name = ? AND company_id = ?', ['Ab. Cablu TV vechi af. 01.01.2025', $this->companyId])));
+        self::assertSame('accepted', $this->suggestion($tv, $tvOld)['status']);
 
+        $result = $this->accept($net, $netOld);
+        self::assertSame($this->id($net), $result['productId']);
+        self::assertNull($result['name'], 'a name the user set is kept');
         self::assertNull($this->row($net)['deleted_at']);
         self::assertNotNull($this->row($netOld)['deleted_at']);
-        self::assertSame('Internet fibra', $this->row($net)['name'], 'a name the user set is kept');
+        self::assertSame('Internet fibra', $this->row($net)['name']);
         self::assertSame('INT-1', $this->row($net)['code']);
         self::assertSame(4, (int) $this->conn->fetchOne('SELECT COUNT(*) FROM invoice_line WHERE product_id = ?', [$this->id($net)]));
+        self::assertSame(0, $this->openCount());
 
-        self::assertSame(2, (int) $this->conn->fetchOne("SELECT COUNT(*) FROM product_grouping_suggestion WHERE company_id = ? AND status = 'applied'", [$this->companyId]));
-        // The aliases of a merged product move to the survivor with origin ai.
-        self::assertSame([$this->id($tv), ProductAlias::ORIGIN_AI], array_values($this->conn->fetchAssociative('SELECT product_id, origin FROM product_alias WHERE name = ? AND company_id = ?', ['Ab. Cablu TV vechi af. 01.01.2025', $this->companyId])));
-
+        // The answer again: both sets are decided, nothing is stored or merged.
         $after = $this->snapshot();
-        $second = $this->apply($answer);
-        self::assertSame($after, $this->snapshot(), 'the same answer twice changes nothing');
-        self::assertStringContainsString('already applied', $second->getDisplay());
+        $this->apply($answer);
+        self::assertSame($after, $this->snapshot());
     }
 
     public function testPairsWithTheSameReferenceNameBecomeOneGroupAndAutomaticCodesDoNotKeepThemApart(): void
@@ -321,7 +385,7 @@ class ProductAiPassTest extends KernelTestCase
             $this->line($rent[$i], $name, $telecom);
         }
 
-        $tester = new CommandTester((new Application(self::$kernel))->find('app:products:ai-export'));
+        $tester = new CommandTester((new Application($this->client->getKernel()))->find('app:products:ai-export'));
         $tester->execute(['--company' => $this->companyId], ['capture_stderr_separately' => true]);
         $export = json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
         foreach ($export['products'] as $row) {
@@ -337,14 +401,27 @@ class ProductAiPassTest extends KernelTestCase
             ['productIds' => [$this->id($rent[0]), $this->id($rent[1])], 'name' => 'Chirie', 'confidence' => 0.95, 'reason' => 'Same rental.'],
             ['productIds' => [$this->id($rent[2]), $this->id($rent[3])], 'name' => 'Chirie', 'confidence' => 0.95, 'reason' => 'Same rental.'],
         ], 'categories' => []]);
-        self::assertStringContainsString('3 groups merged', $run->getDisplay());
+        self::assertStringContainsString('3 groups stored as suggestions', $run->getDisplay());
+        self::assertSame(3, $this->openCount());
 
+        $joined = $this->suggestion(...$p);
+        self::assertNotNull($joined, 'the two pairs with the same reference name are one suggestion');
+        self::assertCount(4, json_decode($joined['product_ids'], true));
+        self::assertSame('', $joined['not_applied_reason'], 'automatic codes do not count as different codes');
+        self::assertSame('0.930', $joined['confidence'], 'the lowest confidence of the parts');
+        self::assertNotNull($this->suggestion($rent[0], $rent[1]), 'the rentals stay two suggestions');
+        self::assertNotNull($this->suggestion($rent[2], $rent[3]));
+        foreach ([...$p, ...$rent] as $x) {
+            self::assertNull($this->row($x)['deleted_at'], 'nothing is merged by the pass');
+        }
+
+        // Accepted: four wordings, one product, the one with the most lines, with its code.
+        $result = $this->accept(...$p);
+        self::assertSame($this->id($p[0]), $result['productId']);
         $alive = array_values(array_filter($p, fn (Product $x): bool => $this->row($x)['deleted_at'] === null));
-        self::assertCount(1, $alive, 'four wordings, one product');
-        self::assertSame($this->id($p[0]), $this->id($alive[0]), 'the product with the most lines stays');
+        self::assertCount(1, $alive);
         self::assertSame('A0006', $this->row($p[0])['code']);
         self::assertSame(5, (int) $this->conn->fetchOne('SELECT COUNT(*) FROM invoice_line WHERE product_id = ?', [$this->id($p[0])]));
-        self::assertCount(2, array_filter($rent, fn (Product $x): bool => $this->row($x)['deleted_at'] === null), 'the two rentals stay two products');
     }
 
     public function testEachFailingCheckIsASuggestionOrARejection(): void
@@ -361,7 +438,7 @@ class ProductAiPassTest extends KernelTestCase
         $this->line($supB, 'Hartie copiator A4', $s2);
         $lockA = $this->product('Mentenanta server');
         $lockB = $this->product('Mentenanta server lunara');
-        $this->em->persist((new ProductAlias($this->company, $lockB, 'Mentenanta server lunara', 'luna', null, ProductAlias::ORIGIN_MANUAL))->setLocked(true));
+        $this->em->persist((new ProductAlias($this->company(), $lockB, 'Mentenanta server lunara', 'luna', null, ProductAlias::ORIGIN_MANUAL))->setLocked(true));
         $handA = $this->product('Consultanta', source: 'manual', autoNamed: false);
         $handB = $this->product('Consultanta lunara', source: 'manual', autoNamed: false);
         $lowA = $this->product('Chirie birou');
@@ -383,13 +460,17 @@ class ProductAiPassTest extends KernelTestCase
         ], 'categories' => []];
         $before = $this->snapshot();
         $run = $this->apply($answer);
-        self::assertStringContainsString('0 groups merged, 6 stored as suggestions, 3 rejected', $run->getDisplay());
+        self::assertStringContainsString('6 groups stored as suggestions, 3 rejected', $run->getDisplay());
 
         $reasons = $this->conn->fetchFirstColumn("SELECT not_applied_reason FROM product_grouping_suggestion WHERE company_id = ? AND status = 'open'", [$this->companyId]);
         $all = implode(' | ', $reasons);
-        foreach (['different units (buc, luna)', 'different VAT rates (11.00, 21.00)', 'different suppliers', '"Mentenanta server lunara" was split off by the user', 'made by the user', 'confidence 0.7 below 0.9'] as $why) {
+        foreach (['units: buc, luna', 'vat: 11.00, 21.00', 'suppliers', 'split: "Mentenanta server lunara"'] as $why) {
             self::assertStringContainsString($why, $all);
         }
+        self::assertMatchesRegularExpression('/^kept: "Consultanta( lunara)?" made by the user$/', $this->suggestion($handA, $handB)['not_applied_reason']);
+        // A low confidence is not a failed check: it is stored, and the list sorts by it.
+        self::assertSame('', $this->suggestion($lowA, $lowB)['not_applied_reason']);
+        self::assertSame('0.700', $this->suggestion($lowA, $lowB)['confidence']);
         self::assertStringContainsString('different codes (t-1, t-2)', strtolower($run->getDisplay()));
         self::assertStringContainsString('"Produs sters" is deleted', $run->getDisplay());
         self::assertStringContainsString('is not a product of this company', $run->getDisplay());
@@ -397,10 +478,11 @@ class ProductAiPassTest extends KernelTestCase
             self::assertNull($this->row($p)['deleted_at'], $p->getName() . ' is not merged');
         }
 
-        // A product with no received line has no suppliers, so it groups with either side.
+        // A product with no received line has no suppliers, so it matches either side.
         $noSupplier = $this->product('Hartie copiator (stoc)');
         $this->apply(['groups' => [$g($supA, $noSupplier)], 'categories' => []]);
-        self::assertNotNull($this->row($noSupplier)['deleted_at']);
+        self::assertSame('', $this->suggestion($supA, $noSupplier)['not_applied_reason']);
+        self::assertNull($this->row($noSupplier)['deleted_at']);
         self::assertNotSame($before, $this->snapshot());
     }
 
@@ -430,17 +512,17 @@ class ProductAiPassTest extends KernelTestCase
 
         // The same answer in a code fence is read.
         $this->apply("```json\n" . json_encode(['groups' => [$good], 'categories' => []]) . "\n```");
-        self::assertNotNull($this->row($b)['deleted_at'] ?? $this->row($a)['deleted_at']);
+        self::assertSame('open', $this->suggestion($a, $b)['status']);
     }
 
     public function testCategoriesMatchExistingAndCreateUpToTheCap(): void
     {
-        $existing = (new ProductCategory())->setCompany($this->company)->setName('Telecomunicații');
+        $existing = (new ProductCategory())->setCompany($this->company())->setName('Telecomunicații');
         $this->em->persist($existing);
         $this->em->flush();
         $tv = $this->product('Ab. Cablu TV');
         $sure = $this->product('Deja in categorie');
-        $other = (new ProductCategory())->setCompany($this->company)->setName('Altele');
+        $other = (new ProductCategory())->setCompany($this->company())->setName('Altele');
         $this->em->persist($other);
         $sure->setCategory($other);
         $unsure = $this->product('Nesigur');
@@ -509,8 +591,10 @@ class ProductAiPassTest extends KernelTestCase
         self::assertSame(self::getContainer()->get(ProductAiContract::class)->prompt(), $provider->calls[0][0]);
         self::assertCount(3, $provider->calls[0][1]['products']);
         self::assertStringContainsString('fake (test)', $tester->getErrorOutput());
-        $kept = $this->row($a)['deleted_at'] === null ? $a : $b;
-        self::assertSame('Refacturare utilități', $this->row($kept)['name']);
+        self::assertStringContainsString('1 groups stored as suggestions', $tester->getDisplay());
+        self::assertSame('open', $this->suggestion($a, $b)['status']);
+        self::assertNull($this->row($a)['deleted_at']);
+        self::assertNull($this->row($b)['deleted_at']);
         self::assertNotNull(self::getContainer()->get(ProductAiRunStore::class)->lastRun($this->companyId));
     }
 
