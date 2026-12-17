@@ -33,6 +33,7 @@ use App\Service\Product\SupplierProductMatcher;
 use App\Enum\DocumentType;
 use App\Manager\DocumentSeriesManager;
 use App\Service\Centrifugo\CentrifugoService;
+use App\Service\ExchangeRateService;
 use App\Service\NotificationService;
 use App\Service\Webhook\WebhookDispatcher;
 use App\Util\AddressNormalizer;
@@ -80,6 +81,7 @@ class EFacturaSyncService
         private readonly WebhookDispatcher $webhookDispatcher,
         private readonly TranslatorInterface $translator,
         private readonly ProductMatcherInterface $productMatcher,
+        private readonly ExchangeRateService $exchangeRates,
     ) {
         $this->entityManager = $entityManager;
     }
@@ -572,6 +574,15 @@ class EFacturaSyncService
         }
         if ($parsed->ublExtensions) {
             $invoice->setUblExtensions($parsed->ublExtensions);
+        }
+        // The supplier's own rate, while the XML is at hand: the returns read it from the invoice
+        if ($direction === InvoiceDirection::INCOMING && $parsed->vatTotalInLei !== null) {
+            $invoice->setExchangeRate($this->exchangeRates->getDocumentRate(
+                $parsed->currency,
+                ExchangeRateService::taxDate($invoice),
+                $parsed->vatTotal,
+                $parsed->vatTotalInLei,
+            ));
         }
 
         // Extract upload ID from message details

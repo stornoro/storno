@@ -14,6 +14,8 @@ use App\Repository\InvoiceRepository;
 use App\Repository\TaxDeclarationRepository;
 use App\Service\Declaration\D300\D300Layout;
 use App\Service\Declaration\Populator\D300Populator;
+use App\Service\Declaration\InvoiceRonConverter;
+use App\Tests\Support\FakeRates;
 use PHPUnit\Framework\TestCase;
 
 class D300PopulatorTest extends TestCase
@@ -77,7 +79,7 @@ class D300PopulatorTest extends TestCase
     }
 
     /** @param Invoice[] $invoices */
-    private function populate(array $invoices, int $year = 2026, int $month = 2, string $period = 'monthly', array $previousRows = []): array
+    private function populate(array $invoices, int $year = 2026, int $month = 2, string $period = 'monthly', array $previousRows = [], array $rates = []): array
     {
         $repo = $this->createMock(InvoiceRepository::class);
         $repo->method('findForVatReturn')->willReturn($invoices);
@@ -89,7 +91,7 @@ class D300PopulatorTest extends TestCase
             $prev = [$d];
         }
         $decls->method('findByPeriod')->willReturn($prev);
-        return (new D300Populator($repo, $decls))->populate($this->company, $year, $month, $period);
+        return (new D300Populator($repo, new InvoiceRonConverter(FakeRates::of($rates)), $decls))->populate($this->company, $year, $month, $period);
     }
 
     public function testLayoutByPeriod(): void

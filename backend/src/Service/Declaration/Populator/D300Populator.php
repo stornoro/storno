@@ -3,7 +3,6 @@
 namespace App\Service\Declaration\Populator;
 
 use App\Entity\Company;
-use App\Entity\Invoice;
 use App\Entity\TaxDeclaration;
 use App\Enum\DeclarationType;
 use App\Enum\InvoiceDirection;
@@ -13,6 +12,7 @@ use App\Repository\InvoiceRepository;
 use App\Repository\TaxDeclarationRepository;
 use App\Service\Declaration\D300\D300Layout;
 use App\Service\Declaration\DeclarationDataPopulatorInterface;
+use App\Service\Declaration\InvoiceRonConverter;
 
 /**
  * Populates D300 (decontul de TVA) from the company's invoices.
@@ -39,6 +39,7 @@ class D300Populator implements DeclarationDataPopulatorInterface
 
     public function __construct(
         private readonly InvoiceRepository $invoiceRepository,
+        private readonly InvoiceRonConverter $ronConverter,
         private readonly TaxDeclarationRepository $taxDeclarationRepository,
         private readonly ?BankAccountRepository $bankAccountRepository = null,
     ) {}
@@ -54,6 +55,8 @@ class D300Populator implements DeclarationDataPopulatorInterface
         $layout = D300Layout::forPeriodStart($from);
 
         $invoices = $this->invoiceRepository->findForVatReturn($company, $from, $to);
+
+        $ron = $this->ronConverter->open();
 
         /** @var array<string, string> $sum attribute → 2-decimal sum */
         $sum = [];
@@ -86,8 +89,8 @@ class D300Populator implements DeclarationDataPopulatorInterface
             $typeCode = $invoice->getInvoiceTypeCode();
 
             foreach ($invoice->getLines() as $line) {
-                $base = $this->toRon($line->getLineTotal(), $invoice);
-                $vat = $this->toRon($line->getVatAmount(), $invoice);
+                $base = $ron->amount($line->getLineTotal(), $invoice);
+                $vat = $ron->amount($line->getVatAmount(), $invoice);
                 $rate = self::normalizeRate($line->getVatRate());
                 $cat = strtoupper((string) $line->getVatCategoryCode());
                 $isService = $line->getProduct()?->isService() ?? false;
@@ -104,6 +107,8 @@ class D300Populator implements DeclarationDataPopulatorInterface
                 }
             }
         }
+
+        $ron->assertComplete();
 
         // Whole lei per row, half up (as ANAF's form and the accounting programs do), then totals as sums of rows
         $rows = [];
@@ -387,16 +392,6 @@ class D300Populator implements DeclarationDataPopulatorInterface
         $add($row . '_1', $base);
         $add($row . '_2', $vat);
         return 'row';
-    }
-
-    /** Line amounts in RON (foreign-currency invoices carry their BNR rate). */
-    private function toRon(string $amount, Invoice $invoice): string
-    {
-        if ($invoice->getCurrency() === 'RON') {
-            return $amount;
-        }
-        $rate = $invoice->getExchangeRate();
-        return $rate && bccomp($rate, '0', 6) > 0 ? bcmul($amount, $rate, 2) : $amount;
     }
 
     private static function normalizeRate(?string $rate): string

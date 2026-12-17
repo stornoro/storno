@@ -9,11 +9,10 @@ use App\DTO\Sync\ParsedInvoice;
 use App\Entity\DocumentEvent;
 use App\Entity\Invoice;
 use App\Enum\DocumentStatus;
+use App\Service\Anaf\ArchivedInvoiceXml;
 use App\Service\Anaf\EFacturaXmlParser;
 use App\Service\Anaf\PrepaidSettlement;
-use App\Service\Storage\OrganizationStorageResolver;
 use Doctrine\ORM\EntityManagerInterface;
-use League\Flysystem\FilesystemOperator;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Command\SignalableCommandInterface;
@@ -54,8 +53,7 @@ class RepairSyncedTotalsCommand extends Command implements SignalableCommandInte
     public function __construct(
         private readonly EntityManagerInterface $em,
         private readonly EFacturaXmlParser $xmlParser,
-        private readonly OrganizationStorageResolver $storageResolver,
-        private readonly FilesystemOperator $defaultStorage,
+        private readonly ArchivedInvoiceXml $archive,
     ) {
         parent::__construct();
     }
@@ -197,7 +195,7 @@ class RepairSyncedTotalsCommand extends Command implements SignalableCommandInte
             $reason,
         ];
 
-        $xml = $this->readXml($invoice);
+        $xml = $this->archive->read($invoice->getXmlPath(), $invoice->getCompany());
         if ($xml === null) {
             return $row('no-xml', reason: 'archived XML not found');
         }
@@ -306,32 +304,5 @@ class RepairSyncedTotalsCommand extends Command implements SignalableCommandInte
             'advance' => $advance,
         ]);
         $invoice->addEvent($event);
-    }
-
-    /** The company's own storage first, then the platform one (where the scheduled sync writes). */
-    private function readXml(Invoice $invoice): ?string
-    {
-        $path = (string) $invoice->getXmlPath();
-        $storages = [$this->defaultStorage];
-        try {
-            $company = $invoice->getCompany();
-            if ($company !== null) {
-                array_unshift($storages, $this->storageResolver->resolveForCompany($company));
-            }
-        } catch (\Throwable) {
-            // the company's storage is misconfigured; the platform copy is still worth a try
-        }
-
-        foreach ($storages as $storage) {
-            try {
-                if ($storage->fileExists($path)) {
-                    return $storage->read($path);
-                }
-            } catch (\Throwable) {
-                continue;
-            }
-        }
-
-        return null;
     }
 }

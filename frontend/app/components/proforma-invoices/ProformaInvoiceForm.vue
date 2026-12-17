@@ -127,9 +127,9 @@
       </div>
 
       <!-- Exchange rate info -->
-      <div v-if="form.currency !== 'RON' && exchangeRates[form.currency]" class="flex items-center gap-2 px-2.5 py-1 rounded-md bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200/50 dark:border-blue-800/30">
+      <div v-if="invoiceRateLabel" class="flex items-center gap-2 px-2.5 py-1 rounded-md bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200/50 dark:border-blue-800/30">
         <UIcon name="i-lucide-info" class="size-3.5 text-blue-500 shrink-0" />
-        <span class="text-xs text-blue-600 dark:text-blue-400">1 {{ form.currency }} = {{ exchangeRates[form.currency]?.toFixed(4) }} RON (BNR {{ defaults?.exchangeRateDate ?? '' }})</span>
+        <span class="text-xs text-blue-600 dark:text-blue-400">{{ invoiceRateLabel }}</span>
       </div>
     </div>
 
@@ -308,9 +308,9 @@
       </div>
 
       <!-- RON equivalent for foreign currencies -->
-      <div v-if="form.currency !== 'RON' && exchangeRates[form.currency] && computedTotals.total > 0" class="flex justify-between text-xs text-(--ui-text-muted) pt-1">
+      <div v-if="invoiceRate && computedTotals.total > 0" class="flex justify-between text-xs text-(--ui-text-muted) pt-1">
         <span>{{ $t('invoices.ronEquivalent') }}</span>
-        <span>~ {{ formatMoney(computedTotals.total * (exchangeRates[form.currency] ?? 0), 'RON') }}</span>
+        <span>~ {{ formatMoney(computedTotals.total * invoiceRate, 'RON') }}</span>
       </div>
     </div>
 
@@ -390,7 +390,6 @@ const {
   defaultCurrency,
   defaultVatRate,
   defaultUnitOfMeasure,
-  exchangeRates,
 } = useInvoiceDefaults()
 const { formatMoney, formatLineTotal, computeSimpleTotals, normalizeVatRate, normalizeVatCategoryCode } = useLineCalc()
 const seriesStore = useDocumentSeriesStore()
@@ -492,6 +491,10 @@ const form = reactive({
   projectReference: '',
   vatIncluded: false,
   lines: [emptyLine()] as LineForm[],
+})
+const { invoiceRate, invoiceRateLabel } = useInvoiceRate(() => form.currency, () => form.issueDate || '', () => {
+  const saved = props.proforma
+  return saved?.currency === form.currency && saved.issueDate?.split('T')[0] === form.issueDate ? saved.exchangeRate : null
 })
 
 // Populate form from existing proforma (edit mode)

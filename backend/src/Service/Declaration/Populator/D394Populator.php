@@ -10,6 +10,7 @@ use App\Repository\DocumentSeriesRepository;
 use App\Repository\InvoiceRepository;
 use App\Service\Declaration\D394\D394Rules;
 use App\Service\Declaration\DeclarationDataPopulatorInterface;
+use App\Service\Declaration\InvoiceRonConverter;
 
 /**
  * Populates D394 (declarația informativă privind livrările/prestările și achizițiile
@@ -42,6 +43,7 @@ class D394Populator implements DeclarationDataPopulatorInterface
 
     public function __construct(
         private readonly InvoiceRepository $invoiceRepository,
+        private readonly InvoiceRonConverter $ronConverter,
         private readonly ?DocumentSeriesRepository $documentSeriesRepository = null,
     ) {}
 
@@ -55,6 +57,8 @@ class D394Populator implements DeclarationDataPopulatorInterface
         [$from, $to] = D300Populator::periodBounds($year, $month, $periodType);
         $invoices = $this->invoiceRepository->findForVatReturn($company, $from, $to);
         $ownCif = preg_replace('/\D/', '', (string) $company->getCif());
+
+        $ron = $this->ronConverter->open();
 
         /** @var array<string, array<string, mixed>> $rows op1 accumulators keyed by (tip, tip_partener, cota, cuiP) */
         $rows = [];
@@ -119,8 +123,8 @@ class D394Populator implements DeclarationDataPopulatorInterface
             $declaredSomething = false;
 
             foreach ($invoice->getLines() as $line) {
-                $base = $this->toRon($line->getLineTotal(), $invoice);
-                $vat = $this->toRon($line->getVatAmount(), $invoice);
+                $base = $ron->amount($line->getLineTotal(), $invoice);
+                $vat = $ron->amount($line->getVatAmount(), $invoice);
                 $rate = self::normalizeRate($line->getVatRate());
                 $cat = strtoupper((string) $line->getVatCategoryCode());
                 $isService = $line->getProduct()?->isService() ?? false;
@@ -222,6 +226,8 @@ class D394Populator implements DeclarationDataPopulatorInterface
                 $counts['declared']++;
             }
         }
+
+        $ron->assertComplete();
 
         // PF without an identifier are one row per (tip, cota): the county is the one most of them share
         if ($countyVotes) {
@@ -764,17 +770,6 @@ class D394Populator implements DeclarationDataPopulatorInterface
         }
         krsort($byRate, SORT_NUMERIC);
         return array_values($byRate);
-    }
-
-    /** Line amounts in RON (foreign-currency invoices carry their BNR rate). */
-    private function toRon(?string $amount, Invoice $invoice): string
-    {
-        $amount = $amount ?? '0.00';
-        if ($invoice->getCurrency() === 'RON') {
-            return $amount;
-        }
-        $rate = $invoice->getExchangeRate();
-        return $rate && bccomp($rate, '0', 6) > 0 ? bcmul($amount, $rate, 2) : $amount;
     }
 
     private static function normalizeRate(?string $rate): int

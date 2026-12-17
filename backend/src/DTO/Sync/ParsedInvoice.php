@@ -36,5 +36,7 @@ class ParsedInvoice
         public readonly ?string $prepaidAmount = null,
         /** BT-81, UNCL 4461 (48 = card, 30 = credit transfer, 10 = cash). */
         public readonly ?string $paymentMeansCode = null,
+        /** BT-111: the VAT in lei of a document issued in another currency. */
+        public readonly ?string $vatTotalInLei = null,
     ) {}
 }

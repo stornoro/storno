@@ -6,6 +6,7 @@ use App\Entity\Company;
 use App\Enum\InvoiceDirection;
 use App\Repository\InvoiceRepository;
 use App\Service\Declaration\DeclarationDataPopulatorInterface;
+use App\Service\Declaration\InvoiceRonConverter;
 
 /**
  * Populates D390 (Declaratie recapitulativa VIES) data from invoice records.
@@ -13,7 +14,7 @@ use App\Service\Declaration\DeclarationDataPopulatorInterface;
  * Filters invoices to only those where the partner is in an EU country (not RO).
  * Groups by partner EU country + VAT code.
  * Classifies operation type: L (goods delivery), A (goods acquisition),
- * P (services provided), S (services received).
+ * P (services provided), S (services received). Amounts are in lei, see RonConversion.
  */
 class D390Populator implements DeclarationDataPopulatorInterface
 {
@@ -25,6 +26,7 @@ class D390Populator implements DeclarationDataPopulatorInterface
 
     public function __construct(
         private readonly InvoiceRepository $invoiceRepository,
+        private readonly InvoiceRonConverter $ronConverter,
     ) {}
 
     public function supportsType(string $type): bool
@@ -44,6 +46,7 @@ class D390Populator implements DeclarationDataPopulatorInterface
             'excludeCancelled' => true,
         ]);
 
+        $ron = $this->ronConverter->open();
         $operations = [];
         $totals = ['nrOPI' => 0, 'bazaL' => '0', 'bazaA' => '0', 'bazaP' => '0', 'bazaS' => '0', 'totalBaza' => '0'];
 
@@ -75,7 +78,7 @@ class D390Populator implements DeclarationDataPopulatorInterface
 
             foreach ($invoice->getLines() as $line) {
                 $vatCat = $line->getVatCategoryCode();
-                $lineTotal = $line->getLineTotal();
+                $lineTotal = $ron->amount($line->getLineTotal(), $invoice);
                 $invoiceBase = bcadd($invoiceBase, $lineTotal, 2);
 
                 // K = intra-community goods, AE = reverse charge (often services)
@@ -113,6 +116,8 @@ class D390Populator implements DeclarationDataPopulatorInterface
             $totals[$totalKey] = bcadd($totals[$totalKey], $invoiceBase, 2);
             $totals['totalBaza'] = bcadd($totals['totalBaza'], $invoiceBase, 2);
         }
+
+        $ron->assertComplete();
 
         return [
             'operations' => array_values($operations),

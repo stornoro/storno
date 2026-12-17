@@ -22,6 +22,8 @@ use App\Service\Declaration\Populator\D406Populator;
 use App\Service\Declaration\Saft\SaftPartnerId;
 use App\Service\Declaration\Saft\SaftTaxCodes;
 use App\Service\Declaration\XmlGenerator\D406XmlGenerator;
+use App\Service\Declaration\InvoiceRonConverter;
+use App\Tests\Support\FakeRates;
 use PHPUnit\Framework\TestCase;
 
 class D406PopulatorTest extends TestCase
@@ -185,7 +187,7 @@ class D406PopulatorTest extends TestCase
      * @param Payment[] $payments
      * @param BankAccount[] $bankAccounts
      */
-    private function populate(array $invoices, array $payments = [], ?array $bankAccounts = null, int $year = 2026, int $month = 8, string $period = 'monthly'): array
+    private function populate(array $invoices, array $payments = [], ?array $bankAccounts = null, int $year = 2026, int $month = 8, string $period = 'monthly', array $rates = []): array
     {
         $invoiceRepo = $this->createMock(InvoiceRepository::class);
         $invoiceRepo->method('findForVatReturn')->willReturn($invoices);
@@ -200,7 +202,7 @@ class D406PopulatorTest extends TestCase
         $bankRepo = $this->createMock(BankAccountRepository::class);
         $bankRepo->method('findByCompany')->willReturn($bankAccounts);
 
-        return (new D406Populator($invoiceRepo, $paymentRepo, $bankRepo, null, '2.7.46'))->populate($this->company, $year, $month, $period);
+        return (new D406Populator($invoiceRepo, new InvoiceRonConverter(FakeRates::of($rates)), $paymentRepo, $bankRepo, null, '2.7.46'))->populate($this->company, $year, $month, $period);
     }
 
     /** @return array<string, array<string, string>> lines keyed by "account|side" → amount */

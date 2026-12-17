@@ -23,6 +23,7 @@ use App\Repository\ProductRepository;
 use App\Repository\StripeConnectAccountRepository;
 use App\Service\Anaf\AnafTokenResolver;
 use App\Service\EuVatRateService;
+use App\Service\ExchangeRateService;
 use App\Service\LicenseManager;
 use App\Service\ReverseChargeHelper;
 use App\Validator\UblExtensionsValidator;
@@ -63,6 +64,7 @@ class InvoiceManager
         private readonly EventDispatcherInterface $eventDispatcher,
         private readonly LicenseManager $licenseManager,
         private readonly ProductMatcherInterface $productMatcher,
+        private readonly ExchangeRateService $exchangeRateService,
     ) {}
 
     public function find(string $uuid): ?Invoice
@@ -321,6 +323,8 @@ class InvoiceManager
             throw new \DomainException('Invoice is not editable.');
         }
 
+        $rateBasis = $this->exchangeRateBasis($invoice);
+
         // Update scalar fields
         if (isset($data['issueDate'])) {
             $invoice->setIssueDate(new \DateTime($data['issueDate']));
@@ -469,7 +473,17 @@ class InvoiceManager
         if (isset($data['language'])) {
             $invoice->setLanguage($data['language']);
         }
-        if (isset($data['exchangeRate'])) {
+        if ($invoice->getDirection() === InvoiceDirection::OUTGOING) {
+            if (array_key_exists('exchangeRate', $data)) {
+                $invoice->setExchangeRate($data['exchangeRate']);
+            } elseif ($this->exchangeRateBasis($invoice) !== $rateBasis) {
+                $invoice->setExchangeRate(null); // the stored rate was for another day or currency
+            }
+            // A draft gets its rate when it is issued
+            if ($invoice->getStatus() !== DocumentStatus::DRAFT) {
+                $this->fixExchangeRate($invoice);
+            }
+        } elseif (isset($data['exchangeRate'])) {
             $invoice->setExchangeRate($data['exchangeRate']);
         }
 
@@ -692,6 +706,10 @@ class InvoiceManager
         if (!$series) {
             throw new \DomainException('Nu se poate emite factura fără o serie de document. Creați o serie în setări.');
         }
+
+        // Before the series lock: this may call BNR
+        $this->fixExchangeRate($invoice);
+
         $this->entityManager->wrapInTransaction(function () use ($series, $invoice) {
             $this->entityManager->lock($series, LockMode::PESSIMISTIC_WRITE);
             $this->entityManager->refresh($series);
@@ -771,6 +789,25 @@ class InvoiceManager
         $this->entityManager->flush();
 
         $this->eventDispatcher->dispatch(new InvoiceIssuedEvent($invoice), InvoiceIssuedEvent::NAME);
+    }
+
+    /**
+     * Store the rate of a foreign-currency invoice, so the PDF, the XML and the declarations keep
+     * using the same one. A rate already on the invoice stays. When no rate source answers the
+     * field stays empty and the invoice is issued anyway.
+     */
+    private function fixExchangeRate(Invoice $invoice): void
+    {
+        if (strtoupper($invoice->getCurrency()) === 'RON' || (float) $invoice->getExchangeRate() > 0.0) {
+            return;
+        }
+        $invoice->setExchangeRate($this->exchangeRateService->getInvoiceRate($invoice));
+    }
+
+    /** What the rate of an invoice depends on: the currency and the tax date. */
+    private function exchangeRateBasis(Invoice $invoice): string
+    {
+        return strtoupper($invoice->getCurrency()) . ' ' . ExchangeRateService::taxDate($invoice)->format('Y-m-d');
     }
 
     /**
@@ -952,6 +989,7 @@ class InvoiceManager
         $storno->setCompany($invoice->getCompany());
         $storno->setClient($invoice->getClient());
         $storno->setCurrency($invoice->getCurrency());
+        $storno->setExchangeRate($invoice->getExchangeRate());
         $storno->setSenderName($invoice->getSenderName());
         $storno->setSenderCif($invoice->getSenderCif());
 

@@ -402,6 +402,10 @@
                   <dt class="text-xs text-(--ui-text-muted) flex items-center gap-1"><UIcon name="i-lucide-coins" class="size-3" />{{ $t('invoices.currency') }}</dt>
                   <dd class="font-medium mt-0.5">{{ invoice.currency }}</dd>
                 </div>
+                <div v-if="invoice.currency !== 'RON' && Number(invoice.exchangeRate) > 0">
+                  <dt class="text-xs text-(--ui-text-muted) flex items-center gap-1"><UIcon name="i-lucide-arrow-right-left" class="size-3" />{{ $t('invoices.exchangeRate') }}</dt>
+                  <dd class="font-medium mt-0.5">1 {{ invoice.currency }} = {{ invoice.exchangeRate }} RON</dd>
+                </div>
                 <div>
                   <dt class="text-xs text-(--ui-text-muted) flex items-center gap-1"><UIcon name="i-lucide-wallet" class="size-3" />{{ $t('invoices.balance') }}</dt>
                   <dd class="font-semibold mt-0.5 flex items-center gap-2" :class="Number(invoice.balance) > 0 ? 'text-amber-600' : 'text-green-600'">

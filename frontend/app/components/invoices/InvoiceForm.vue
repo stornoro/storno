@@ -124,9 +124,9 @@
       </div>
 
       <!-- Exchange rate info -->
-      <div v-if="form.currency !== 'RON' && exchangeRates[form.currency]" class="flex items-center gap-2 px-2.5 py-1 rounded-md bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200/50 dark:border-blue-800/30">
+      <div v-if="invoiceRateLabel" class="flex items-center gap-2 px-2.5 py-1 rounded-md bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200/50 dark:border-blue-800/30">
         <UIcon name="i-lucide-info" class="size-3.5 text-blue-500 shrink-0" />
-        <span class="text-xs text-blue-600 dark:text-blue-400">1 {{ form.currency }} = {{ exchangeRates[form.currency]?.toFixed(4) }} RON (BNR {{ defaults?.exchangeRateDate ?? '' }})</span>
+        <span class="text-xs text-blue-600 dark:text-blue-400">{{ invoiceRateLabel }}</span>
       </div>
     </div>
 
@@ -445,9 +445,9 @@
         <span class="text-base font-bold">{{ $t('invoices.total') }}</span>
         <span class="text-lg font-bold">{{ formatMoney(computedTotals.total, form.currency) }}</span>
       </div>
-      <div v-if="form.currency !== 'RON' && exchangeRates[form.currency] && computedTotals.total > 0" class="flex justify-between text-xs text-(--ui-text-muted) pt-1">
+      <div v-if="invoiceRate && computedTotals.total > 0" class="flex justify-between text-xs text-(--ui-text-muted) pt-1">
         <span>{{ $t('invoices.ronEquivalent') }}</span>
-        <span>~ {{ formatMoney(computedTotals.total * (exchangeRates[form.currency] ?? 0), 'RON') }}</span>
+        <span>~ {{ formatMoney(computedTotals.total * invoiceRate, 'RON') }}</span>
       </div>
     </div>
 
@@ -878,6 +878,25 @@ const form = reactive({
   vatIncluded: false,
   lines: [emptyLine()] as LineForm[],
 })
+
+// The rate the backend will store: kept from the saved invoice until its currency or tax date
+// changes, taken from the original on a refund
+const parentInvoice = ref<Invoice | null>(null)
+const taxDate = computed(() => form.taxPointDate && form.taxPointDate < form.issueDate ? form.taxPointDate : form.issueDate)
+const rateTaxDate = computed(() => parentInvoice.value && parentInvoice.value.currency === form.currency ? invoiceTaxDate(parentInvoice.value) : taxDate.value)
+const storedRate = computed(() => {
+  if (props.invoice?.exchangeRate && props.invoice.currency === form.currency && invoiceTaxDate(props.invoice) === taxDate.value) {
+    return props.invoice.exchangeRate
+  }
+  return parentInvoice.value?.currency === form.currency ? parentInvoice.value.exchangeRate : null
+})
+const { invoiceRate, invoiceRateLabel } = useInvoiceRate(() => form.currency, rateTaxDate, storedRate)
+
+function invoiceTaxDate(invoice: Invoice): string {
+  const issued = invoice.issueDate?.split('T')[0] ?? ''
+  const taxPoint = invoice.taxPointDate?.split('T')[0] ?? ''
+  return taxPoint && taxPoint < issued ? taxPoint : issued
+}
 
 // Populate form from existing invoice (edit mode)
 if (props.invoice) {
@@ -1515,6 +1534,7 @@ onMounted(async () => {
     const parent = await invoiceStore.fetchInvoice(props.refundOf)
     if (parent) {
       form.parentDocumentId = parent.id
+      parentInvoice.value = parent
       form.clientId = parent.client?.id || null
       form.currency = parent.currency
       form.language = parent.language || 'ro'

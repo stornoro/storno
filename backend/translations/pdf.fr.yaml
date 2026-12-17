@@ -49,6 +49,13 @@ penalties: 'Penalites'
 penalty_per_day: '%s%% par jour'
 penalty_grace_days: "apres %s jours de grace"
 mentions_title: 'Mentions'
+vat_mention_reverse_charge: 'Autoliquidation'
+vat_mention_margin_travel: 'Régime particulier - Agences de voyages'
+vat_mention_margin_goods: 'Régime particulier - Biens d''occasion, objets d''art, objets de collection ou d''antiquité'
+vat_mention_exempt: 'Exonéré de TVA'
+vat_mention_intra_community: 'Livraison intracommunautaire exonérée de TVA (article 138 de la directive 2006/112/CE)'
+vat_mention_export: 'Exportation hors UE exonérée de TVA (article 146 de la directive 2006/112/CE)'
+vat_mention_not_subject: 'Non soumis à la TVA'
 prepared_by: 'Etabli par'
 sales_agent: 'Agent commercial'
 

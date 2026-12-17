@@ -15,6 +15,8 @@ use App\Repository\DocumentSeriesRepository;
 use App\Repository\InvoiceRepository;
 use App\Service\Declaration\D394\D394Rules;
 use App\Service\Declaration\Populator\D394Populator;
+use App\Service\Declaration\InvoiceRonConverter;
+use App\Tests\Support\FakeRates;
 use PHPUnit\Framework\TestCase;
 
 class D394PopulatorTest extends TestCase
@@ -112,13 +114,13 @@ class D394PopulatorTest extends TestCase
     }
 
     /** @param Invoice[] $invoices */
-    private function populate(array $invoices, int $year = 2026, int $month = 8, string $period = 'monthly', array $series = []): array
+    private function populate(array $invoices, int $year = 2026, int $month = 8, string $period = 'monthly', array $series = [], array $rates = []): array
     {
         $repo = $this->createMock(InvoiceRepository::class);
         $repo->method('findForVatReturn')->willReturn($invoices);
         $seriesRepo = $this->createMock(DocumentSeriesRepository::class);
         $seriesRepo->method('findByCompany')->willReturn($series);
-        return (new D394Populator($repo, $seriesRepo))->populate($this->company, $year, $month, $period);
+        return (new D394Populator($repo, new InvoiceRonConverter(FakeRates::of($rates)), $seriesRepo))->populate($this->company, $year, $month, $period);
     }
 
     private static function row(array $data, string $tip, ?string $cuiP, int $cota = 0): ?array

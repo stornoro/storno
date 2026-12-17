@@ -1353,6 +1353,7 @@ export interface ProformaInvoice {
   number: string
   status: ProformaStatus
   currency: string
+  exchangeRate?: string | null
   language: string
   issueDate: string
   dueDate: string | null

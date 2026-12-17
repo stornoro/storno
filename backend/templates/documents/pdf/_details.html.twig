@@ -61,10 +61,14 @@
 {% endif %}
 
 {# Legal mentions #}
-{% if invoice.mentions is defined and invoice.mentions %}
+{% set ownMentions = invoice.mentions is defined ? invoice.mentions : null %}
+{% if ownMentions or vatMentions|default([]) %}
 <div class="notes">
     <div class="notes-title">{{ 'mentions_title'|trans({}, 'pdf', locale|default('ro')) }}:</div>
-    {{ invoice.mentions }}
+    {% for mention in vatMentions|default([]) %}
+    <div>{{ mention|trans({}, 'pdf', locale|default('ro')) }}</div>
+    {% endfor %}
+    {{ ownMentions }}
 </div>
 {% endif %}
 

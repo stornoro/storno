@@ -6,10 +6,12 @@ use App\Entity\Company;
 use App\Enum\InvoiceDirection;
 use App\Repository\InvoiceRepository;
 use App\Service\Declaration\DeclarationDataPopulatorInterface;
+use App\Service\Declaration\InvoiceRonConverter;
 
 /**
  * Populates D392 (Declaratie informativa operatiuni intracomunitare) — goods only.
  * Similar to D390 but filters to intra-community goods operations only (VAT category K).
+ * Amounts are in lei, see RonConversion.
  */
 class D392Populator implements DeclarationDataPopulatorInterface
 {
@@ -21,6 +23,7 @@ class D392Populator implements DeclarationDataPopulatorInterface
 
     public function __construct(
         private readonly InvoiceRepository $invoiceRepository,
+        private readonly InvoiceRonConverter $ronConverter,
     ) {}
 
     public function supportsType(string $type): bool
@@ -40,6 +43,7 @@ class D392Populator implements DeclarationDataPopulatorInterface
             'excludeCancelled' => true,
         ]);
 
+        $ron = $this->ronConverter->open();
         $operations = [];
         $totals = ['nrOPI' => 0, 'bazaL' => '0', 'bazaA' => '0', 'totalBaza' => '0'];
 
@@ -68,7 +72,7 @@ class D392Populator implements DeclarationDataPopulatorInterface
             $goodsBase = '0';
             foreach ($invoice->getLines() as $line) {
                 if ($line->getVatCategoryCode() === 'K') {
-                    $goodsBase = bcadd($goodsBase, $line->getLineTotal(), 2);
+                    $goodsBase = bcadd($goodsBase, $ron->amount($line->getLineTotal(), $invoice), 2);
                 }
             }
 
@@ -96,6 +100,8 @@ class D392Populator implements DeclarationDataPopulatorInterface
             $totals[$totalKey] = bcadd($totals[$totalKey], $goodsBase, 2);
             $totals['totalBaza'] = bcadd($totals['totalBaza'], $goodsBase, 2);
         }
+
+        $ron->assertComplete();
 
         return [
             'operations' => array_values($operations),

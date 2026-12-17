@@ -8,6 +8,7 @@ use App\Enum\DocumentType;
 use App\Enum\InvoiceTypeCode;
 use App\Service\ExchangeRateService;
 use App\Util\AddressNormalizer;
+use App\Util\VatExemption;
 use Doctrine\ORM\EntityManagerInterface;
 
 class UblXmlGenerator
@@ -710,9 +711,7 @@ class UblXmlGenerator
      */
     private function addTaxTotalInRon(\DOMDocument $dom, \DOMElement $root, Invoice $invoice, array $extensions = []): void
     {
-        $rate = $invoice->getExchangeRate()
-            ? (float) $invoice->getExchangeRate()
-            : $this->exchangeRateService->getRate($invoice->getCurrency());
+        $rate = $this->exchangeRateService->getInvoiceRate($invoice);
 
         if ($rate === null) {
             // Bubble as DomainException so the controller returns 422 instead
@@ -739,7 +738,7 @@ class UblXmlGenerator
             }
         }
 
-        $vatInRon = bcmul($adjustedVat, (string) $rate, 2);
+        $vatInRon = bcmul($adjustedVat, $rate, 2);
         $taxTotalRon = $dom->createElement('cac:TaxTotal');
         $taxAmountRon = $dom->createElement('cbc:TaxAmount', $vatInRon);
         $taxAmountRon->setAttribute('currencyID', 'RON');
@@ -1261,19 +1260,7 @@ class UblXmlGenerator
      */
     private function normalizeVatCategoryCode(string $categoryCode, string $vatRate): string
     {
-        $rate = (float) $vatRate;
-
-        // S (Standard) with 0% → should be Z (Zero rate)
-        if ($categoryCode === 'S' && $rate === 0.0) {
-            return 'Z';
-        }
-
-        // These codes require Percent = 0; if rate > 0, they're likely meant to be S
-        if (in_array($categoryCode, ['Z', 'E', 'AE', 'K', 'G', 'O'], true) && $rate > 0.0) {
-            return 'S';
-        }
-
-        return $categoryCode;
+        return VatExemption::normalizeCategory($categoryCode, $vatRate);
     }
 
     /**

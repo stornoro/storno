@@ -331,6 +331,7 @@ class InvoiceController extends AbstractController
                 $storno->setCompany($invoice->getCompany());
                 $storno->setClient($invoice->getClient());
                 $storno->setCurrency($invoice->getCurrency());
+                $storno->setExchangeRate($invoice->getExchangeRate());
                 $storno->setSenderName($invoice->getSenderName());
                 $storno->setSenderCif($invoice->getSenderCif());
 

@@ -167,6 +167,7 @@ class EFacturaXmlParser
             payableAmount: $payableAmount,
             prepaidAmount: $prepaidAmount,
             paymentMeansCode: $paymentMeansCode,
+            vatTotalInLei: $this->vatTotalInLei($root),
         );
     }
 
@@ -361,6 +362,25 @@ class EFacturaXmlParser
         $rounding = $this->numericOrNull($this->getElementValue($monetaryTotal, self::NS_CBC, 'PayableRoundingAmount'));
 
         return $rounding === null ? $taxInclusive : bcadd($taxInclusive, $rounding, 2);
+    }
+
+    /** The TaxTotal in RON next to the one in the document currency, which a foreign currency invoice must carry (BR-53). */
+    private function vatTotalInLei(\DOMElement $root): ?string
+    {
+        if (strtoupper($this->getElementValue($root, self::NS_CBC, 'DocumentCurrencyCode') ?? 'RON') === 'RON') {
+            return null;
+        }
+        foreach ($root->childNodes as $node) {
+            if (!$node instanceof \DOMElement || $node->localName !== 'TaxTotal') {
+                continue;
+            }
+            $amount = $this->getFirstElement($node, self::NS_CBC, 'TaxAmount');
+            if ($amount !== null && strtoupper($amount->getAttribute('currencyID')) === 'RON') {
+                return $this->numericOrNull($amount->textContent);
+            }
+        }
+
+        return null;
     }
 
     private function numericOrNull(?string $value): ?string

@@ -8,6 +8,8 @@ use App\Enum\InvoiceDirection;
 use App\Repository\BankAccountRepository;
 use App\Repository\InvoiceRepository;
 use App\Service\Declaration\DeclarationDataPopulatorInterface;
+use App\Service\Declaration\InvoiceRonConverter;
+use App\Service\Declaration\RonConversion;
 
 /**
  * Populates D301 (decontul special de TVA) from the company's received invoices.
@@ -25,8 +27,8 @@ use App\Service\Declaration\DeclarationDataPopulatorInterface;
  *  - goods from outside the EU are imports: the VAT is paid in customs, so they stay out.
  *
  * VAT is the standard rate (19 % before 2025-08-01, 21 % after) applied to the RON base; base
- * and VAT are whole lei per row, half up. Foreign-currency invoices carry the invoice's own
- * exchange rate (curs_valutar, 4 decimals); currencies the form does not list are converted
+ * and VAT are whole lei per row, half up. Foreign-currency invoices are converted with the rate
+ * RonConversion gives (curs_valutar, 4 decimals); currencies the form does not list are converted
  * to RON and reported as RON.
  *
  * `rows` holds the header attributes and the section totals (baza1 … tva5, totalPlata_A) under
@@ -47,6 +49,7 @@ class D301Populator implements DeclarationDataPopulatorInterface
 
     public function __construct(
         private readonly InvoiceRepository $invoiceRepository,
+        private readonly InvoiceRonConverter $ronConverter,
         private readonly ?BankAccountRepository $bankAccountRepository = null,
     ) {}
 
@@ -64,7 +67,7 @@ class D301Populator implements DeclarationDataPopulatorInterface
         $counts = ['received' => 0, 'foreign' => 0, 'imports' => 0, 'domestic' => 0];
         $warnings = [];
         $unsupportedCurrencies = [];
-        $missingRates = [];
+        $ron = $this->ronConverter->open();
 
         foreach ($invoices as $invoice) {
             if ($invoice->getDirection() !== InvoiceDirection::INCOMING) {
@@ -91,14 +94,14 @@ class D301Populator implements DeclarationDataPopulatorInterface
             $used = false;
             if (bccomp($goods, '0', 2) > 0) {
                 if ($isEu) {
-                    $sections[] = $this->section($invoice, self::OP_EU_GOODS, $goods, $unsupportedCurrencies, $missingRates);
+                    $sections[] = $this->section($invoice, self::OP_EU_GOODS, $goods, $unsupportedCurrencies, $ron);
                     $used = true;
                 } else {
                     $counts['imports']++;
                 }
             }
             if (bccomp($services, '0', 2) > 0) {
-                $row = $this->section($invoice, self::OP_SERVICES, $services, $unsupportedCurrencies, $missingRates);
+                $row = $this->section($invoice, self::OP_SERVICES, $services, $unsupportedCurrencies, $ron);
                 $sections[] = $row;
                 $supplier = $invoice->getSupplier();
                 if ($isEu && $supplier !== null && ($supplier->isVatPayer() || trim((string) $supplier->getVatCode()) !== '' || trim((string) $supplier->getCif()) !== '')) {
@@ -110,6 +113,8 @@ class D301Populator implements DeclarationDataPopulatorInterface
                 $counts['foreign']++;
             }
         }
+
+        $ron->assertComplete();
 
         usort($sections, static fn (array $a, array $b): int => [(int) $a['tip_operatie'], $a['data_doc_iso'], $a['nr_doc']] <=> [(int) $b['tip_operatie'], $b['data_doc_iso'], $b['nr_doc']]);
 
@@ -138,9 +143,6 @@ class D301Populator implements DeclarationDataPopulatorInterface
         }
         if ($unsupportedCurrencies) {
             $warnings[] = ['code' => 'UNSUPPORTED_CURRENCY', 'message' => sprintf('Moneda %s nu exista in formular; facturile au fost convertite in lei cu cursul facturii.', implode(', ', array_unique($unsupportedCurrencies)))];
-        }
-        if ($missingRates) {
-            $warnings[] = ['code' => 'MISSING_EXCHANGE_RATE', 'message' => sprintf('Facturile %s in valuta nu au curs de schimb; au fost luate la curs 1.', implode(', ', array_unique($missingRates)))];
         }
         if ($counts['imports'] > 0) {
             $warnings[] = ['code' => 'IMPORTS_EXCLUDED', 'message' => sprintf('%d facturi de bunuri din afara UE nu intra in decont (TVA se plateste in vama).', $counts['imports'])];
@@ -173,17 +175,11 @@ class D301Populator implements DeclarationDataPopulatorInterface
      * One row of the payment table. Amounts in the invoice's currency (val_valuta) with the
      * invoice's exchange rate; base and VAT in whole lei.
      */
-    private function section(Invoice $invoice, int $type, string $amount, array &$unsupportedCurrencies, array &$missingRates): array
+    private function section(Invoice $invoice, int $type, string $amount, array &$unsupportedCurrencies, RonConversion $ron): array
     {
         $currency = strtoupper($invoice->getCurrency() ?: 'RON');
-        $rate = $invoice->getExchangeRate();
-        if ($currency === 'RON') {
-            $rate = '1';
-        } elseif ($rate === null || bccomp($rate, '0', 6) <= 0) {
-            $missingRates[] = (string) $invoice->getNumber();
-            $rate = '1';
-        }
-        $ronAmount = bcmul($amount, $rate, 2);
+        $rate = $ron->rate($invoice);
+        $ronAmount = $ron->amount($amount, $invoice);
         if (!in_array($currency, self::CURRENCIES, true)) {
             $unsupportedCurrencies[] = $currency;
             $currency = 'RON';

@@ -18,13 +18,26 @@ class ExchangeRateController extends AbstractController
     ) {}
 
     /**
-     * Get all BNR exchange rates.
+     * Get all BNR exchange rates: the latest ones, or with ?date=YYYY-MM-DD the ones an invoice
+     * with that tax date uses (the last published before it).
      */
     #[Route('', methods: ['GET'])]
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
+        $date = (string) $request->query->get('date', '');
+        $day = null;
+        if ($date !== '') {
+            $day = \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+            if ($day === false || $day->format('Y-m-d') !== $date) {
+                return $this->json(['error' => 'date must be YYYY-MM-DD.'], Response::HTTP_BAD_REQUEST);
+            }
+        }
+
         try {
-            $data = $this->exchangeRateService->getRates();
+            $data = $day !== null ? $this->exchangeRateService->getRatesValidOn($day) : $this->exchangeRateService->getRates();
+            if ($data === null) {
+                return $this->json(['error' => 'No exchange rates available for this date.'], Response::HTTP_SERVICE_UNAVAILABLE);
+            }
 
             // Flatten for easier consumption: { EUR: 4.9750, USD: 4.5600, ... }
             $flat = [];

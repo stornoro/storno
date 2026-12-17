@@ -14,6 +14,7 @@ use App\Repository\PdfTemplateConfigRepository;
 use App\Service\EuVatRateService;
 use App\Service\ExchangeRateService;
 use App\Service\Storage\OrganizationStorageResolver;
+use App\Util\VatExemption;
 use Knp\Snappy\Pdf;
 use League\Flysystem\FilesystemOperator;
 use Psr\Log\LoggerInterface;
@@ -86,7 +87,8 @@ class DocumentPdfService
             'config' => $config,
             'logoDataUri' => $this->resolveLogoDataUri($invoice->getCompany(), $config),
             'locale' => $invoice->getLanguage(),
-        ], $this->computeVatInRon($invoice->getCurrency(), $invoice->getVatTotal(), $invoice->getExchangeRate())));
+            'vatMentions' => $this->vatMentions($invoice, $config),
+        ], $this->computeVatInRon($invoice->getCurrency(), $invoice->getVatTotal(), $this->exchangeRateService->getInvoiceRate($invoice))));
 
         return $this->convertToPdf($html);
     }
@@ -104,7 +106,8 @@ class DocumentPdfService
             'config' => $config,
             'logoDataUri' => $this->resolveLogoDataUri($proforma->getCompany(), $config),
             'locale' => $proforma->getLanguage(),
-        ], $this->computeVatInRon($proforma->getCurrency(), $proforma->getVatTotal(), $proforma->getExchangeRate())));
+            'vatMentions' => $this->vatMentions($proforma, $config),
+        ], $this->computeVatInRon($proforma->getCurrency(), $proforma->getVatTotal(), $this->proformaRate($proforma))));
 
         return $this->convertToPdf($html);
     }
@@ -351,7 +354,8 @@ class DocumentPdfService
      * can satisfy Cod Fiscal art. 319 alin. (20) lit. j (VAT amount must be
      * shown in lei). Mirrors the rate resolution used by the ANAF UBL XML
      * (UblXmlGenerator::addTaxTotalInRon): the rate stored on the document wins,
-     * otherwise the live/last-good BNR rate. Uses bcmul on the raw VAT total —
+     * otherwise the rate valid on the document date, so a PDF downloaded later
+     * shows the same amount. Uses bcmul on the raw VAT total —
      * the same value shown on the PDF in document currency — so the lei figure
      * is internally consistent with the displayed EUR/USD VAT and matches the
      * XML TaxAmount(RON) for the common (no document-level allowance) case.
@@ -367,11 +371,8 @@ class DocumentPdfService
             return [];
         }
 
-        $rate = $exchangeRate !== null && $exchangeRate !== ''
-            ? (float) $exchangeRate
-            : $this->exchangeRateService->getRate($currency);
-
-        if ($rate === null || $rate <= 0) {
+        $rate = (float) $exchangeRate;
+        if ($rate <= 0) {
             return [];
         }
 
@@ -381,6 +382,36 @@ class DocumentPdfService
             // Twig template formats the separator for the document locale.
             'vatInRonRate' => number_format($rate, 4, '.', ''),
         ];
+    }
+
+    private function proformaRate(ProformaInvoice $proforma): ?string
+    {
+        if ((float) $proforma->getExchangeRate() > 0.0) {
+            return $proforma->getExchangeRate();
+        }
+        $rate = $this->exchangeRateService->getRateValidOn($proforma->getCurrency(), $proforma->getIssueDate() ?? new \DateTimeImmutable('today'));
+
+        return $rate !== null ? number_format($rate, 4, '.', '') : null;
+    }
+
+    /**
+     * The VAT mentions the document must carry (Codul fiscal art. 319 alin. (20) lit. l)-o)), as
+     * keys of the `pdf` translation domain. A mention already printed from the notes or the legal
+     * mentions is left out.
+     *
+     * @return list<string>
+     */
+    private function vatMentions(Invoice|ProformaInvoice $document, PdfTemplateConfig $config): array
+    {
+        $printed = (string) $document->getMentions();
+        if ((bool) ($config->getLabelOverrides()['notes']['visible'] ?? true)) {
+            $printed .= "\n" . ($document->getNotes() ?: $config->getDefaultNotes());
+        }
+
+        return array_values(array_filter(
+            VatExemption::mentions($document->getLines(), $document->getInvoiceTypeCode()),
+            static fn (string $mention): bool => !VatExemption::isMentionedIn($mention, $printed),
+        ));
     }
 
     public function isOutgoingInvoice(Invoice $invoice): bool

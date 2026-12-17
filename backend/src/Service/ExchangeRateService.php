@@ -2,12 +2,14 @@
 
 namespace App\Service;
 
+use App\Entity\Invoice;
 use App\Service\Cache\CompanyStatsCache;
 use Doctrine\DBAL\Connection;
 use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Contracts\Cache\CacheInterface;
 use Symfony\Contracts\Cache\ItemInterface;
+use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 class ExchangeRateService
@@ -21,6 +23,9 @@ class ExchangeRateService
     private const STALE_RETRY_TTL = 600; // 10min retry window when serving fallback / empty
     private const FAILURE_NOTIFICATION_TTL = 86400; // dedupe critical warning to once per day
     private const ECB_URL = 'https://data-api.ecb.europa.eu/service/data/EXR/D.%s.EUR.SP00.A';
+    private const VALID_ON_MAX_GAP_DAYS = 7; // longest pause between two BNR publications the fallback accepts
+    private const DOWN_RETRY_SECONDS = 60; // a source that does not answer is skipped this long, so a batch does not wait on every day
+    private const DOCUMENT_RATE_MAX_DEVIATION = 0.05; // a supplier's own rate further than this from the official one is an error in the document
     private const ECB_WINDOW_DAYS = 7; // publication gap the dated lookup bridges (weekends, holidays)
 
     /**
@@ -28,6 +33,15 @@ class ExchangeRateService
      * TTL only bounds writes that bypass the ORM.
      */
     private const STATS_TTL = 600;
+
+    /** @var array{key: string, days: array<string, array<string, array{value: float, multiplier: int}>>}|null last yearly BNR file read */
+    private ?array $bnrYear = null;
+
+    /** @var array<string, float> rates of days that have begun, by "currency@day"; they never change */
+    private array $ratesValidOn = [];
+
+    /** @var array<string, int> when to ask a rate source again after it did not answer, by source */
+    private array $downUntil = [];
 
     public function __construct(
         private readonly HttpClientInterface $httpClient,
@@ -158,6 +172,195 @@ class ExchangeRateService
         $rate = $currency === 'EUR' ? $table['RON'][$picked] : $table['RON'][$picked] / $table[$currency][$picked];
 
         return ['rate' => round($rate, 6), 'date' => $picked];
+    }
+
+    /**
+     * The BNR rates that apply to an operation dated $day: the last ones published before that day.
+     *
+     * Codul fiscal art. 290 alin. (2) asks for the last rate BNR communicated, valid on the day the
+     * VAT becomes chargeable. Norme metodologice pct. 35 alin. (1) defines it as the rate
+     * communicated the day before. The rate BNR publishes on $day, around 13:00, is for the next day.
+     *
+     * @return array{date: string, rates: array<string, array{value: float, multiplier: int}>}|null
+     */
+    public function getRatesValidOn(\DateTimeInterface $day): ?array
+    {
+        $target = $day->format('Y-m-d');
+        $year = (int) $day->format('Y');
+
+        return $this->cache->get('bnr_rates_valid_on_' . $target, function (ItemInterface $item) use ($target, $year): ?array {
+            foreach ([$year, $year - 1] as $y) { // the first days of January use a December publication
+                $days = $this->bnrDaysOfYear($y);
+                if ($days === null) {
+                    break;
+                }
+                $earlier = array_filter(array_keys($days), static fn (string $date): bool => $date < $target);
+                if ($earlier !== []) {
+                    $date = max($earlier);
+                    // For a day that has begun, nothing published later can change the answer.
+                    $item->expiresAfter($target <= date('Y-m-d') ? self::LAST_GOOD_TTL : self::STALE_RETRY_TTL);
+
+                    return ['date' => $date, 'rates' => $days[$date]];
+                }
+            }
+            $item->expiresAfter(self::STALE_RETRY_TTL);
+
+            return null;
+        });
+    }
+
+    /**
+     * RON per unit of $currency for an operation dated $day, see getRatesValidOn(). When BNR's
+     * yearly file is unavailable: the cached daily rates if they were published before $day, then
+     * the ECB rate of the previous day, which art. 290 alin. (2) accepts as well. Null when no
+     * source answers. Never throws.
+     */
+    public function getRateValidOn(string $currency, \DateTimeInterface $day): ?float
+    {
+        $currency = strtoupper($currency);
+        if ($currency === 'RON') {
+            return 1.0;
+        }
+        $day = \DateTimeImmutable::createFromInterface($day)->setTime(0, 0);
+        $key = $currency . '@' . $day->format('Y-m-d');
+        if (isset($this->ratesValidOn[$key])) {
+            return $this->ratesValidOn[$key];
+        }
+
+        try {
+            $rate = $this->getRatesValidOn($day)['rates'][$currency] ?? null;
+            if ($rate !== null && $day->format('Y-m-d') <= date('Y-m-d')) {
+                return $this->ratesValidOn[$key] = $rate['value'] / $rate['multiplier'];
+            }
+            if ($rate === null) {
+                $daily = $this->getRates();
+                $oldest = $day->modify('-' . self::VALID_ON_MAX_GAP_DAYS . ' days')->format('Y-m-d');
+                if ($daily['date'] < $day->format('Y-m-d') && $daily['date'] >= $oldest) {
+                    $rate = $daily['rates'][$currency] ?? null;
+                }
+            }
+            if ($rate !== null) {
+                return $rate['value'] / $rate['multiplier'];
+            }
+
+            return $this->getRateForDate($currency, $day->modify('-1 day'))['rate'] ?? null;
+        } catch (\Throwable $e) {
+            $this->logger->error('[BNR] No rate for {currency} on {day}', [
+                'currency' => $currency,
+                'day' => $day->format('Y-m-d'),
+                'error' => $e->getMessage(),
+            ]);
+
+            return null;
+        }
+    }
+
+    /**
+     * The exchange rate of an invoice, with the 4 decimals the invoice stores: the rate stored on
+     * it, otherwise the one valid on its tax date. A storno reverses the lei amounts of the
+     * original, so it takes the original's rate. Null for RON and when no source answers.
+     */
+    public function getInvoiceRate(Invoice $invoice): ?string
+    {
+        $currency = strtoupper($invoice->getCurrency());
+        if ($currency === 'RON') {
+            return null;
+        }
+        if ((float) $invoice->getExchangeRate() > 0.0) {
+            return $invoice->getExchangeRate(); // before the original is loaded from the database
+        }
+        $parent = $invoice->getParentDocument();
+        $sources = $parent !== null && strtoupper($parent->getCurrency()) === $currency ? [$invoice, $parent] : [$invoice];
+        foreach ($sources as $source) {
+            if ((float) $source->getExchangeRate() > 0.0) {
+                return $source->getExchangeRate();
+            }
+        }
+        $rate = $this->getRateValidOn($currency, self::taxDate(end($sources)));
+
+        return $rate !== null ? number_format($rate, 4, '.', '') : null;
+    }
+
+    /**
+     * The rate of a received document that states its VAT both in its own currency and in lei.
+     * The supplier's amounts win over the rate valid on $day, with two exceptions: when that rate
+     * gives the same lei amount it is returned, because it has no rounding error, and when the
+     * document is more than 5% away from it the document is wrong (often the same number in both
+     * currencies). Null when there is no rate to compare with.
+     */
+    public function getDocumentRate(string $currency, \DateTimeInterface $day, string $vat, string $vatInLei): ?string
+    {
+        $dated = $this->getRateValidOn($currency, $day);
+        if ($dated === null) {
+            return null;
+        }
+        $implied = (float) $vat !== 0.0 ? (float) $vatInLei / (float) $vat : 0.0;
+        if ($implied <= 0.0
+            || abs((float) $vat * $dated - (float) $vatInLei) <= 0.02
+            || abs($implied / $dated - 1) > self::DOCUMENT_RATE_MAX_DEVIATION
+        ) {
+            $implied = $dated;
+        }
+
+        return number_format($implied, 4, '.', '');
+    }
+
+    /**
+     * The day VAT becomes chargeable as far as the invoice tells: the tax point date when the goods
+     * or services came before the invoice, otherwise the issue date.
+     */
+    public static function taxDate(Invoice $invoice): \DateTimeInterface
+    {
+        $issued = $invoice->getIssueDate() ?? new \DateTimeImmutable('today');
+        $taxPoint = $invoice->getTaxPointDate();
+
+        return $taxPoint !== null && $taxPoint < $issued ? $taxPoint : $issued;
+    }
+
+    /**
+     * Every publication of a year from BNR's yearly file, by day. Only the last file read stays in
+     * memory, so a batch of invoices with different dates downloads it once.
+     *
+     * @return array<string, array<string, array{value: float, multiplier: int}>>|null
+     */
+    private function bnrDaysOfYear(int $year): ?array
+    {
+        $key = $year . '@' . date('Y-m-d');
+        if (($this->bnrYear['key'] ?? null) === $key) {
+            return $this->bnrYear['days'];
+        }
+        if (($this->downUntil[$key] ?? 0) > time()) {
+            return null;
+        }
+        try {
+            $response = $this->httpClient->request('GET', sprintf(self::BNR_YEAR_URL, $year), [
+                'timeout' => 5,
+                'max_duration' => 10,
+                'verify_peer' => false,
+                'verify_host' => false,
+            ]);
+            $xml = new \SimpleXMLElement($response->getContent());
+        } catch (\Throwable $e) {
+            $this->downUntil[$key] = time() + self::DOWN_RETRY_SECONDS;
+            $this->logger->error('[BNR] Failed to load the yearly exchange rates', ['year' => $year, 'error' => $e->getMessage()]);
+
+            return null;
+        }
+
+        $days = [];
+        foreach ($xml->Body->Cube as $cube) {
+            foreach ($cube->children() as $rate) {
+                if ((float) $rate > 0.0) {
+                    $days[(string) $cube['date']][(string) $rate['currency']] = [
+                        'value' => (float) $rate,
+                        'multiplier' => max(1, (int) ($rate['multiplier'] ?? 1)),
+                    ];
+                }
+            }
+        }
+        $this->bnrYear = ['key' => $key, 'days' => $days];
+
+        return $days;
     }
 
     /**
@@ -304,6 +507,10 @@ class ExchangeRateService
 
         return $this->cache->get($key, function (ItemInterface $item) use ($series, $start, $end, $immutable): ?array {
             $item->expiresAfter($immutable ? self::LAST_GOOD_TTL : 3600);
+            if (($this->downUntil['ecb'] ?? 0) > time()) {
+                $item->expiresAfter(self::DOWN_RETRY_SECONDS);
+                return null;
+            }
             try {
                 $response = $this->httpClient->request('GET', sprintf(self::ECB_URL, implode('+', $series)), [
                     'timeout' => 10,
@@ -311,6 +518,9 @@ class ExchangeRateService
                 ]);
                 $csv = $response->getContent();
             } catch (\Throwable $e) {
+                if ($e instanceof TransportExceptionInterface) {
+                    $this->downUntil['ecb'] = time() + self::DOWN_RETRY_SECONDS;
+                }
                 $this->logger->error('[ECB] Failed to load reference rates', ['error' => $e->getMessage()]);
                 $item->expiresAfter(self::STALE_RETRY_TTL);
                 return null;

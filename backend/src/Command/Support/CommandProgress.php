@@ -2,6 +2,7 @@
 
 namespace App\Command\Support;
 
+use Symfony\Component\Console\Helper\Helper;
 use Symfony\Component\Console\Helper\ProgressBar;
 use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -18,6 +19,7 @@ final class CommandProgress
     private OutputInterface $err;
     private ?ProgressBar $bar = null;
     private int $done = 0;
+    private int $startedAt;
     private int $lastLineAt;
     /** @var array<string, int> */
     private array $counters = [];
@@ -25,7 +27,7 @@ final class CommandProgress
     public function __construct(OutputInterface $output, private readonly string $label, private readonly ?int $total = null)
     {
         $this->err = $output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output;
-        $this->lastLineAt = time();
+        $this->startedAt = $this->lastLineAt = time();
     }
 
     /** One-line summary of what the command is about to do, written at once. */
@@ -36,7 +38,7 @@ final class CommandProgress
         if ($this->isTerminal()) {
             $this->bar = new ProgressBar($this->err, $this->total ?? 0);
             $this->bar->setFormat($this->total !== null
-                ? ' %current%/%max% [%bar%] %percent:3s%% %elapsed:6s%/%estimated:-6s% %message%'
+                ? ' %current%/%max% [%bar%] %percent:3s%% %elapsed:6s%, ETA %remaining:-6s% %message%'
                 : ' %current% [%bar%] %elapsed:6s% %message%');
             $this->bar->setMessage('');
             $this->bar->start();
@@ -83,7 +85,16 @@ final class CommandProgress
 
     private function line(): string
     {
-        return sprintf('[%s] %d%s %s', $this->label, $this->done, $this->total !== null ? '/' . $this->total : '', $this->counterText());
+        return sprintf('[%s] %d%s%s %s', $this->label, $this->done, $this->total !== null ? '/' . $this->total : '', $this->eta(), $this->counterText());
+    }
+
+    private function eta(): string
+    {
+        if ($this->total === null || $this->done === 0 || $this->done >= $this->total) {
+            return '';
+        }
+
+        return ' ETA ' . Helper::formatTime((int) round((time() - $this->startedAt) / $this->done * ($this->total - $this->done)), 2);
     }
 
     private function counterText(): string

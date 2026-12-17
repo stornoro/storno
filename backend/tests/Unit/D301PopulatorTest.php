@@ -13,6 +13,8 @@ use App\Enum\InvoiceDirection;
 use App\Repository\InvoiceRepository;
 use App\Service\Declaration\Populator\D301Populator;
 use App\Service\Declaration\XmlGenerator\D301XmlGenerator;
+use App\Service\Declaration\InvoiceRonConverter;
+use App\Tests\Support\FakeRates;
 use PHPUnit\Framework\TestCase;
 
 class D301PopulatorTest extends TestCase
@@ -67,11 +69,11 @@ class D301PopulatorTest extends TestCase
     }
 
     /** @param Invoice[] $invoices */
-    private function populate(array $invoices, int $year = 2026, int $month = 2): array
+    private function populate(array $invoices, int $year = 2026, int $month = 2, array $rates = []): array
     {
         $repo = $this->createMock(InvoiceRepository::class);
         $repo->method('findForVatReturn')->willReturn($invoices);
-        return (new D301Populator($repo))->populate($this->company, $year, $month, 'monthly');
+        return (new D301Populator($repo, new InvoiceRonConverter(FakeRates::of($rates))))->populate($this->company, $year, $month, 'monthly');
     }
 
     public function testEuGoodsAndServicesLandInSections1And4WithThe41SubTotal(): void

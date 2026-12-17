@@ -18,6 +18,8 @@ use App\Repository\InvoiceRepository;
 use App\Repository\PaymentRepository;
 use App\Service\Declaration\D394\D394Rules;
 use App\Service\Declaration\DeclarationDataPopulatorInterface;
+use App\Service\Declaration\InvoiceRonConverter;
+use App\Service\Declaration\RonConversion;
 use App\Service\Declaration\Saft\SaftAccountMapping;
 use App\Service\Declaration\Saft\SaftPartnerId;
 use App\Service\Declaration\Saft\SaftTaxCodes;
@@ -38,7 +40,7 @@ use App\Service\Declaration\Saft\SaftTaxCodes;
  * - SourceDocuments: every sales invoice, purchase invoice and payment with its lines.
  *
  * Amounts are in RON, two decimals; foreign-currency documents keep their currency amount
- * and the invoice's exchange rate. What Storno does not keep (opening balances, journal
+ * and the exchange rate RonConversion gives. What Storno does not keep (opening balances, journal
  * entries without a document, stock, fixed assets) is reported in `warnings` so an
  * accountant knows what to add; the file still validates.
  *
@@ -53,6 +55,7 @@ class D406Populator implements DeclarationDataPopulatorInterface
 
     public function __construct(
         private readonly InvoiceRepository $invoiceRepository,
+        private readonly InvoiceRonConverter $ronConverter,
         private readonly PaymentRepository $paymentRepository,
         private readonly BankAccountRepository $bankAccountRepository,
         private readonly ?CashMovementRepository $cashMovementRepository = null,
@@ -96,6 +99,7 @@ class D406Populator implements DeclarationDataPopulatorInterface
         $payments = [];
 
         $invoices = $this->invoiceRepository->findForVatReturn($company, $from, $to);
+        $ron = $this->ronConverter->open();
         $n = 0;
         foreach ($invoices as $invoice) {
             $direction = $invoice->getDirection();
@@ -110,7 +114,7 @@ class D406Populator implements DeclarationDataPopulatorInterface
                 continue;
             }
             $n++;
-            $document = $this->invoiceDocument($invoice, $isSale, $partner, $registeredForVat, $vatOnCollection, $from, $to, $n, $counts, $taxCodes, $uoms, $products);
+            $document = $this->invoiceDocument($invoice, $isSale, $partner, $registeredForVat, $vatOnCollection, $from, $to, $n, $ron, $counts, $taxCodes, $uoms, $products);
             if ($isSale) {
                 $salesInvoices[] = $document;
                 $this->addPartner($customers, $partner, SaftAccountMapping::CUSTOMERS);
@@ -139,7 +143,7 @@ class D406Populator implements DeclarationDataPopulatorInterface
                     continue;
                 }
                 $n++;
-                $document = $this->paymentDocument($payment, $invoice, $isSale, $partner, $from, $to, $n, $warnings);
+                $document = $this->paymentDocument($payment, $invoice, $isSale, $partner, $from, $to, $n, $ron);
                 $payments[] = $document;
                 if ($isSale) {
                     $this->addPartner($customers, $partner, SaftAccountMapping::CUSTOMERS);
@@ -153,6 +157,8 @@ class D406Populator implements DeclarationDataPopulatorInterface
                 $journals[$document['cash'] ? 'cash' : 'bank']['transactions'][] = $this->paymentTransaction($document, $isSale, $accounts);
             }
         }
+
+        $ron->assertComplete();
 
         // The "no tax" pair is what every ledger / payment line without VAT carries
         $noneKey = SaftTaxCodes::TAX_TYPE_NONE . '|' . SaftTaxCodes::TAX_CODE_NONE;
@@ -474,10 +480,10 @@ class D406Populator implements DeclarationDataPopulatorInterface
      * @param array<string, string> $uoms
      * @param array<string, array<string, mixed>> $products
      */
-    private function invoiceDocument(Invoice $invoice, bool $isSale, array $partner, bool $registeredForVat, bool $vatOnCollection, \DateTimeImmutable $from, \DateTimeImmutable $to, int $n, array &$counts, array &$taxCodes, array &$uoms, array &$products): array
+    private function invoiceDocument(Invoice $invoice, bool $isSale, array $partner, bool $registeredForVat, bool $vatOnCollection, \DateTimeImmutable $from, \DateTimeImmutable $to, int $n, RonConversion $ron, array &$counts, array &$taxCodes, array &$uoms, array &$products): array
     {
         $currency = strtoupper((string) ($invoice->getCurrency() ?: 'RON'));
-        $rate = $this->exchangeRate($invoice);
+        $rate = $ron->rate($invoice);
         $issueDate = $invoice->getIssueDate() ? \DateTimeImmutable::createFromInterface($invoice->getIssueDate()) : $from;
         $postingDate = $isSale ? $issueDate : ($invoice->getCreatedAt() ? \DateTimeImmutable::createFromInterface($invoice->getCreatedAt()) : $issueDate);
         $postingDate = $this->clamp($postingDate, $from, $to);
@@ -524,8 +530,8 @@ class D406Populator implements DeclarationDataPopulatorInterface
             // a company not registered for VAT books the purchase gross: the VAT is part of the expense
             $bookedNet = (!$isSale && !$registeredForVat) ? bcadd($lineNet, $lineVat, 2) : $lineNet;
             $bookedVat = (!$isSale && !$registeredForVat) ? '0.00' : $lineVat;
-            $netRon = $this->toRon($bookedNet, $rate);
-            $vatRon = $this->toRon($bookedVat, $rate);
+            $netRon = RonConversion::convert($bookedNet, $rate);
+            $vatRon = RonConversion::convert($bookedVat, $rate);
 
             $uom = SaftTaxCodes::unitCode($line->getUnitOfMeasure());
             $uoms[$uom] = SaftTaxCodes::unitDescription($uom);
@@ -548,7 +554,7 @@ class D406Populator implements DeclarationDataPopulatorInterface
             }
 
             $quantity = $this->quantity($line->getQuantity());
-            $unitPrice = $this->toRon($this->money($line->getUnitPrice()), $rate);
+            $unitPrice = RonConversion::convert($this->money($line->getUnitPrice()), $rate);
             $side = $isSale ? 'C' : 'D';
             if (bccomp($bookedNet, '0', 2) < 0) {
                 $side = $side === 'C' ? 'D' : 'C';
@@ -735,16 +741,18 @@ class D406Populator implements DeclarationDataPopulatorInterface
      * A payment as the Payments section wants it.
      *
      * @param array{id: ?string, name: string, city: string, country: string} $partner
-     * @param list<array{code: string, message: string}> $warnings
      */
-    private function paymentDocument(Payment $payment, Invoice $invoice, bool $isSale, array $partner, \DateTimeImmutable $from, \DateTimeImmutable $to, int $n, array &$warnings): array
+    private function paymentDocument(Payment $payment, Invoice $invoice, bool $isSale, array $partner, \DateTimeImmutable $from, \DateTimeImmutable $to, int $n, RonConversion $ron): array
     {
         $method = strtolower((string) $payment->getPaymentMethod());
         $cash = $method === 'cash';
         $currency = strtoupper((string) ($payment->getCurrency() ?: $invoice->getCurrency() ?: 'RON'));
-        $rate = $currency === 'RON' ? '1.0000' : $this->exchangeRate($invoice);
+        $invoiceCurrency = strtoupper((string) ($invoice->getCurrency() ?: 'RON'));
+        $rate = $currency === $invoiceCurrency
+            ? $ron->rate($invoice)
+            : $ron->rateOn($currency, $payment->getPaymentDate() ?? $from, $invoice->getNumber());
         $amountCurrency = $this->money($payment->getAmount());
-        $amountRon = $this->toRon($amountCurrency, $rate);
+        $amountRon = RonConversion::convert($amountCurrency, $rate);
         $date = $payment->getPaymentDate() ? \DateTimeImmutable::createFromInterface($payment->getPaymentDate()) : $from;
         $date = $this->clamp($date, $from, $to);
         $invoiceNo = trim((string) $invoice->getNumber());
@@ -919,31 +927,6 @@ class D406Populator implements DeclarationDataPopulatorInterface
         }
 
         return $rows;
-    }
-
-    private function exchangeRate(Invoice $invoice): string
-    {
-        if (strtoupper((string) $invoice->getCurrency()) === 'RON' || !$invoice->getCurrency()) {
-            return '1.0000';
-        }
-        $rate = (string) ($invoice->getExchangeRate() ?? '');
-        if ($rate === '' || bccomp($rate, '0', 6) <= 0) {
-            return '1.0000';
-        }
-
-        return bcadd($rate, '0', 4);
-    }
-
-    /** Converts to RON at the document's rate, rounded half away from zero (bcmul truncates). */
-    private function toRon(string $amount, string $rate): string
-    {
-        if (bccomp($rate, '1.0000', 4) === 0) {
-            return $amount;
-        }
-        $exact = bcmul($amount, $rate, 6);
-        $half = bccomp($exact, '0', 6) < 0 ? '-0.005' : '0.005';
-
-        return bcadd($exact, $half, 2);
     }
 
     private function money(string|float|int|null $amount): string
