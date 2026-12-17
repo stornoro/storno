@@ -82,13 +82,14 @@ class TelemetryInstanceTest extends ApiTestCase
 
     public function testNothingElseIsStored(): void
     {
-        $body = $this->validBody() + ['hostname' => 'example.test', 'licenseKey' => 'abc', 'extra' => ['a' => 1]];
+        $body = $this->validBody() + ['hostname' => 'example.test', 'licenseKey' => 'zz-license-zz', 'extra' => ['a' => 1]];
         $this->post($body);
         $this->assertResponseStatusCodeSame(202);
 
         $dump = json_encode($this->db()->fetchAllAssociative('SELECT * FROM telemetry_instance WHERE instance_id = ?', [$body['instanceId']]));
         $dump .= json_encode($this->db()->fetchAllAssociative('SELECT * FROM telemetry_instance_day WHERE instance_id = ?', [$body['instanceId']]));
-        foreach (['example.test', 'abc', 'hostname', 'licenseKey', 'extra', '127.0.0.1'] as $needle) {
+        // The license value holds letters outside 0-9a-f, so a random UUID in the dump can never contain it.
+        foreach (['example.test', 'zz-license-zz', 'hostname', 'licenseKey', 'extra', '127.0.0.1'] as $needle) {
             $this->assertStringNotContainsString($needle, $dump);
         }
     }
