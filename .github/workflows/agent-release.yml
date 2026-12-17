@@ -76,7 +76,9 @@ jobs:
 
       - name: Build binary
         working-directory: agent
-        run: npx pkg build/agent.cjs --targets ${{ matrix.pkg-target }} --output build/storno-agent-${{ matrix.target }}
+        # pkg.config.json lists the files the binary carries (icons, the signing panel). Without
+        # --config pkg includes none of them.
+        run: npx pkg build/agent.cjs --config pkg.config.json --targets ${{ matrix.pkg-target }} --output build/storno-agent-${{ matrix.target }}
 
       - name: Create macOS .app bundle
         if: startsWith(matrix.target, 'macos-')

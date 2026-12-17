@@ -19,6 +19,7 @@ import { signHashPkcs11 } from './linux-signer.js';
 import type { AgentConfig } from '../config.js';
 import { resolvePkcs11Toolchain } from '../utils/toolchain.js';
 import { isPkcs11CertificateId } from '../certificates/discovery.js';
+import { preparePdf, type PrepareOptions } from './pdf-prepare.js';
 
 const SIGNATURE_PLACEHOLDER_LENGTH = 16384; // 16KB for CMS signature — large enough for cert chain
 
@@ -79,6 +80,28 @@ export async function signPdf(
       try { unlinkSync(f); } catch { /* ignore */ }
     }
   }
+}
+
+/** Produces the detached CMS signature over the given bytes. Tests pass their own. */
+export type CmsSigner = (data: Buffer) => Promise<Buffer>;
+
+/**
+ * Sign a document the user brought (any PDF producer, any page layout), with
+ * the signature box placed where they chose. Unlike signPdf it reads the file
+ * with a real parser, see pdf-prepare.ts.
+ */
+export async function signPdfDocument(
+  pdfBuffer: Buffer,
+  certificateId: string,
+  pin: string | undefined,
+  config: AgentConfig,
+  options: PrepareOptions & { signer?: CmsSigner } = {},
+): Promise<Buffer> {
+  const { signer, ...prepareOptions } = options;
+  const { preparedPdf, byteRange, placeholderOffset } = await preparePdf(pdfBuffer, prepareOptions);
+  const data = computeByteRangeData(preparedPdf, byteRange);
+  const signature = signer ? await signer(data) : await platformSign(data, certificateId, pin, config);
+  return embedSignature(preparedPdf, signature, placeholderOffset);
 }
 
 /**

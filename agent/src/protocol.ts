@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
+import { removeQuickAction } from './integration/macos-quick-action.js';
 
 const SCHEME = 'storno-agent';
 
@@ -36,10 +37,15 @@ export interface BinaryCommand {
 
 /** Build the shell exec line: standalone binary or "node <script>" */
 function execLine(cmd: BinaryCommand, args: string): string {
+  return `${launchCommand(cmd)} ${args}`;
+}
+
+/** The quoted command that runs this agent, without arguments. */
+export function launchCommand(cmd: BinaryCommand): string {
   if (cmd.isPkg) {
-    return `"${cmd.execPath}" ${args}`;
+    return `"${cmd.execPath}"`;
   }
-  return `"${process.execPath}" "${cmd.execPath}" ${args}`;
+  return `"${process.execPath}" "${cmd.execPath}"`;
 }
 
 function registerMacOS(cmd: BinaryCommand): void {
@@ -146,6 +152,9 @@ export function registerProtocol(cmd: BinaryCommand): void {
   const platform = process.platform;
 
   if (platform === 'darwin') {
+    // Earlier builds installed an Automator workflow for the right-click entry. The service
+    // of the menu bar helper replaces it, so the old one goes, or the menu would show two.
+    try { removeQuickAction(); } catch { /* nothing to remove */ }
     registerMacOS(cmd);
   } else if (platform === 'win32') {
     registerWindows(cmd);

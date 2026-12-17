@@ -7,6 +7,11 @@ import { discoverCertificates } from './certificates/discovery.js';
 import { resolvePkcs11Toolchain } from './utils/toolchain.js';
 import { registerProtocol } from './protocol.js';
 import { resolve } from 'node:path';
+import { runSign, SIGN_USAGE } from './cli/sign.js';
+import { startMenuBar } from './integration/menubar.js';
+
+declare const __VERSION__: string;
+const VERSION = typeof __VERSION__ !== 'undefined' ? __VERSION__ : 'dev';
 
 /** Resolve how to launch this binary. */
 function resolveBinaryCommand(): { isPkg: boolean; execPath: string } {
@@ -31,6 +36,7 @@ async function main() {
         // Best-effort — don't block startup
       }
       startServer();
+      startMenuBar(resolveBinaryCommand(), VERSION);
       break;
 
     case 'install': {
@@ -39,6 +45,7 @@ async function main() {
         registerProtocol(cmd);
         console.log('Protocol handler registered successfully.');
         console.log(`  Scheme:  storno-agent://`);
+        if (process.platform === 'darwin') console.log('  Finder:  right-click a PDF, Quick Actions, "Semnează cu Storno"');
         console.log(`  Binary:  ${cmd.execPath}`);
       } catch (err) {
         console.error('Failed to register protocol handler:', (err as Error).message);
@@ -46,6 +53,10 @@ async function main() {
       }
       break;
     }
+
+    case 'sign':
+      process.exitCode = await runSign(args.slice(1));
+      break;
 
     case 'status': {
       const config = loadConfig();
@@ -148,12 +159,15 @@ async function main() {
       console.log('  storno-agent status         Check if the agent is running');
       console.log('  storno-agent install        Register storno-agent:// URL protocol');
       console.log('  storno-agent certificates   List available certificates');
+      console.log('  storno-agent sign <files>   Sign local PDF documents with your certificate');
       console.log('  storno-agent config         Manage configuration');
       console.log('');
       console.log('Options:');
       console.log('  storno-agent config --pkcs11-module <path>  Set PKCS#11 module (Linux/macOS, auto-detected when omitted)');
       console.log('  storno-agent config --port <number>         Set server port');
       console.log('  storno-agent config --show                  Show current config');
+      console.log('');
+      console.log(SIGN_USAGE);
       break;
 
     default:
@@ -165,6 +179,7 @@ async function main() {
         // Best-effort
       }
       startServer();
+      startMenuBar(resolveBinaryCommand(), VERSION);
       break;
   }
 }

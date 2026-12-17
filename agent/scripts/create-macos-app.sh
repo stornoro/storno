@@ -24,6 +24,12 @@ mkdir -p "$APP_DIR/Contents/Resources"
 cp "$BINARY" "$APP_DIR/Contents/MacOS/storno-agent"
 chmod +x "$APP_DIR/Contents/MacOS/storno-agent"
 
+# Menu bar helper: the icon shown while the agent runs, with "Semnează documente…", and the
+# owner of Finder's "Semnează cu Storno". The agent looks for it in Contents/Helpers
+# (src/integration/menubar.ts).
+mkdir -p "$APP_DIR/Contents/Helpers"
+./scripts/build-menubar.sh "$ARCH" "$APP_DIR/Contents/Helpers/Storno Agent Menu.app"
+
 # Copy icon
 cp src/icons/icon.icns "$APP_DIR/Contents/Resources/AppIcon.icns"
 

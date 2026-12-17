@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Semnează documente · Storno Agent</title>
+  <link rel="stylesheet" href="/ui/assets/sign.css">
+  <script type="module" src="/ui/assets/sign.js"></script>
+</head>
+<body>
+  <div class="app">
+    <main class="preview" aria-label="Previzualizare document">
+      <div id="fatal" class="banner banner-error" role="alert" hidden></div>
+
+      <div class="pager">
+        <button type="button" id="prevBtn" class="btn btn-ghost" aria-label="Pagina anterioară">&#8249; Înapoi</button>
+        <span id="pageLabel" class="pager-label" aria-live="polite">Pagina 1 din 1</span>
+        <button type="button" id="nextBtn" class="btn btn-ghost" aria-label="Pagina următoare">Înainte &#8250;</button>
+        <button type="button" id="lastBtn" class="btn btn-ghost">Ultima pagină</button>
+      </div>
+
+      <div class="stage" id="stage">
+        <div class="page" id="page">
+          <div id="pageMsg" class="page-msg" role="status">Se încarcă documentul…</div>
+          <div id="sigbox" class="sigbox" role="button" tabindex="0" hidden>
+            <div id="sigboxText" class="sigbox-text"></div>
+          </div>
+        </div>
+      </div>
+
+      <p id="moveNote" class="move-note" hidden>
+        <span id="moveNoteText"></span>
+        <button type="button" id="moveNoteBtn" class="link-btn">Vezi</button>
+      </p>
+      <p id="placementInfo" class="muted small"></p>
+    </main>
+
+    <aside class="panel" aria-label="Setări semnătură">
+      <form id="form" class="panel-inner" novalidate>
+        <header class="panel-head">
+          <h1>Semnează documente</h1>
+          <p id="subtitle" class="muted"></p>
+        </header>
+
+        <p id="hint" class="card card-amber" hidden>Alege o dată unde apare semnătura. O ținem minte pentru data viitoare.</p>
+
+        <section id="filesSection" class="card" hidden aria-labelledby="filesTitle">
+          <h2 id="filesTitle">Documente</h2>
+          <ul id="fileList" class="files"></ul>
+        </section>
+
+        <section id="suggestion" class="card card-blue" hidden aria-labelledby="sugTitle">
+          <h2 id="sugTitle">Sugestie</h2>
+          <p id="suggestionText"></p>
+          <button type="button" id="suggestionBtn" class="btn btn-secondary">Plasează acolo</button>
+        </section>
+
+        <fieldset id="controls" class="controls">
+          <section class="card" aria-labelledby="quickTitle">
+            <h2 id="quickTitle">Poziții rapide</h2>
+            <div id="quick" class="quick"></div>
+            <label class="check">
+              <input type="checkbox" id="noBox">
+              <span>Fără casetă vizibilă</span>
+            </label>
+          </section>
+
+          <section class="card" aria-labelledby="certTitle">
+            <h2 id="certTitle">Certificat</h2>
+            <p id="certLoading" class="loading" role="status" hidden><span class="spinner" aria-hidden="true"></span><span>Se citesc certificatele de pe token…</span></p>
+            <div id="certEmpty" hidden>
+              <p class="warn">Nu am găsit niciun certificat. Conectează tokenul și apasă Reîncarcă.</p>
+              <button type="button" id="reloadBtn" class="btn btn-secondary">Reîncarcă</button>
+            </div>
+            <div id="certPick" hidden>
+              <label for="certSelect" id="certSelectLabel" class="field-label">Alege certificatul</label>
+              <select id="certSelect" class="input"></select>
+              <p id="certText" class="cert-text"></p>
+              <p id="certMeta" class="muted small"></p>
+            </div>
+            <div id="pinBlock" hidden>
+              <label for="pin" class="field-label">PIN-ul tokenului</label>
+              <div class="pin-row">
+                <input type="password" id="pin" class="input" autocomplete="off" autocapitalize="off" spellcheck="false">
+                <button type="button" id="pinToggle" class="btn btn-secondary" aria-pressed="false">Arată</button>
+              </div>
+            </div>
+            <p id="pinNote" class="muted small" hidden></p>
+          </section>
+
+          <label class="check check-card">
+            <input type="checkbox" id="remember" checked>
+            <span>Ține minte poziția și certificatul</span>
+          </label>
+        </fieldset>
+
+        <div id="pinAlert" class="banner banner-error" role="alert" hidden></div>
+
+        <div id="progress" class="progress" hidden aria-live="polite">
+          <div class="progress-top"><strong id="progressCount"></strong><span id="progressName" class="progress-name"></span></div>
+          <progress id="progressBar" max="1" value="0"></progress>
+          <p id="progressCounters" class="muted small"></p>
+        </div>
+
+        <p id="status" class="status" role="status"></p>
+        <button type="submit" id="mainBtn" class="btn btn-primary" disabled>Semnează documentul</button>
+
+        <section id="summary" class="card summary" hidden aria-live="polite">
+          <h2 id="summaryTitle"></h2>
+          <div id="summaryLists"></div>
+          <div class="summary-actions">
+            <button type="button" id="revealBtn" class="btn btn-secondary">Arată în Finder</button>
+            <button type="button" id="retryBtn" class="btn btn-secondary">Semnează din nou și înlocuiește copiile</button>
+          </div>
+          <p id="summaryNote" class="muted small"></p>
+          <p id="revealMsg" class="warn small" hidden></p>
+          <p class="muted small">Poți închide această pagină.</p>
+        </section>
+      </form>
+    </aside>
+  </div>
+</body>
+</html>

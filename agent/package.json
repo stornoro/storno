@@ -1,20 +1,21 @@
 {
   "name": "@storno/anaf-agent",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "description": "Local mTLS proxy agent for ANAF SPV — supports hardware USB tokens (SafeNet, Feitian, certSIGN)",
   "type": "module",
   "bin": {
     "storno-agent": "./dist/index.js"
   },
   "scripts": {
-    "build": "tsc && cp -r src/icons dist/icons",
+    "build": "tsc && cp -r src/icons dist/icons && npm run ui:copy -- dist/ui",
+    "ui:copy": "node scripts/copy-ui.mjs",
     "dev": "tsc --watch",
     "start": "node dist/index.js start",
-    "bundle": "esbuild src/index.ts --bundle --platform=node --target=node20 --format=cjs --define:__VERSION__=\\\"$(node -p 'require(\"./package.json\").version')\\\" --outfile=build/agent.cjs && cp -r src/icons build/icons",
-    "package": "npm run bundle && pkg build/agent.cjs --targets node20-macos-x64,node20-macos-arm64,node20-win-x64,node20-linux-x64 --output build/storno-agent && node scripts/set-windows-icon.mjs build/storno-agent-win-x64.exe && ./scripts/create-macos-app.sh build/storno-agent-macos-arm64 arm64 && ./scripts/create-macos-app.sh build/storno-agent-macos-x64 x64",
-    "package:macos": "npm run bundle && pkg build/agent.cjs --targets node20-macos-arm64 --output build/storno-agent-macos-arm64 && ./scripts/create-macos-app.sh build/storno-agent-macos-arm64 arm64",
-    "package:windows": "npm run bundle && pkg build/agent.cjs --targets node20-win-x64 --output build/storno-agent-windows && node scripts/set-windows-icon.mjs build/storno-agent-windows.exe",
-    "package:linux": "npm run bundle && pkg build/agent.cjs --targets node20-linux-x64 --output build/storno-agent-linux"
+    "bundle": "esbuild src/index.ts --bundle --platform=node --target=node20 --format=cjs --define:__VERSION__=\\\"$(node -p 'require(\"./package.json\").version')\\\" --outfile=build/agent.cjs && cp -r src/icons build/icons && npm run ui:copy -- build/ui",
+    "package": "npm run bundle && pkg build/agent.cjs --config pkg.config.json --targets node20-macos-x64,node20-macos-arm64,node20-win-x64,node20-linux-x64 --output build/storno-agent && node scripts/set-windows-icon.mjs build/storno-agent-win-x64.exe && ./scripts/create-macos-app.sh build/storno-agent-macos-arm64 arm64 && ./scripts/create-macos-app.sh build/storno-agent-macos-x64 x64",
+    "package:macos": "npm run bundle && pkg build/agent.cjs --config pkg.config.json --targets node20-macos-arm64 --output build/storno-agent-macos-arm64 && ./scripts/create-macos-app.sh build/storno-agent-macos-arm64 arm64",
+    "package:windows": "npm run bundle && pkg build/agent.cjs --config pkg.config.json --targets node20-win-x64 --output build/storno-agent-windows && node scripts/set-windows-icon.mjs build/storno-agent-windows.exe",
+    "package:linux": "npm run bundle && pkg build/agent.cjs --config pkg.config.json --targets node20-linux-x64 --output build/storno-agent-linux"
   },
   "engines": {
     "node": ">=20.0.0"
@@ -31,10 +32,8 @@
     "resedit": "^3.0.2",
     "typescript": "^5.9.3"
   },
-  "pkg": {
-    "assets": [
-      "build/icons/**/*"
-    ],
-    "outputPath": "build"
+  "dependencies": {
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^4.10.38"
   }
 }

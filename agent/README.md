@@ -35,6 +35,9 @@ npx storno-agent config --port 17394
 
 # Show current configuration
 npx storno-agent config --show
+
+# Sign PDF files on this computer (see "Signing documents on this computer")
+npx storno-agent sign contract.pdf ~/Documents/de-semnat
 ```
 
 ## API Endpoints
@@ -108,6 +111,100 @@ The agent can poll the ANAF SPV inbox on a schedule while the web app is closed.
 - Declaration queue (1.9.0+): every tick, for every enabled company and independent of the sync interval, the agent files what the backend queued before it syncs. `GET /api/v1/declarations/agent-queue` → for each item `GET /declarations/{id}/prepare?operation=submit` → sign and upload with the certificate and PIN of the enrollment (same code as `/sign-and-submit`, `signing/submit-declaration.ts`) → `POST /declarations/{id}/agent-result` with `{statusCode, body}`, or `{error}` when ANAF could not be reached (PIN redacted). The backend decides whether to retry. One declaration at a time; a failure on one does not stop the rest. A 409 `C168_IN_PROCESSING` from prepare leaves the declaration queued. A PIN the token refuses stops the queue for that company until the stored PIN changes, so the token is not locked. Cloud certificates that need approval per signature are skipped (logged once). The outcome is in `monitor.json` as `lastQueueRunAt` and `lastQueueResult {filed, failed, skipped}`; older files without these fields load as before.
 - Endpoints: `GET /monitor`, `POST /monitor`, `DELETE /monitor/:companyId`, `POST /monitor/:companyId/run` (all require `X-Storno-Agent: 1`; CORS restricted to app.storno.ro). `apiBase` must be a storno.ro host.
 
+## Signing documents on this computer
+
+The agent signs PDF files with the certificate on your token, without the Storno site. The
+original is never changed: the signed copy is written next to it as `<name>-semnat.pdf`. A file
+that already has a signed copy is skipped, so a stopped batch can be run again.
+
+Three ways in, all using the same code and the same saved preference:
+
+| Where | What it does |
+|---|---|
+| Menu bar icon (macOS) | Shown while the agent runs. "Semnează documente…" picks files or folders and signs them, "Alege poziția semnăturii…" opens the placement panel. |
+| Finder, right-click on PDF files (macOS) | "Semnează cu Storno", at the bottom of the menu. A system service of the menu bar helper app, registered when the agent starts. Nothing to enable. |
+| Command line (all systems) | `storno-agent sign <files or folders>` |
+
+One click signs only when nothing is left to ask: a saved position, a saved certificate and a
+remembered PIN. Otherwise the placement panel opens in the browser at
+`https://agent.storno.ro:17394/ui/sign/<session>`. There you place the box by clicking or dragging
+on the page, or with a quick position, type the PIN and sign the whole batch. "Ține minte poziția
+și certificatul" saves the choice for next time. A wrong PIN stops the batch at once, so the token
+is not locked by repeated attempts.
+
+### `storno-agent sign`
+
+```
+storno-agent sign <file.pdf | folder>... [options]
+
+  --position <p>     bottom-right | bottom-center | bottom-left | top-right | top-center | top-left
+  --page <n>         first | last | page number (default: last)
+  --box x,y,w,h      exact box, as fractions of the page from its top-left corner
+  --invisible        sign without a visible box
+  --cert <id>        certificate to use (see: storno-agent certificates)
+  --out-dir <dir>    write the signed copies into one folder
+  --suffix <text>    ending of the signed copy's name (default: -semnat)
+  --overwrite        replace existing signed copies instead of skipping
+  --pin-stdin        read the PIN from standard input (first line)
+  --save             remember certificate, position, suffix and folder as the preference
+  --panel            open the placement panel for these files (the agent must be running)
+  --quick            what the right-click action runs: sign with the saved preference and show
+                     a notification, or open the panel when a choice is missing
+  --dry-run          list what would be signed and where, sign nothing
+  --show-preferences print the saved preference and exit
+```
+
+The PIN is taken, in this order, from `--pin-stdin`, the `STORNO_AGENT_PIN` environment variable,
+the remembered PIN, or a hidden prompt in the terminal. It is never accepted as an argument.
+Progress goes to stderr (done over total, ETA, signed / skipped / failed). Exit code 0 means every
+file was signed or skipped, 1 means at least one failed or the batch stopped, 2 means the command
+line was wrong.
+
+Limits: 40 MB per file, 500 files per panel session. Encrypted or password-protected PDFs are
+refused. Signatures already in a document stay valid, the new one is added as an incremental
+update. The signature is `adbe.pkcs7.detached` without a timestamp from a time-stamping authority.
+
+### Files and settings
+
+| Path | Content |
+|---|---|
+| `~/.storno-agent/signing.json` | Saved preference: certificate, position, suffix, output folder. No PIN. |
+| `~/.storno-agent/ipc-token` | Random token, mode 0600, replaced at every agent start. Proves a request comes from a program of this user. |
+| `STORNO_AGENT_NO_MENUBAR=1` | Start the agent without the menu bar icon. |
+
+### Building
+
+`npm run build` and `npm run bundle` copy the panel (`src/ui/sign.*`) and pdf.js into `dist/ui`
+and `build/ui` (`npm run ui:copy -- <folder>`). `scripts/build-menubar.sh [arm64|x64] [output.app]`
+builds the menu bar helper from `src/menubar/main.swift` as a small app, `Storno Agent Menu.app`,
+and needs the Xcode command line tools; `scripts/create-macos-app.sh` calls it and places the
+helper in `Contents/Helpers` of the app bundle. Without the helper the agent runs as before, with
+no icon and no right-click entry.
+
+The helper is an app of its own because the right-click entry is a system service (`NSServices`
+in its `Info.plist`), and macOS hands a service call only to the app that declares it. The agent
+registers the helper with `lsregister` at start, since apps outside `/Applications` are not
+scanned for services. Called while no agent runs, the helper signs through the agent binary next
+to it and quits. Its log is `~/.storno-agent/menu.log`. A development build left in
+`build/Storno Agent Menu.app` has the same bundle id and can take over the service from an
+installed app: unregister it with `lsregister -u` and delete it when done.
+
+Notifications go through the helper too, so they carry the Storno icon. On the Mac this was
+built on, macOS listed "Storno Agent" under System Settings, Notifications with notifications
+switched off and never asked, so the request was refused ("Notifications are not allowed for
+this application"). Until the user switches them on there, notifications fall back to `osascript`
+and show the Script Editor icon.
+
+The packaged binary carries the panel and the icons as pkg assets, listed in `pkg.config.json`
+and passed with `--config` by every `package*` script. Without that file pkg includes none of
+them and the panel answers 404.
+
+The menu bar icon is the Storno mark in one colour, a vector in `src/icons/menubar.pdf` (the same
+shape as `menubar.svg`), drawn as a template image so macOS colours it like the system icons. On a Mac with a
+notch and a full menu bar, macOS would place a new icon under the notch, so the helper stores a
+first position near the right edge (`NSStatusItem Preferred Position StornoAgent` in the
+`ro.storno.agent` defaults). Cmd-drag moves it, and the new place is kept.
+
 ## Platform Support
 
 | Platform | Certificate Access | How |
@@ -124,6 +221,10 @@ The agent can poll the ANAF SPV inbox on a schedule while the web app is closed.
 - Custom header `X-Storno-Agent: 1` required on proxy requests
 - XML piped via stdin to curl, never passed as CLI arguments
 - 120s timeout to accommodate hardware token PIN dialogs
+- Local signing: a signing session names a fixed list of files and can be opened only with the
+  token in `~/.storno-agent/ipc-token`, and never by a request that carries an `Origin` header,
+  so no website can start one. The panel's routes answer only to the agent's own origin, under a
+  strict Content-Security-Policy, and read or write nothing outside the session's file list.
 
 ## Supported Hardware Tokens
 

@@ -15,6 +15,9 @@ import { certificateKind } from './certificates/discovery.js';
 import { isPinlessKind } from './certificates/kinds.js';
 import { checkForUpdate, applyUpdate, type UpdateInfo } from './updater.js';
 import { isOriginAllowed } from './origin.js';
+import { signatureLines } from './signing/sign-files.js';
+import { handleUiRequest } from './ui/routes.js';
+import { rotateIpcToken } from './ui/sessions.js';
 
 declare const __VERSION__: string;
 const VERSION = typeof __VERSION__ !== 'undefined' ? __VERSION__ : 'dev';
@@ -55,6 +58,9 @@ function setCorsHeaders(res: ServerResponse, origin: string | undefined, config:
 }
 
 function handleRequest(req: IncomingMessage, res: ServerResponse, config: AgentConfig): void {
+  // The placement panel (agent's own page) has its own origin rules, see ui/routes.ts.
+  if (handleUiRequest(req, res, config)) return;
+
   const origin = req.headers['origin'] as string | undefined;
   const corsOk = setCorsHeaders(res, origin, config);
 
@@ -488,15 +494,8 @@ async function handleSign(req: IncomingMessage, res: ServerResponse, config: Age
   let options: SignPdfOptions = {};
   if (payload.visible) {
     const cert = getCachedCertificates().certificates.find((c) => c.id === payload.certificateId);
-    // subject is already a display string, e.g. "Ion Popescu (EXEMPLU CONSULT S.R.L.)"
-    const subject = String(cert?.subject ?? '');
-    const name = payload.signerName || subject.replace(/\s*\(.*\)\s*$/, '').trim() || 'certificat calificat';
-    const org = subject.match(/\(([^)]+)\)\s*$/)?.[1]?.trim();
-    const issuer = String(cert?.issuer ?? '').trim();
-    const now = new Date();
-    const stamp = `${String(now.getDate()).padStart(2, '0')}.${String(now.getMonth() + 1).padStart(2, '0')}.${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     const custom = typeof payload.visible === 'object' ? payload.visible : {};
-    options = { visible: { page: custom.page ?? 'last', lines: custom.lines ?? [`Semnat digital de ${name}${org ? ` (${org})` : ''}`, `Data: ${stamp}`, issuer ? `Certificat calificat emis de ${issuer}` : 'Certificat digital calificat'] } };
+    options = { visible: { page: custom.page ?? 'last', lines: custom.lines ?? signatureLines(cert, payload.signerName).lines } };
   }
   const results: Array<{ index: number; name: string; pdf?: string; bytes?: number; error?: string }> = [];
   for (let i = 0; i < items.length; i++) {
@@ -724,6 +723,11 @@ export function startServer(config?: AgentConfig): void {
   const server = createServer({ cert: tls.cert, key: tls.key }, handler);
   const port = cfg.port;
   startTlsRefresh(server, tls);
+  try {
+    rotateIpcToken();
+  } catch (err) {
+    console.error('[ui] could not write the IPC token, the signing panel is unavailable:', (err as Error).message);
+  }
   startCertificateCache(cfg);
   startSpvMonitor(cfg);
 

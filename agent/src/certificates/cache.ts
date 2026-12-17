@@ -34,6 +34,24 @@ async function refresh(config: AgentConfig): Promise<void> {
   }
 }
 
+/**
+ * The list after a discovery that ends from now on, for a caller that did not find its
+ * certificate in the cached list: the agent has just started and has not read the token yet,
+ * or the token was plugged in since the last pass. Gives up after `timeoutMs` and returns
+ * whatever is cached.
+ */
+export async function freshCertificates(config: AgentConfig, timeoutMs: number): Promise<Certificate[]> {
+  const before = refreshedAt;
+  const deadline = Date.now() + timeoutMs;
+  if (!running) void refresh(config);
+  while (refreshedAt === before && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    // A pass that was already running when we came in has ended: its result counts.
+    if (!running && refreshedAt === before) break;
+  }
+  return certificates;
+}
+
 export function startCertificateCache(config: AgentConfig): void {
   void refresh(config);
   setInterval(() => { void refresh(config); }, REFRESH_MS).unref();
