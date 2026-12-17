@@ -14,6 +14,11 @@ export interface AgentConfig {
   cloudCertificateIds?: string[];
   /** Windows: extra key-provider name fragments (lower-case match) that mean "cloud certificate". */
   cloudCertificateProviders?: string[];
+  /**
+   * RFC 3161 time-stamping authority for documents signed on this computer, e.g.
+   * "http://timestamp.example.com". Null or absent: signatures carry no trusted timestamp.
+   */
+  timestampUrl?: string | null;
 }
 
 const CONFIG_DIR = join(homedir(), '.storno-agent');

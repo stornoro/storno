@@ -7,12 +7,15 @@
  * A missing helper is not an error: the agent works as before, without an icon.
  */
 
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import type { Writable } from 'node:stream';
 import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BinaryCommand } from '../protocol.js';
+import { HELPER_APP, ensureMenuBarHelper } from './menubar-install.js';
+import { startTray } from './tray.js';
 
 function currentDir(): string {
   try {
@@ -21,7 +24,6 @@ function currentDir(): string {
   return __dirname;
 }
 
-const HELPER_APP = 'Storno Agent Menu.app';
 
 /** The helper's app bundle, or null when it was not built (any system but macOS, or no swiftc). */
 export function findMenuBarApp(): string | null {
@@ -30,6 +32,7 @@ export function findMenuBarApp(): string | null {
     join(dirname(process.execPath), '..', 'Helpers', HELPER_APP), // inside Storno Agent.app/Contents
     join(here, '..', '..', 'build', HELPER_APP),                   // from source: src/integration or dist/integration
     join(here, HELPER_APP),                                        // next to build/agent.cjs
+    join(homedir(), '.storno-agent', 'Helpers', HELPER_APP),       // fetched for a bare binary (menubar-install.ts)
   ];
   return candidates.find((c) => existsSync(join(c, 'Contents', 'MacOS', 'storno-agent-menu'))) ?? null;
 }
@@ -54,6 +57,7 @@ export function menuBarArgs(cmd: BinaryCommand, version: string, pid = process.p
 }
 
 let helperInput: Writable | null = null;
+let helperProcess: ChildProcess | null = null;
 
 /**
  * Hand a notification to the menu bar helper, which posts it as Storno Agent,
@@ -85,6 +89,7 @@ export function startMenuBar(cmd: BinaryCommand, version: string): boolean {
     child.on('exit', () => { if (helperInput === child.stdin) helperInput = null; });
     child.stdin?.on('error', () => { helperInput = null; });
     helperInput = child.stdin;
+    helperProcess = child;
     child.unref();
     console.log('Menu bar: icon shown (Semnează documente…)');
     return true;
@@ -92,4 +97,22 @@ export function startMenuBar(cmd: BinaryCommand, version: string): boolean {
     console.error('[menubar] helper failed to start:', (err as Error).message);
     return false;
   }
+}
+
+/**
+ * Start the menu bar, then make sure the helper is the one of this version: after a
+ * self-update it is missing or old. When a new helper had to be fetched, the menu
+ * bar is started again with it.
+ */
+export function startMenuBarAndKeepCurrent(cmd: BinaryCommand, version: string): void {
+  if (process.platform !== 'darwin') { startTray(cmd, version); return; }
+  startMenuBar(cmd, version);
+  if (process.env.STORNO_AGENT_NO_MENUBAR === '1') return;
+  void ensureMenuBarHelper(version).then((installed) => {
+    if (!installed) return;
+    try { helperProcess?.kill(); } catch { /* already gone */ }
+    helperProcess = null;
+    helperInput = null;
+    startMenuBar(cmd, version);
+  }).catch(() => {});
 }

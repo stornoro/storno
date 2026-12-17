@@ -1,11 +1,14 @@
-import { execSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { execFileSync, execSync } from 'node:child_process';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { removeQuickAction } from './integration/macos-quick-action.js';
 
 const SCHEME = 'storno-agent';
+
+/** The entry in the file manager's right-click menu for PDF files. */
+const SIGN_MENU_TITLE = 'Semnează cu Storno';
 
 function currentDir(): string {
   // ESM (tsc output)
@@ -124,6 +127,23 @@ function registerWindows(cmd: BinaryCommand): void {
   for (const c of regCmds) {
     execSync(c);
   }
+
+  // "Semnează cu Storno" on a right-click of PDF files. Explorer starts one process per selected
+  // file; the agent gathers those calls into one batch (ui/routes.ts). Kept apart from the scheme
+  // above: a failure here must not undo it.
+  try {
+    // Arguments go to reg.exe one by one, so paths with spaces and the diacritics in the title
+    // need no shell quoting.
+    const verb = 'HKCU\\Software\\Classes\\SystemFileAssociations\\.pdf\\shell\\StornoSign';
+    const signCommand = `${launchCommand(cmd)} sign --quick --agent-only "%1"`;
+    const reg = (...args: string[]) => execFileSync('reg', ['add', ...args, '/f'], { stdio: 'ignore', windowsHide: true });
+    reg(verb, '/ve', '/d', SIGN_MENU_TITLE);
+    reg(verb, '/v', 'Icon', '/d', iconPath);
+    reg(verb, '/v', 'MultiSelectModel', '/d', 'Player');
+    reg(`${verb}\\command`, '/ve', '/d', signCommand);
+  } catch (err) {
+    console.error('[integration] could not add the right-click entry:', (err as Error).message);
+  }
 }
 
 function registerLinux(cmd: BinaryCommand): void {
@@ -146,6 +166,44 @@ NoDisplay=true
 `);
 
   execSync(`xdg-mime default ${SCHEME}.desktop x-scheme-handler/${SCHEME}`);
+
+  // "Semnează cu Storno" for PDF files: in KDE Dolphin's right-click menu and under Scripts in
+  // GNOME Files. No entry under "Open With": on a desktop with no PDF viewer chosen it could
+  // become the default, and a double-click would sign. Best effort, each on its own.
+  const parts = cmd.isPkg ? [cmd.execPath] : [process.execPath, cmd.execPath];
+  // Desktop Entry rules: inside double quotes escape " ` $ and \, and a literal % is %%.
+  const desktopExec = parts.map((p) => `"${p.replace(/(["`$\\])/g, '\\$1').replace(/%/g, '%%')}"`).join(' ');
+  const shellExec = parts.map((p) => `'${p.replace(/'/g, `'\\''`)}'`).join(' ');
+  const attempts: Array<() => void> = [
+    () => {
+      const dir = join(homedir(), '.local', 'share', 'kio', 'servicemenus');
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, `${SCHEME}-sign.desktop`);
+      writeFileSync(file, `[Desktop Entry]
+Type=Service
+MimeType=application/pdf;
+Actions=stornoSign
+X-KDE-Priority=TopLevel
+
+[Desktop Action stornoSign]
+Name=${SIGN_MENU_TITLE}
+Icon=${SCHEME}
+Exec=${desktopExec} sign --quick %F
+`);
+      chmodSync(file, 0o755); // KDE runs a service menu only when the file is executable
+    },
+    () => {
+      const dir = join(homedir(), '.local', 'share', 'nautilus', 'scripts');
+      if (!existsSync(join(homedir(), '.local', 'share', 'nautilus'))) return; // no GNOME Files here
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, SIGN_MENU_TITLE);
+      writeFileSync(file, `#!/bin/sh\n${shellExec} sign --quick "$@" >/dev/null 2>&1 &\n`);
+      chmodSync(file, 0o755);
+    },
+  ];
+  for (const attempt of attempts) {
+    try { attempt(); } catch (err) { console.error('[integration] right-click entry:', (err as Error).message); }
+  }
 }
 
 export function registerProtocol(cmd: BinaryCommand): void {

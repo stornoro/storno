@@ -140,6 +140,7 @@ export async function signFiles(files: string[], options: SignFilesOptions): Pro
         record({ source, output, outcome: 'skipped', message: 'Există deja o copie semnată.' });
         continue;
       }
+      let timestampProblem: string | null = null;
       const size = statSync(source).size;
       if (size > MAX_FILE_BYTES) {
         record({ source, output: null, outcome: 'failed', message: 'Documentul depășește 40 MB.' });
@@ -149,13 +150,17 @@ export async function signFiles(files: string[], options: SignFilesOptions): Pro
         signer: options.signer,
         signerName: options.signerName,
         visible: options.placement ? { lines: options.lines, placement: options.placement } : undefined,
+        onTimestamp: (t) => { if (!t.ok) timestampProblem = t.message ?? 'necunoscut'; },
       });
       mkdirSync(dirname(output), { recursive: true });
       // Write beside the target and rename, so a crash never leaves half a PDF under the final name.
       const partial = `${output}.partial`;
       writeFileSync(partial, signed);
       renameSync(partial, output);
-      record({ source, output, outcome: 'signed' });
+      // Signed either way; without the timestamp that was asked for, say so.
+      record(timestampProblem
+        ? { source, output, outcome: 'signed', message: `Semnat fără marcă temporală: ${timestampProblem}` }
+        : { source, output, outcome: 'signed' });
     } catch (err) {
       const raw = (err as Error).message ?? '';
       record({ source, output: null, outcome: 'failed', message: explain(err) });

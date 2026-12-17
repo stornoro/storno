@@ -22,7 +22,7 @@ import { execFile } from 'node:child_process';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { platform } from 'node:os';
 import { dirname } from 'node:path';
-import type { AgentConfig } from '../config.js';
+import { loadConfig, type AgentConfig } from '../config.js';
 import { getCachedCertificates, freshCertificates } from '../certificates/cache.js';
 import { certificateKind } from '../certificates/discovery.js';
 import { isPinlessKind } from '../certificates/kinds.js';
@@ -133,7 +133,131 @@ export function quickSignBlocker(prefs: { confirmed: boolean; certificateId: str
   return null;
 }
 
-let quickRunning = false;
+/**
+ * The server keeps the configuration it read at start. The time-stamping authority can be set
+ * from the command line while the agent runs, so it is read again for each signing.
+ */
+function withCurrentTimestampUrl(config: AgentConfig): AgentConfig {
+  try { return { ...config, timestampUrl: loadConfig().timestampUrl ?? null }; } catch { return config; }
+}
+
+type QuickAnswer = { status: number; body: Record<string, unknown> };
+
+/**
+ * Requests that arrive together are one batch. Finder sends a selection in one
+ * call, but Windows Explorer and some Linux file managers start one process per
+ * selected file, so twenty files are twenty calls within a moment. Each call
+ * waits here until no new one has come for GATHER_MS, then the whole selection
+ * is decided once: one signing run or one panel, not twenty.
+ */
+const GATHER_MS = 350;
+const GATHER_MAX_MS = 2500;
+let gathering: { files: string[]; reveal: boolean; panel: boolean; waiters: Array<(a: QuickAnswer) => void>; timer: NodeJS.Timeout; since: number } | null = null;
+
+/** Files waiting for the signing run in progress; a batch that arrives meanwhile is appended. */
+let signQueue: string[] | null = null;
+
+function joinBatch(files: string[], flags: { reveal: boolean; panel: boolean }, config: AgentConfig): Promise<QuickAnswer> {
+  return new Promise((resolve) => {
+    if (!gathering) {
+      gathering = { files: [], reveal: false, panel: false, waiters: [], timer: setTimeout(() => {}, 0), since: Date.now() };
+    }
+    const g = gathering;
+    for (const f of files) if (!g.files.includes(f)) g.files.push(f);
+    g.reveal = g.reveal || flags.reveal;
+    g.panel = g.panel || flags.panel;
+    g.waiters.push(resolve);
+    clearTimeout(g.timer);
+    const wait = Date.now() - g.since >= GATHER_MAX_MS ? 0 : GATHER_MS;
+    g.timer = setTimeout(() => {
+      gathering = null;
+      // A failure here must still answer every caller: an unanswered request hangs the command
+      // line, and an unhandled rejection ends the agent.
+      void decideBatch(g.files.filter((f) => existsSync(f)), g, config).catch((err): QuickAnswer => {
+        console.error('[sign] quick sign failed:', (err as Error).message);
+        return { status: 500, body: { error: 'Semnarea nu a pornit. Încearcă din nou.' } };
+      }).then((first) => {
+        // One caller acts on the answer (opens the panel); the others only need to know it was taken.
+        g.waiters.forEach((w, k) => w(k === 0 ? first : { status: 200, body: { mode: 'joined', files: g.files.length } }));
+      });
+    }, wait);
+  });
+}
+
+async function decideBatch(pdfs: string[], flags: { reveal: boolean; panel: boolean }, config: AgentConfig): Promise<QuickAnswer> {
+  if (pdfs.length === 0) return { status: 400, body: { error: 'Documentele alese nu mai există.' } };
+  if (pdfs.length > MAX_SESSION_FILES) {
+    return { status: 400, body: { error: `Prea multe documente (${pdfs.length}). Maximum ${MAX_SESSION_FILES} o dată.` } };
+  }
+  const prefs = loadPreferences();
+  let certs = getCachedCertificates().certificates;
+  let blocker = flags.panel ? 'panel-requested' : quickSignBlocker(prefs, certs, hasStoredPin);
+  if (blocker === 'certificate-unavailable') {
+    // Right after the agent starts, or after the token is plugged in, the cached list is behind.
+    // Reading a hardware token takes about ten seconds; the command line waits 30 for this answer.
+    certs = await freshCertificates(config, 20_000);
+    blocker = quickSignBlocker(prefs, certs, hasStoredPin);
+  }
+  if (blocker) {
+    const session = createSession(pdfs);
+    console.log(`[ui] quick sign needs the panel (${blocker}), ${pdfs.length} file(s)`);
+    return { status: 200, body: { mode: 'panel', reason: blocker, url: `${ownOrigin(config)}/ui/sign/${session.id}`, files: pdfs.length } };
+  }
+  if (signQueue) {
+    for (const f of pdfs) if (!signQueue.includes(f)) signQueue.push(f);
+    return { status: 200, body: { mode: 'signing', files: pdfs.length, queued: true } };
+  }
+  const cert = certs.find((c) => c.id.toUpperCase() === prefs.certificateId!.toUpperCase())!;
+  signQueue = [...pdfs];
+  void runSignQueue(cert, prefs, flags.reveal, config);
+  return { status: 200, body: { mode: 'signing', files: pdfs.length } };
+}
+
+async function runSignQueue(cert: { id: string; kind?: unknown; subject?: string; issuer?: string }, prefs: ReturnType<typeof loadPreferences>, revealFirst: boolean, config: AgentConfig): Promise<void> {
+  const { lines, name } = signatureLines(cert as never);
+  const total = { signed: 0, skipped: 0, failed: 0, remaining: 0 };
+  let firstFailure: string | undefined;
+  let firstSigned: string | undefined;
+  let firstNote: string | undefined;
+  try {
+    if (signQueue!.length > 1) notify('Storno Agent', `Semnez ${signQueue!.length} documente…`);
+    while (signQueue && signQueue.length > 0) {
+      const batch = signQueue.splice(0, signQueue.length);
+      const summary = await signFiles(batch, {
+        certificateId: cert.id,
+        pin: isPinlessKind(cert.kind as never) ? undefined : getStoredPin(cert.id) ?? undefined,
+        config: withCurrentTimestampUrl(config),
+        placement: prefs.visible ? prefs.placement : null,
+        lines,
+        signerName: name,
+        suffix: prefs.suffix,
+        outputDir: prefs.outputDir,
+        onProgress: (done, all, r) => console.log(`[sign] ${done}/${all} ${r.outcome} ${r.source}${r.message ? `: ${r.message}` : ''}`),
+      });
+      total.signed += summary.signed;
+      total.skipped += summary.skipped;
+      total.failed += summary.failed;
+      total.remaining += summary.remaining.length;
+      firstFailure ??= summary.results.find((r) => r.outcome === 'failed')?.message;
+      firstNote ??= summary.results.find((r) => r.outcome === 'signed' && r.message)?.message;
+      firstSigned ??= summary.results.find((r) => r.outcome === 'signed')?.output ?? undefined;
+      // A wrong PIN stopped the run: what came in meanwhile must not be tried with it either.
+      if (summary.aborted) { total.remaining += signQueue?.length ?? 0; break; }
+    }
+    const parts = [`${total.signed} ${total.signed === 1 ? 'semnat' : 'semnate'}`];
+    if (total.skipped) parts.push(`${total.skipped} aveau deja copie semnată`);
+    if (total.failed) parts.push(`${total.failed} eșuate`);
+    if (total.remaining) parts.push(`${total.remaining} neatinse`);
+    notify(total.failed ? 'Storno Agent: semnare cu probleme' : 'Storno Agent: documente semnate',
+      `${parts.join(', ')}.${firstFailure ? ` ${firstFailure}` : ''}${!firstFailure && firstNote ? ` ${firstNote}` : ''}`);
+    if (firstSigned && revealFirst) reveal(firstSigned);
+  } catch (err) {
+    console.error('[sign] quick sign failed:', (err as Error).message);
+    notify('Storno Agent: semnarea a eșuat', (err as Error).message.split('\n')[0]);
+  } finally {
+    signQueue = null;
+  }
+}
 
 /**
  * One-click signing from a right-click or the menu: no window when the user
@@ -147,61 +271,12 @@ async function handleQuick(req: IncomingMessage, res: ServerResponse, config: Ag
   }
   let body: Record<string, unknown>;
   try { body = await readJson(req); } catch { send(res, 400, { error: 'Invalid JSON' }); return; }
-  const prefs = loadPreferences();
   const paths = Array.isArray(body.paths) ? body.paths.filter((p): p is string => typeof p === 'string' && p.length > 0) : [];
-  const pdfs = collectFiles(paths, prefs.suffix).files.filter((f) => f.toLowerCase().endsWith('.pdf'));
+  const pdfs = collectFiles(paths, loadPreferences().suffix).files.filter((f) => f.toLowerCase().endsWith('.pdf'));
   if (pdfs.length === 0) { send(res, 400, { error: 'Niciun fișier PDF de semnat.' }); return; }
-  if (pdfs.length > MAX_SESSION_FILES) { send(res, 400, { error: `Prea multe documente (${pdfs.length}). Maximum ${MAX_SESSION_FILES} o dată.` }); return; }
 
-  let certs = getCachedCertificates().certificates;
-  let blocker = body.panel === true ? 'panel-requested' : quickSignBlocker(prefs, certs, hasStoredPin);
-  if (blocker === 'certificate-unavailable') {
-    // Right after the agent starts, or after the token is plugged in, the cached list is behind.
-    // Reading a hardware token takes about ten seconds; the command line waits 30 for this answer.
-    certs = await freshCertificates(config, 20_000);
-    blocker = quickSignBlocker(prefs, certs, hasStoredPin);
-  }
-  if (blocker) {
-    const session = createSession(pdfs);
-    console.log(`[ui] quick sign needs the panel (${blocker}), ${pdfs.length} file(s)`);
-    send(res, 200, { mode: 'panel', reason: blocker, url: `${ownOrigin(config)}/ui/sign/${session.id}`, files: pdfs.length });
-    return;
-  }
-  if (quickRunning) { send(res, 409, { error: 'O altă semnare este în curs. Așteaptă să se termine.' }); return; }
-
-  const cert = certs.find((c) => c.id.toUpperCase() === prefs.certificateId!.toUpperCase())!;
-  const { lines, name } = signatureLines(cert);
-  send(res, 200, { mode: 'signing', files: pdfs.length });
-  quickRunning = true;
-  const many = pdfs.length > 1;
-  if (many) notify('Storno Agent', `Semnez ${pdfs.length} documente…`);
-  try {
-    const summary = await signFiles(pdfs, {
-      certificateId: cert.id,
-      pin: isPinlessKind(cert.kind) ? undefined : getStoredPin(cert.id) ?? undefined,
-      config,
-      placement: prefs.visible ? prefs.placement : null,
-      lines,
-      signerName: name,
-      suffix: prefs.suffix,
-      outputDir: prefs.outputDir,
-      onProgress: (done, total, r) => console.log(`[sign] ${done}/${total} ${r.outcome} ${r.source}${r.message ? `: ${r.message}` : ''}`),
-    });
-    const parts = [`${summary.signed} ${summary.signed === 1 ? 'semnat' : 'semnate'}`];
-    if (summary.skipped) parts.push(`${summary.skipped} aveau deja copie semnată`);
-    if (summary.failed) parts.push(`${summary.failed} eșuate`);
-    if (summary.remaining.length) parts.push(`${summary.remaining.length} neatinse`);
-    const firstFailure = summary.results.find((r) => r.outcome === 'failed');
-    notify(summary.failed ? 'Storno Agent: semnare cu probleme' : 'Storno Agent: documente semnate',
-      `${parts.join(', ')}.${firstFailure ? ` ${firstFailure.message}` : ''}`);
-    const firstSigned = summary.results.find((r) => r.outcome === 'signed');
-    if (firstSigned?.output && body.reveal === true) reveal(firstSigned.output);
-  } catch (err) {
-    console.error('[sign] quick sign failed:', (err as Error).message);
-    notify('Storno Agent: semnarea a eșuat', (err as Error).message.split('\n')[0]);
-  } finally {
-    quickRunning = false;
-  }
+  const answer = await joinBatch(pdfs, { reveal: body.reveal === true, panel: body.panel === true }, config);
+  send(res, answer.status, answer.body);
 }
 
 async function handleSignOne(req: IncomingMessage, res: ServerResponse, session: SignSession, config: AgentConfig): Promise<void> {
@@ -229,7 +304,7 @@ async function handleSignOne(req: IncomingMessage, res: ServerResponse, session:
   const options: SignFilesOptions = {
     certificateId: cert.id,
     pin,
-    config,
+    config: withCurrentTimestampUrl(config),
     placement: body.visible === false ? null : placementFrom(body.placement, prefs.placement),
     lines,
     signerName: name,

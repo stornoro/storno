@@ -40,7 +40,8 @@ jobs:
     needs: check-version
     if: needs.check-version.outputs.changed == 'true'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # Notarization waits on Apple, usually a few minutes, at most 25.
+    timeout-minutes: 60
     strategy:
       matrix:
         include:
@@ -80,6 +81,46 @@ jobs:
         # --config pkg includes none of them.
         run: npx pkg build/agent.cjs --config pkg.config.json --targets ${{ matrix.pkg-target }} --output build/storno-agent-${{ matrix.target }}
 
+      # Developer ID signing and notarization, when the repository has the secrets. Without them
+      # the build still works and the app gets an ad hoc seal (Gatekeeper then warns on first open).
+      - name: Set up macOS signing
+        if: startsWith(matrix.target, 'macos-')
+        env:
+          P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          NOTARY_KEY_BASE64: ${{ secrets.MACOS_NOTARY_KEY_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
+        run: |
+          if [ -z "$P12_BASE64" ]; then
+            echo "No signing certificate configured: ad hoc seal."
+            exit 0
+          fi
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 16)"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          echo "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | grep -o '"Developer ID Application: [^"]*"' | head -1 | tr -d '"')"
+          if [ -z "$IDENTITY" ]; then
+            echo "::error::The certificate in MACOS_CERT_P12_BASE64 is not a valid Developer ID Application identity."
+            exit 1
+          fi
+          echo "MACOS_SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          if [ -n "$NOTARY_KEY_BASE64" ]; then
+            echo "$NOTARY_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+            {
+              echo "MACOS_NOTARY_KEY_PATH=$RUNNER_TEMP/notary.p8"
+              echo "MACOS_NOTARY_KEY_ID=$NOTARY_KEY_ID"
+              echo "MACOS_NOTARY_ISSUER=$NOTARY_ISSUER"
+            } >> "$GITHUB_ENV"
+          fi
+
       - name: Create macOS .app bundle
         if: startsWith(matrix.target, 'macos-')
         working-directory: agent
@@ -100,6 +141,7 @@ jobs:
           path: |
             agent/build/storno-agent-${{ matrix.target }}
             agent/build/storno-agent-${{ matrix.target }}.zip
+            agent/build/storno-agent-menu-${{ matrix.target }}.zip
 
       - name: Upload artifact (Windows)
         if: matrix.target == 'win-x64'
@@ -137,6 +179,9 @@ jobs:
           cp artifacts/storno-agent-macos-arm64/storno-agent-macos-arm64.zip release/
           cp artifacts/storno-agent-macos-x64/storno-agent-macos-x64 release/
           cp artifacts/storno-agent-macos-x64/storno-agent-macos-x64.zip release/
+          # The menu bar helper on its own: an agent that updated itself fetches it at start.
+          cp artifacts/storno-agent-macos-arm64/storno-agent-menu-macos-arm64.zip release/
+          cp artifacts/storno-agent-macos-x64/storno-agent-menu-macos-x64.zip release/
           cp artifacts/storno-agent-win-x64/storno-agent-win-x64.exe release/
           cp artifacts/storno-agent-linux-x64/storno-agent-linux-x64 release/
           # The agent checks an update against the digest GitHub records for the asset, and falls
@@ -153,6 +198,8 @@ jobs:
             release/storno-agent-macos-arm64.zip \
             release/storno-agent-macos-x64 \
             release/storno-agent-macos-x64.zip \
+            release/storno-agent-menu-macos-arm64.zip \
+            release/storno-agent-menu-macos-x64.zip \
             release/storno-agent-win-x64.exe \
             release/storno-agent-linux-x64 \
             release/SHA256SUMS \

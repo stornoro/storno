@@ -20,7 +20,6 @@ struct Options {
     var version = ""
     var exec = ""
     var execArgs: [String] = []
-    var notify: String?
 }
 
 func parseOptions() -> Options {
@@ -35,7 +34,6 @@ func parseOptions() -> Options {
         case "--version": o.version = value
         case "--exec": o.exec = value
         case "--exec-arg": o.execArgs.append(value)
-        case "--notify": o.notify = value
         default: break
         }
     }
@@ -114,7 +112,6 @@ final class MenuController: NSObject, NSApplicationDelegate, UNUserNotificationC
         }
 
         listenToAgent()
-        if let note = options.notify { postNotification(title: note, message: "") }
 
         // No agent, no icon: an icon that outlives the agent would promise signing that cannot happen.
         if options.agentPid > 0 {
@@ -207,11 +204,22 @@ final class MenuController: NSObject, NSApplicationDelegate, UNUserNotificationC
         completionHandler([.banner, .list])
     }
 
-    /// The agent binary of the app this helper ships in: Storno Agent.app/Contents/Helpers/<this>.app.
+    /// The agent binary to run when macOS started this helper on its own: the one of the app the
+    /// helper ships in (Storno Agent.app/Contents/Helpers/<this>.app), or else the one named by
+    /// the storno-agent:// launcher, for a helper that lives in ~/.storno-agent/Helpers.
     func siblingAgent() -> String {
+        let fm = FileManager.default
         let agent = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("MacOS/storno-agent").path
-        return FileManager.default.isExecutableFile(atPath: agent) ? agent : ""
+        if fm.isExecutableFile(atPath: agent) { return agent }
+        let launcher = fm.homeDirectoryForCurrentUser.appendingPathComponent(".storno-agent/Storno Agent.app/Contents/MacOS/storno-agent")
+        if let script = try? String(contentsOf: launcher, encoding: .utf8) {
+            for line in script.split(separator: "\n") where line.hasPrefix("exec \"") && line.hasSuffix("\" start") {
+                let path = String(line.dropFirst(6).dropLast(7))
+                if !path.contains("\"") && fm.isExecutableFile(atPath: path) { return path }
+            }
+        }
+        return ""
     }
 
     func buildMenu() -> NSMenu {

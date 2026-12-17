@@ -87,6 +87,27 @@ describe('opening a session', () => {
     assert.equal((await post('/ui/sessions', { paths: [join(docs, 'note.txt')] }, { 'X-Storno-Ipc': token })).status, 400);
     assert.equal((await post('/ui/sessions', { paths: 'x' }, { 'X-Storno-Ipc': token })).status, 400);
   });
+
+  it('gathers quick-sign calls that arrive together into one panel', async () => {
+    // A file manager that starts one process per selected file sends one call per file.
+    const quick = (file: string) => post('/ui/quick-sign', { paths: [join(docs, file)] }, { 'X-Storno-Ipc': token })
+      .then((r) => r.json() as Promise<{ mode: string; url?: string; files?: number; reason?: string }>);
+    const answers = await Promise.all([quick('contract.pdf'), quick('anexa.pdf')]);
+    const panels = answers.filter((a) => a.mode === 'panel');
+    assert.equal(panels.length, 1);
+    assert.equal(panels[0].reason, 'no-preference');
+    assert.equal(panels[0].files, 2);
+    assert.equal(answers.filter((a) => a.mode === 'joined').length, 1);
+
+    const id = panels[0].url!.split('/').pop()!;
+    const session = await (await call(`/ui/sessions/${id}`)).json() as { files: Array<{ name: string }> };
+    assert.deepEqual(session.files.map((f) => f.name).sort(), ['anexa.pdf', 'contract.pdf']);
+  });
+
+  it('keeps quick signing for programs on this computer', async () => {
+    assert.equal((await post('/ui/quick-sign', { paths: [docs] })).status, 403);
+    assert.equal((await post('/ui/quick-sign', { paths: [docs] }, { 'X-Storno-Ipc': token, Origin: 'https://example.com' })).status, 403);
+  });
 });
 
 describe('what the page can reach', () => {

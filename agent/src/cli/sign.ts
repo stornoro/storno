@@ -63,13 +63,15 @@ interface Args {
   dryRun: boolean;
   panel: boolean;
   quick: boolean;
+  /** With --quick: never sign in this process when the agent is not running. */
+  agentOnly: boolean;
   showPreferences: boolean;
 }
 
 class UsageError extends Error {}
 
 export function parseSignArgs(argv: string[]): Args {
-  const a: Args = { paths: [], invisible: false, overwrite: false, pinStdin: false, save: false, dryRun: false, panel: false, quick: false, showPreferences: false };
+  const a: Args = { paths: [], invisible: false, overwrite: false, pinStdin: false, save: false, dryRun: false, panel: false, quick: false, agentOnly: false, showPreferences: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = () => {
@@ -107,6 +109,7 @@ export function parseSignArgs(argv: string[]): Args {
       case '--dry-run': a.dryRun = true; break;
       case '--panel': a.panel = true; break;
       case '--quick': a.quick = true; break;
+      case '--agent-only': a.agentOnly = true; break;
       case '--show-preferences': a.showPreferences = true; break;
       default:
         if (arg.startsWith('--')) throw new UsageError(`unknown option: ${arg}`);
@@ -213,7 +216,7 @@ function progressReporter(total: number) {
     step: (done: number, r: FileResult) => {
       counts[r.outcome]++;
       const name = basename(r.source);
-      const line = r.outcome === 'signed' ? `semnat   ${name} -> ${basename(r.output!)}`
+      const line = r.outcome === 'signed' ? `semnat   ${name} -> ${basename(r.output!)}${r.message ? ` (${r.message})` : ''}`
         : r.outcome === 'skipped' ? `sarit    ${name}: ${r.message}`
         : `ESUAT    ${name}: ${r.message}`;
       if (tty) {
@@ -235,7 +238,7 @@ function openInBrowser(url: string): void {
   execFile(cmd, cmdArgs as string[], () => {});
 }
 
-type AgentAnswer = { mode?: 'panel' | 'signing'; url?: string; error?: string; files?: number };
+type AgentAnswer = { mode?: 'panel' | 'signing' | 'joined'; url?: string; error?: string; files?: number };
 
 /** Call a local-only route of the running agent. The IPC token proves the call comes from this computer. */
 async function askAgent(route: string, port: number, body: unknown): Promise<AgentAnswer | null> {
@@ -290,6 +293,8 @@ export async function quickSign(files: string[], port: number): Promise<number |
     console.error('Mai e ceva de ales: am deschis panoul de semnare.');
     return 0;
   }
+  // Another call made at the same moment speaks for the whole selection (one process per file on Windows).
+  if (answer.mode === 'joined') return 0;
   console.error(`Agentul semneaza ${files.length} ${files.length === 1 ? 'document' : 'documente'}. Rezultatul apare intr-o notificare.`);
   return 0;
 }
@@ -332,6 +337,14 @@ export async function runSign(argv: string[]): Promise<number> {
   if (args.quick) {
     const handled = await quickSign(files, config.port);
     if (handled !== null) return handled;
+    if (args.agentOnly) {
+      // One process per selected file (Windows Explorer): each signing on its own would try the
+      // PIN once per file, and three wrong attempts lock the token.
+      const text = 'Storno Agent nu rulează. Pornește-l și încearcă din nou.';
+      console.error(text);
+      notify('Storno Agent', text);
+      return 1;
+    }
     console.error('Agentul nu ruleaza: semnez direct, cu preferinta salvata.');
   }
 

@@ -30,6 +30,14 @@ chmod +x "$APP_DIR/Contents/MacOS/storno-agent"
 mkdir -p "$APP_DIR/Contents/Helpers"
 ./scripts/build-menubar.sh "$ARCH" "$APP_DIR/Contents/Helpers/Storno Agent Menu.app"
 
+# The helper is also published on its own. The self-update replaces only the agent binary, so an
+# updated agent fetches this file to get its helper (src/integration/menubar-install.ts).
+HELPER_ZIP="build/storno-agent-menu-macos-${ARCH}.zip"
+rm -f "$HELPER_ZIP"
+if [ -d "$APP_DIR/Contents/Helpers/Storno Agent Menu.app" ]; then
+  ditto -c -k --keepParent "$APP_DIR/Contents/Helpers/Storno Agent Menu.app" "$HELPER_ZIP"
+fi
+
 # Copy icon
 cp src/icons/icon.icns "$APP_DIR/Contents/Resources/AppIcon.icns"
 
@@ -76,16 +84,40 @@ cat > "$APP_DIR/Contents/Info.plist" << PLIST
 </plist>
 PLIST
 
-# Seal the bundle with an ad-hoc signature. Without it the bundle has no
-# _CodeSignature/CodeResources while the pkg binary carries its own ad-hoc
-# signature, and Gatekeeper reports a quarantined download as
-# "Storno Agent is damaged and can't be opened". Sealed, macOS shows the
-# regular "unidentified developer" flow (right-click > Open / Open Anyway).
-# Set MACOS_SIGN_IDENTITY to a "Developer ID Application" identity to sign
-# for real (notarization still has to be done separately).
+# Signing. Two modes:
+#
+# - MACOS_SIGN_IDENTITY set to a "Developer ID Application" identity: hardened runtime, Apple's
+#   timestamp, then notarization when MACOS_NOTARY_KEY_PATH (an App Store Connect API key, .p8),
+#   MACOS_NOTARY_KEY_ID and MACOS_NOTARY_ISSUER are set too. The result opens without a
+#   Gatekeeper warning. The helper was signed by build-menubar.sh; inner code first, the bundle last.
+# - Otherwise an ad hoc seal. Without it the bundle has no _CodeSignature/CodeResources while the
+#   pkg binary carries its own ad hoc signature, and Gatekeeper reports a quarantined download as
+#   "Storno Agent is damaged and can't be opened". Sealed, macOS shows the regular
+#   "unidentified developer" flow (right-click > Open / Open Anyway).
 if command -v codesign >/dev/null 2>&1; then
-  codesign --force --deep --sign "${MACOS_SIGN_IDENTITY:--}" "$APP_DIR"
+  if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
+    SIGN=(codesign --force --options runtime --timestamp --entitlements scripts/entitlements.plist --sign "$MACOS_SIGN_IDENTITY")
+    "${SIGN[@]}" "$APP_DIR/Contents/MacOS/storno-agent"
+    "${SIGN[@]}" "$APP_DIR"
+    # The bare binary is published too, for those who run it without the app.
+    "${SIGN[@]}" "$BINARY"
+  else
+    codesign --force --deep --sign - "$APP_DIR"
+  fi
   codesign --verify --deep --strict "$APP_DIR"
+fi
+
+if [ -n "${MACOS_SIGN_IDENTITY:-}" ] && [ -n "${MACOS_NOTARY_KEY_PATH:-}" ]; then
+  NOTARY_ZIP="$(mktemp -d)/notarize.zip"
+  ditto -c -k --keepParent "$APP_DIR" "$NOTARY_ZIP"
+  echo "Notarizing (Apple usually answers within a few minutes)..." >&2
+  xcrun notarytool submit "$NOTARY_ZIP" --key "$MACOS_NOTARY_KEY_PATH" --key-id "$MACOS_NOTARY_KEY_ID" \
+    --issuer "$MACOS_NOTARY_ISSUER" --wait --timeout 25m
+  rm -f "$NOTARY_ZIP"
+  # The ticket goes inside the bundle, so the first launch needs no network. Stapling fails when
+  # Apple did not accept the submission, which stops the build.
+  xcrun stapler staple "$APP_DIR"
+  xcrun stapler validate "$APP_DIR"
 fi
 
 # Zip the .app bundle with ditto so the signature seal and symlinks survive.

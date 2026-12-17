@@ -82,5 +82,11 @@ trap 'rm -rf "$GEN"' EXIT
 printf 'let menuBarLogoBase64 = "%s"\n' "$(base64 < src/icons/menubar.pdf | tr -d '\n')" > "$GEN/Logo.swift"
 
 swiftc -O -target "$TRIPLE" -o "$APP/Contents/MacOS/storno-agent-menu" src/menubar/main.swift "$GEN/Logo.swift"
-codesign --force --sign "${MACOS_SIGN_IDENTITY:--}" "$APP" 2>/dev/null || true
+# With a Developer ID identity: hardened runtime and Apple's timestamp, both needed for
+# notarization, and a failure stops the build. Without one: an ad hoc signature, best effort.
+if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
+  codesign --force --options runtime --timestamp --sign "$MACOS_SIGN_IDENTITY" "$APP"
+else
+  codesign --force --sign - "$APP" 2>/dev/null || true
+fi
 echo "menu bar helper built: $APP"

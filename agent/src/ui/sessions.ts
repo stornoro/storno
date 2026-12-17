@@ -52,12 +52,10 @@ function prune(): void {
 
 export function createSession(paths: string[]): SignSession {
   prune();
-  const files: SessionFile[] = paths.slice(0, MAX_SESSION_FILES).map((path) => ({
-    path,
-    name: basename(path),
-    size: statSync(path).size,
-    output: null,
-  }));
+  // A file can vanish between the selection and this moment: it is left out, not an error.
+  const files: SessionFile[] = paths.slice(0, MAX_SESSION_FILES).flatMap((path) => {
+    try { return [{ path, name: basename(path), size: statSync(path).size, output: null }]; } catch { return []; }
+  });
   const session: SignSession = { id: randomBytes(24).toString('hex'), files, createdAt: Date.now(), busy: false };
   sessions.set(session.id, session);
   return session;

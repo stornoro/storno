@@ -33,6 +33,9 @@ npx storno-agent config --pkcs11-module /usr/lib/libeTPkcs11.so
 # Change port (default: 17394)
 npx storno-agent config --port 17394
 
+# Add a trusted timestamp to documents signed here ("none" switches it off)
+npx storno-agent config --timestamp-url http://timestamp.example.com
+
 # Show current configuration
 npx storno-agent config --show
 
@@ -123,6 +126,9 @@ Three ways in, all using the same code and the same saved preference:
 |---|---|
 | Menu bar icon (macOS) | Shown while the agent runs. "Semnează documente…" picks files or folders and signs them, "Alege poziția semnăturii…" opens the placement panel. |
 | Finder, right-click on PDF files (macOS) | "Semnează cu Storno", at the bottom of the menu. A system service of the menu bar helper app, registered when the agent starts. Nothing to enable. |
+| Windows and Linux tray icon | The same menu as on macOS. Windows: a Windows PowerShell script (`~/.storno-agent/tray.ps1`, Windows Forms `NotifyIcon`). Linux: `~/.storno-agent/tray.py`, which needs `python3` with the GTK 3 and AppIndicator (Ayatana) bindings and a desktop that shows indicators; without them there is no icon and the rest works. `src/integration/tray.ts`. |
+| Windows Explorer, right-click on PDF files | "Semnează cu Storno". A registry entry under `HKCU\Software\Classes\SystemFileAssociations\.pdf\shell`, written when the agent starts. |
+| Linux file managers, PDF files | "Semnează cu Storno" directly in the right-click menu in KDE Dolphin and under Scripts in GNOME Files. Written when the agent starts. No "Open With" entry, so the agent can never become the default PDF opener. |
 | Command line (all systems) | `storno-agent sign <files or folders>` |
 
 One click signs only when nothing is left to ask: a saved position, a saved certificate and a
@@ -131,6 +137,14 @@ remembered PIN. Otherwise the placement panel opens in the browser at
 on the page, or with a quick position, type the PIN and sign the whole batch. "Ține minte poziția
 și certificatul" saves the choice for next time. A wrong PIN stops the batch at once, so the token
 is not locked by repeated attempts.
+
+Explorer and some Linux file managers start one process per selected file. The agent gathers the
+calls that arrive within a moment of each other into one batch, so a selection of twenty files is
+one signing run with one notification, or one panel, and files that arrive while a run is in
+progress are added to it. The Windows entry runs `sign --quick --agent-only`: with the agent stopped it
+says so and signs nothing, instead of one process per file each trying the PIN. The Windows and Linux entries were written from the platform rules and
+are not yet tried on those systems, and neither is the tray icon. `STORNO_AGENT_NO_MENUBAR=1`
+switches the icon off on every system.
 
 ### `storno-agent sign`
 
@@ -162,7 +176,29 @@ line was wrong.
 
 Limits: 40 MB per file, 500 files per panel session. Encrypted or password-protected PDFs are
 refused. Signatures already in a document stay valid, the new one is added as an incremental
-update. The signature is `adbe.pkcs7.detached` without a timestamp from a time-stamping authority.
+update. The signature is `adbe.pkcs7.detached`.
+
+### Trusted timestamp (optional)
+
+By default the signing time in a document is the clock of the computer. With a time-stamping
+authority configured, each signature also carries an RFC 3161 token from that authority, as the
+`signatureTimeStampToken` attribute:
+
+```bash
+storno-agent config --timestamp-url http://timestamp.example.com   # switch on
+storno-agent config --timestamp-url none                            # switch off
+```
+
+Use the address given by the provider of the certificate, or any RFC 3161 service. Only the
+SHA-256 hash of the signature value is sent, never the document. The token is best effort: when
+the authority does not answer within 15 seconds or refuses, the document is still signed and the
+result says "Semnat fără marcă temporală" with the reason. An authority that asks for a user and
+password is not supported.
+
+The agent checks that the token answers its own request (same hash, same nonce). Whether the
+authority is trusted is decided by whoever validates the document. Certificates signed through
+the macOS Keychain may produce a CMS encoding the agent does not patch; those documents are
+signed without the timestamp and say so.
 
 ### Files and settings
 
@@ -188,6 +224,40 @@ scanned for services. Called while no agent runs, the helper signs through the a
 to it and quits. Its log is `~/.storno-agent/menu.log`. A development build left in
 `build/Storno Agent Menu.app` has the same bundle id and can take over the service from an
 installed app: unregister it with `lsregister -u` and delete it when done.
+
+#### Developer ID signing and notarization
+
+`scripts/create-macos-app.sh` signs in one of two ways:
+
+| Environment | Result |
+|---|---|
+| nothing set | Ad hoc seal. macOS shows the "unidentified developer" flow on first open. |
+| `MACOS_SIGN_IDENTITY` | Signed with that "Developer ID Application" identity, hardened runtime (`scripts/entitlements.plist`), Apple's timestamp. |
+| plus `MACOS_NOTARY_KEY_PATH`, `MACOS_NOTARY_KEY_ID`, `MACOS_NOTARY_ISSUER` | Also notarized with that App Store Connect API key and stapled. Opens without a Gatekeeper warning. |
+
+The release workflow does the same when the repository has the secrets `MACOS_CERT_P12_BASE64`
+(the certificate with its private key, base64 of a `.p12`), `MACOS_CERT_PASSWORD`,
+`MACOS_NOTARY_KEY_BASE64` (base64 of the `.p8`), `MACOS_NOTARY_KEY_ID` and `MACOS_NOTARY_ISSUER`.
+Without them it falls back to the ad hoc seal.
+
+Check a build without running it: `spctl --assess --type execute --verbose=2 "Storno Agent.app"`
+answers `source=Notarized Developer ID`. Do not start a build to see whether it works: the agent
+treats any unknown argument as `start` and replaces the agent already running on that computer.
+
+#### Self-update on macOS
+
+Inside an app bundle the update replaces the whole app with `storno-agent-macos-<arch>.zip` from
+the release, after checking the published SHA-256, the version inside, the code signature, and,
+when the running app is signed by an Apple team, that the new one is signed by the same team. A
+bare binary outside a bundle is replaced on its own, as on Windows and Linux.
+
+Agents up to 1.10.0 update the old way, binary only, and re-seal ad hoc. For them:
+
+The self-update replaces only the agent binary, so an agent that updated itself has no helper, or
+an old one. At start the agent compares the helper's version with its own and, when they differ,
+downloads `storno-agent-menu-macos-<arch>.zip` from its own release, checks it against the
+published SHA-256 and installs it (`src/integration/menubar-install.ts`). A bare binary outside an
+app bundle keeps the helper in `~/.storno-agent/Helpers`.
 
 Notifications go through the helper too, so they carry the Storno icon. On the Mac this was
 built on, macOS listed "Storno Agent" under System Settings, Notifications with notifications
@@ -270,7 +340,8 @@ Stored in `~/.storno-agent/config.json`:
   "pkcs11Module": null,
   "curlPath": "curl",
   "opensslPath": null,
-  "pkcs11ToolPath": null
+  "pkcs11ToolPath": null,
+  "timestampUrl": null
 }
 ```
 

@@ -8,7 +8,7 @@ import { resolvePkcs11Toolchain } from './utils/toolchain.js';
 import { registerProtocol } from './protocol.js';
 import { resolve } from 'node:path';
 import { runSign, SIGN_USAGE } from './cli/sign.js';
-import { startMenuBar } from './integration/menubar.js';
+import { startMenuBarAndKeepCurrent } from './integration/menubar.js';
 
 declare const __VERSION__: string;
 const VERSION = typeof __VERSION__ !== 'undefined' ? __VERSION__ : 'dev';
@@ -36,7 +36,7 @@ async function main() {
         // Best-effort — don't block startup
       }
       startServer();
-      startMenuBar(resolveBinaryCommand(), VERSION);
+      startMenuBarAndKeepCurrent(resolveBinaryCommand(), VERSION);
       break;
 
     case 'install': {
@@ -137,6 +137,14 @@ async function main() {
         }
         const config = saveConfig({ port });
         console.log(`Port set to: ${config.port}`);
+      } else if (flag === '--timestamp-url' && value) {
+        const off = value === 'none' || value === 'off';
+        if (!off && !/^https?:\/\/\S+$/.test(value)) {
+          console.error('The time-stamping authority must be an http(s) URL, or "none" to switch timestamps off.');
+          process.exit(1);
+        }
+        saveConfig({ timestampUrl: off ? null : value });
+        console.log(off ? 'Timestamps: off' : `Timestamps: ${value}`);
       } else if (flag === '--show') {
         const config = loadConfig();
         console.log(JSON.stringify(config, null, 2));
@@ -144,6 +152,7 @@ async function main() {
         console.log('Usage:');
         console.log('  storno-agent config --pkcs11-module <path>');
         console.log('  storno-agent config --port <number>');
+        console.log('  storno-agent config --timestamp-url <url|none>');
         console.log('  storno-agent config --show');
       }
       break;
@@ -164,6 +173,7 @@ async function main() {
       console.log('');
       console.log('Options:');
       console.log('  storno-agent config --pkcs11-module <path>  Set PKCS#11 module (Linux/macOS, auto-detected when omitted)');
+      console.log('  storno-agent config --timestamp-url <url|none>  Time-stamping authority (RFC 3161) for documents signed here');
       console.log('  storno-agent config --port <number>         Set server port');
       console.log('  storno-agent config --show                  Show current config');
       console.log('');
@@ -179,7 +189,7 @@ async function main() {
         // Best-effort
       }
       startServer();
-      startMenuBar(resolveBinaryCommand(), VERSION);
+      startMenuBarAndKeepCurrent(resolveBinaryCommand(), VERSION);
       break;
   }
 }

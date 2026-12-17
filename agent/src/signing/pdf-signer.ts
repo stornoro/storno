@@ -19,6 +19,7 @@ import { signHashPkcs11 } from './linux-signer.js';
 import type { AgentConfig } from '../config.js';
 import { resolvePkcs11Toolchain } from '../utils/toolchain.js';
 import { isPkcs11CertificateId } from '../certificates/discovery.js';
+import { addSignatureTimestamp, TimestampError } from './timestamp.js';
 import { preparePdf, type PrepareOptions } from './pdf-prepare.js';
 
 const SIGNATURE_PLACEHOLDER_LENGTH = 16384; // 16KB for CMS signature — large enough for cert chain
@@ -95,12 +96,27 @@ export async function signPdfDocument(
   certificateId: string,
   pin: string | undefined,
   config: AgentConfig,
-  options: PrepareOptions & { signer?: CmsSigner } = {},
+  options: PrepareOptions & { signer?: CmsSigner; onTimestamp?: (outcome: { ok: boolean; message?: string }) => void } = {},
 ): Promise<Buffer> {
-  const { signer, ...prepareOptions } = options;
+  const { signer, onTimestamp, ...prepareOptions } = options;
   const { preparedPdf, byteRange, placeholderOffset } = await preparePdf(pdfBuffer, prepareOptions);
   const data = computeByteRangeData(preparedPdf, byteRange);
-  const signature = signer ? await signer(data) : await platformSign(data, certificateId, pin, config);
+  let signature = signer ? await signer(data) : await platformSign(data, certificateId, pin, config);
+
+  // A trusted timestamp when an authority is configured. Best effort: the token was not
+  // obtained or does not fit, the document is still signed, and the caller is told.
+  const tsa = config.timestampUrl?.trim();
+  if (tsa) {
+    try {
+      const stamped = await addSignatureTimestamp(signature, tsa);
+      if (stamped.length > SIGNATURE_PLACEHOLDER_LENGTH) throw new TimestampError('the token does not fit in the space kept for the signature');
+      signature = stamped;
+      onTimestamp?.({ ok: true });
+    } catch (err) {
+      // Whatever went wrong with the timestamp, the signature made with the user's key stands.
+      onTimestamp?.({ ok: false, message: (err as Error).message });
+    }
+  }
   return embedSignature(preparedPdf, signature, placeholderOffset);
 }
 
