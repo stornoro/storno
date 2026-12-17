@@ -531,7 +531,11 @@ const [DefineSyncControls, ReuseSyncControls] = createReusableTemplate()
         <!-- Onboarding checklist -->
         <DashboardOnboardingChecklist />
 
-        <!-- Widget grid -->
+        <!-- Widget grid. Client only: the server renders the default layout with its own view of
+             the company modules, and when that list differs from the client's, hydration reuses
+             the server nodes by position and keeps their column classes (a full-width table
+             ends up in a 4-column slot). The widgets load their data on mount anyway. -->
+        <ClientOnly>
         <div class="@container/grid">
         <div
           ref="gridRef"
@@ -558,6 +562,7 @@ const [DefineSyncControls, ReuseSyncControls] = createReusableTemplate()
           </div>
         </div>
         </div>
+        </ClientOnly>
 
         <!-- Empty state when all widgets are hidden -->
         <div
