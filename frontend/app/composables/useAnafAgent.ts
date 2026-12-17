@@ -47,6 +47,8 @@ export function useAnafAgent() {
       agentVersion.value = data.version ?? null
       agentUpdateAvailable.value = data.update?.available ?? false
       agentLatestVersion.value = data.update?.latest ?? null
+      // Remembered per browser: the dashboard shows the agent's status only where it has answered before.
+      if (agentAvailable.value) { try { localStorage.setItem('storno:agent:seen', '1') } catch { /* private mode */ } }
       return agentAvailable.value
     } catch {
       agentAvailable.value = false

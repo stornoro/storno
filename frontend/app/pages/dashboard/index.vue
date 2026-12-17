@@ -330,6 +330,7 @@ const [DefineSyncControls, ReuseSyncControls] = createReusableTemplate()
       :last-sync-error="syncStore.lastSyncError?.message ?? null"
       @sync="triggerSync"
     />
+    <DashboardAgentStatus />
     <UTooltip v-if="canSync" :text="$t('dashboard.syncNow')">
       <UButton
         icon="i-lucide-refresh-cw"
