@@ -8,6 +8,7 @@ import { storePin, forgetPin, hasStoredPin, pinStoreName, withStoredPin } from '
 import { bestLocalBundle, startTlsRefresh, isExpired } from './tls.js';
 import { startCertificateCache, getCachedCertificates } from './certificates/cache.js';
 import { submitSpvWebRequest } from './spv-web.js';
+import { disableRemote, enableRemote, prepareRemote, remoteStatus, startRemoteSigning, unlockRemote } from './remote/remote-signing.js';
 import { startSpvMonitor, statusList as monitorStatus, enroll as monitorEnroll, unenroll as monitorUnenroll, runSync as monitorRun } from './monitor/spv-monitor.js';
 import { signPdf, type SignPdfOptions } from './signing/pdf-signer.js';
 import { submitSignedDeclaration, ALLOWED_HOSTS } from './signing/submit-declaration.js';
@@ -110,8 +111,40 @@ function handleRequest(req: IncomingMessage, res: ServerResponse, config: AgentC
     handleMonitorUnenroll(res, monitorMatch(url)!.companyId);
   } else if (monitorMatch(url)?.action === 'run' && req.method === 'POST') {
     handleMonitorRun(res, monitorMatch(url)!.companyId, config);
+  } else if (url === '/remote' && req.method === 'GET') {
+    json(res, 200, remoteStatus());
+  } else if (url.startsWith('/remote') && req.method === 'POST') {
+    handleRemote(req, res, url);
   } else {
     json(res, 404, { error: 'Not found' });
+  }
+}
+
+/**
+ * Remote signing is switched on, off and unlocked only through these routes, that is, only by
+ * the web app open on this computer. Nothing here is reachable from the account alone.
+ */
+async function handleRemote(req: IncomingMessage, res: ServerResponse, url: string): Promise<void> {
+  if (req.headers['x-storno-agent'] !== '1') {
+    json(res, 403, { error: 'Missing X-Storno-Agent header' });
+    return;
+  }
+  try {
+    if (url === '/remote/prepare' && req.method === 'POST') {
+      json(res, 200, prepareRemote());
+    } else if (url === '/remote' && req.method === 'POST') {
+      let payload: Parameters<typeof enableRemote>[0];
+      try { payload = JSON.parse(await readBody(req)); } catch { json(res, 400, { error: 'Invalid JSON' }); return; }
+      json(res, 200, enableRemote(payload));
+    } else if (url === '/remote/unlock' && req.method === 'POST') {
+      json(res, 200, unlockRemote());
+    } else if (url === '/remote/disable' && req.method === 'POST') {
+      json(res, 200, disableRemote());
+    } else {
+      json(res, 404, { error: 'Not found' });
+    }
+  } catch (err) {
+    json(res, 400, { error: (err as Error).message });
   }
 }
 
@@ -730,6 +763,7 @@ export function startServer(config?: AgentConfig): void {
   }
   startCertificateCache(cfg);
   startSpvMonitor(cfg);
+  startRemoteSigning(cfg, VERSION);
 
   server.listen(port, '127.0.0.1', async () => {
     console.log(`Storno ANAF Agent v${VERSION}`);

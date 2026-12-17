@@ -1,4 +1,4 @@
-import type { AgentCertificate, AnafProxyRequest, AnafProxyResponse, AgentMonitorEntry } from '~/types'
+import type { AgentCertificate, AnafProxyRequest, AnafProxyResponse, AgentMonitorEntry, LocalRemoteStatus } from '~/types'
 import { AgentError, classifyAgentError } from './useAgentError'
 
 const AGENT_BASE = 'https://agent.storno.ro:17394'
@@ -726,6 +726,41 @@ export function useAnafAgent() {
     return { entry: data.entry ?? null, error: res.ok ? undefined : (data.error || 'Sync failed') }
   }
 
+  // ── Remote signing (agent ≥ 1.11.0). These routes answer only a browser on the computer that runs the agent. ──
+
+  /** The agent's remote signing state, or null when the agent is older than 1.11.0 and has no such route. */
+  async function getRemoteStatus(): Promise<LocalRemoteStatus | null> {
+    const res = await agentFetch('/remote', { signal: AbortSignal.timeout(5000) })
+    if (res.status === 404) return null
+    return await agentJson<LocalRemoteStatus>(res)
+  }
+
+  async function remotePost<T>(path: string, body?: unknown): Promise<T> {
+    const res = await agentFetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Storno-Agent': '1' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(15_000),
+    })
+    return await agentJson<T>(res)
+  }
+
+  function prepareRemote() {
+    return remotePost<{ publicKey: string, name: string, platform: string }>('/remote/prepare')
+  }
+
+  function enableRemote(input: { agentId: string, apiBase: string, apiKey: string, apiTokenId: string | null, companyId: string | null, organizationId: string | null }) {
+    return remotePost<LocalRemoteStatus>('/remote', input)
+  }
+
+  function unlockRemote() {
+    return remotePost<LocalRemoteStatus>('/remote/unlock')
+  }
+
+  function disableRemote() {
+    return remotePost<{ apiTokenId: string | null, agentId: string | null }>('/remote/disable')
+  }
+
   return {
     agentAvailable,
     agentVersion,
@@ -747,6 +782,11 @@ export function useAnafAgent() {
     enrollMonitor,
     unenrollMonitor,
     runMonitor,
+    getRemoteStatus,
+    prepareRemote,
+    enableRemote,
+    unlockRemote,
+    disableRemote,
     refreshStatusesViaAgent,
     getPreferredCertId,
     setPreferredCertId,

@@ -233,6 +233,11 @@ const links = computed(() => {
       to: '/settings/api-keys',
       onSelect: close,
     },
+    {
+      label: $t('remoteSigning.title'),
+      to: '/settings/remote-signing',
+      onSelect: close,
+    },
     can(P.OAUTH2_APP_VIEW) && {
       label: $t('oauth2.title'),
       to: '/settings/oauth-apps',

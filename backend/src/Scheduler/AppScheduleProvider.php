@@ -75,6 +75,8 @@ class AppScheduleProvider implements ScheduleProviderInterface
             ->add(RecurringMessage::cron('0 2 * * 0', new RunCommandMessage('app:user:clear-unconfirmed')))
             ->add(RecurringMessage::cron('0 3 * * 0', new RunCommandMessage('app:archive:cleanup')))
             ->add(RecurringMessage::cron('30 3 * * 0', new RunCommandMessage('app:spv:cleanup')))
+            // Closes sign requests nobody answered (their files go with them) and purges old signed copies
+            ->add(RecurringMessage::cron('*/10 * * * *', new RunCommandMessage('app:remote-signing:cleanup')))
             // Daily notification table trim — 03:30 UTC, low-traffic window
             ->add(RecurringMessage::cron('30 3 * * *', new RunCommandMessage('app:notifications:cleanup')))
             // Monthly audit log purge — 1st of month

@@ -40,7 +40,7 @@ func parseOptions() -> Options {
     return o
 }
 
-final class MenuController: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
     var options: Options
     var runningCommands = 0
     var statusItem: NSStatusItem!
@@ -80,7 +80,10 @@ final class MenuController: NSObject, NSApplicationDelegate, UNUserNotificationC
             if image == nil { button.title = "S" }
             button.toolTip = "Storno Agent"
         }
-        statusItem.menu = buildMenu()
+        let menu = buildMenu()
+        // Rebuilt each time it opens, so the remote signing line shows the state of this moment.
+        menu.delegate = self
+        statusItem.menu = menu
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -222,8 +225,29 @@ final class MenuController: NSObject, NSApplicationDelegate, UNUserNotificationC
         return ""
     }
 
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        fillMenu(menu)
+    }
+
+    /// The remote signing state the agent keeps in ~/.storno-agent/remote.json. The file holds
+    /// no key and no PIN. Nil when remote signing is off or was never switched on.
+    func remoteSigningLine() -> String? {
+        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".storno-agent/remote.json")
+        guard let data = try? Data(contentsOf: url),
+              let state = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              state["enabled"] as? Bool == true else { return nil }
+        if state["lockedAt"] is String { return "Semnare de la distanță: blocată după PIN greșit" }
+        return "Semnare de la distanță: activă"
+    }
+
     func buildMenu() -> NSMenu {
         let menu = NSMenu()
+        fillMenu(menu)
+        return menu
+    }
+
+    func fillMenu(_ menu: NSMenu) {
         let title = NSMenuItem(title: options.version.isEmpty ? "Storno Agent rulează" : "Storno Agent \(options.version) rulează", action: nil, keyEquivalent: "")
         title.isEnabled = false
         menu.addItem(title)
@@ -231,11 +255,18 @@ final class MenuController: NSObject, NSApplicationDelegate, UNUserNotificationC
         menu.addItem(item("Semnează documente…", #selector(signDocuments), "s"))
         menu.addItem(item("Alege poziția semnăturii…", #selector(choosePlacement), ""))
         menu.addItem(.separator())
+        // Someone at this computer should see that it accepts sign requests from other devices.
+        if let remote = remoteSigningLine() {
+            let line = NSMenuItem(title: remote, action: nil, keyEquivalent: "")
+            line.isEnabled = false
+            menu.addItem(line)
+            menu.addItem(item("Setări semnare de la distanță…", #selector(openRemoteSigning), ""))
+            menu.addItem(.separator())
+        }
         menu.addItem(item("Deschide jurnalul", #selector(openLog), ""))
         menu.addItem(item("Deschide Storno", #selector(openStorno), ""))
         menu.addItem(.separator())
         menu.addItem(item("Oprește agentul", #selector(quitAgent), "q"))
-        return menu
     }
 
     func item(_ title: String, _ action: Selector, _ key: String) -> NSMenuItem {
@@ -331,6 +362,10 @@ final class MenuController: NSObject, NSApplicationDelegate, UNUserNotificationC
 
     @objc func openStorno() {
         if let url = URL(string: "https://app.storno.ro") { NSWorkspace.shared.open(url) }
+    }
+
+    @objc func openRemoteSigning() {
+        if let url = URL(string: "https://app.storno.ro/settings/remote-signing") { NSWorkspace.shared.open(url) }
     }
 
     @objc func quitAgent() {

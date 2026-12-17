@@ -2353,3 +2353,86 @@ export interface VehicleDetail {
 }
 
 export interface ExpiryKindInfo { kind: ExpiryKind, label: string, vehicle: boolean, months: number | null }
+
+// ── Remote signing (sign on the computer that runs the agent, from another device) ──
+
+export interface RemoteSigningCertificate {
+  id: string
+  subject: string
+  issuer: string
+  notAfter: string | null
+  kind?: 'token' | 'cloud' | 'software'
+}
+
+export interface RemoteSigningAgent {
+  id: string
+  name: string
+  platform: 'darwin' | 'win32' | 'linux' | string
+  version: string | null
+  publicKey: string
+  online: boolean
+  locked: boolean
+  tokenPresent: boolean
+  certificates: RemoteSigningCertificate[]
+  lastSeenAt: string | null
+  createdAt: string
+}
+
+export interface RemoteSigningAgentsResponse {
+  available: boolean
+  ttlSeconds: number
+  maxDocuments: number
+  maxFileBytes: number
+  data: RemoteSigningAgent[]
+}
+
+export type RemoteSignState = 'pending' | 'claimed' | 'signed' | 'failed' | 'expired' | 'cancelled'
+
+export type RemoteSignFailure =
+  | 'wrong-pin' | 'locked' | 'expired' | 'envelope' | 'mismatch' | 'certificate-missing'
+  | 'certificate-unsupported' | 'download' | 'too-large' | 'signing' | 'upload' | 'agent-silent'
+
+export interface RemoteSignDocument {
+  id: string
+  name: string
+  sha256: string
+  size: number
+  outcome: 'signed' | 'failed' | 'skipped' | null
+  message: string | null
+  signed: boolean
+  signedName: string | null
+  signedSha256: string | null
+  signedSize: number | null
+}
+
+export interface RemoteSignRequest {
+  id: string
+  agentId: string
+  state: RemoteSignState
+  failure: RemoteSignFailure | string | null
+  message: string | null
+  certificateId: string
+  createdAt: string
+  expiresAt: string
+  claimedAt: string | null
+  finishedAt: string | null
+  documents: RemoteSignDocument[]
+}
+
+/** What the local agent (≥ 1.11.0) reports at GET /remote. */
+export interface LocalRemoteStatus {
+  enabled: boolean
+  agentId: string | null
+  apiBase: string | null
+  companyId: string | null
+  organizationId: string | null
+  publicKey: string | null
+  wrongPins: number
+  lockedAt: string | null
+  lastSeenAt: string | null
+  lastError: string | null
+  lastSignedAt: string | null
+  name: string
+  platform: string
+  locked: boolean
+}

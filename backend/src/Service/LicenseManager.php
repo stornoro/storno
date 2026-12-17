@@ -449,6 +449,15 @@ class LicenseManager
         return $this->getFeatures($org)['bankStatements'];
     }
 
+    /**
+     * Signing from a phone or another computer through the agent: paid plans only.
+     * Derived from the plan itself, so it needs no entry in the per-plan feature lists.
+     */
+    public function canUseRemoteSigning(Organization $org): bool
+    {
+        return !\in_array($this->getEffectivePlan($org), [self::PLAN_FREEMIUM, self::PLAN_EXPIRED], true);
+    }
+
     public function canUseWebhooks(Organization $org): bool
     {
         return $this->getFeatures($org)['webhooks'];

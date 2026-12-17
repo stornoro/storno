@@ -147,6 +147,17 @@ const dotClass = computed(() => ({
           {{ $t('dashboard.header.agent.stoppedHint') }}
         </p>
 
+        <UButton
+          to="/settings/remote-signing"
+          size="sm"
+          color="neutral"
+          variant="link"
+          icon="i-lucide-smartphone"
+          class="px-0"
+        >
+          {{ $t('remoteSigning.title') }}
+        </UButton>
+
         <div class="flex items-center gap-4 border-t border-default pt-3 whitespace-nowrap">
           <UButton
             v-if="!agentAvailable"

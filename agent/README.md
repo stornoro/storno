@@ -200,12 +200,55 @@ authority is trusted is decided by whoever validates the document. Certificates 
 the macOS Keychain may produce a CMS encoding the agent does not patch; those documents are
 signed without the timestamp and say so.
 
+### Signing from another device (1.11.0+)
+
+With remote signing switched on, a PDF can be signed from the Storno mobile app or from a
+browser on another computer, while the token stays plugged into this one. Paid Storno plans.
+
+It is switched on, off and unlocked only from the Storno web app open on this computer
+(Settings, "Semnare de la distanță"), through these local routes. Every `POST` needs the header
+`X-Storno-Agent: 1`.
+
+| Route | What it does |
+|---|---|
+| `GET /remote` | State: `enabled`, `locked`, `wrongPins`, `lastSeenAt`, `lastError`, `lastSignedAt`, `publicKey`, `name`, `platform` |
+| `POST /remote/prepare` | Creates the agent's Curve25519 key pair if it has none, returns the public key |
+| `POST /remote` | Switches on with `{agentId, apiBase, apiKey, apiTokenId, companyId, organizationId}` from the account |
+| `POST /remote/unlock` | Lifts the lock set after wrong PINs |
+| `POST /remote/disable` | Switches off and deletes both keys |
+
+The agent opens no port for this. While switched on it asks the Storno server every 3 seconds
+whether a request waits (every 30 seconds while locked), which also tells the account that the
+computer is on and the token is plugged in.
+
+What the agent enforces, whatever the server sends:
+
+- The PIN comes only from the sealed message (NaCl box for this agent's key). The PIN remembered
+  on this computer is never used for a remote request.
+- The sealed message names the request and the SHA-256 of each document. A downloaded file with
+  another hash is not signed, and a PIN sealed for another request is refused.
+- A request past its deadline is refused (3 minutes from the moment it was sent).
+- A wrong PIN ends the request after one try. After two wrong PINs in a row remote signing is
+  locked until `POST /remote/unlock` is called from this computer. A correct PIN resets the count.
+- Certificates that need no PIN are refused.
+- The server must be a `storno.ro` host over `https`, the same rule as for SPV monitoring
+  (`localhost` is accepted for development). A self-hosted Storno on another domain cannot use
+  remote signing yet.
+
+On macOS the menu bar menu shows a line while remote signing is on ("Semnare de la distanță:
+activă" or "blocată după PIN greșit") with a shortcut to the settings page.
+
+A macOS or Windows notification says each time a document was signed remotely or a request
+failed. If the account disconnects this computer, or the plan no longer includes the feature,
+the agent switches remote signing off by itself.
+
 ### Files and settings
 
 | Path | Content |
 |---|---|
 | `~/.storno-agent/signing.json` | Saved preference: certificate, position, suffix, output folder. No PIN. |
 | `~/.storno-agent/ipc-token` | Random token, mode 0600, replaced at every agent start. Proves a request comes from a program of this user. |
+| `~/.storno-agent/remote.json` | Remote signing state: on or off, the account's agent id, the wrong-PIN count, the lock. No PIN and no key. The private key and the API key are in the OS secure store. |
 | `STORNO_AGENT_NO_MENUBAR=1` | Start the agent without the menu bar icon. |
 
 ### Building
@@ -291,6 +334,9 @@ first position near the right edge (`NSStatusItem Preferred Position StornoAgent
 - Custom header `X-Storno-Agent: 1` required on proxy requests
 - XML piped via stdin to curl, never passed as CLI arguments
 - 120s timeout to accommodate hardware token PIN dialogs
+- Remote signing: off by default, switched on only from this computer, PIN sealed end to end,
+  document hashes checked before signing, locked after two wrong PINs. See "Signing from
+  another device".
 - Local signing: a signing session names a fixed list of files and can be opened only with the
   token in `~/.storno-agent/ipc-token`, and never by a request that carries an `Origin` header,
   so no website can start one. The panel's routes answer only to the agent's own origin, under a

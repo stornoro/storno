@@ -1,0 +1,72 @@
+/**
+ * Sealing the PIN for remote signing, kept free of Vue and Nuxt so it can be
+ * unit tested on its own.
+ *
+ * The backend only relays the request, so the PIN has to be unreadable to it:
+ * the browser seals it with NaCl box to the public key of the agent on the
+ * person's computer. The wire format matches `agent/src/remote/sealed.ts`:
+ * base64 of sender public key (32) | nonce (24) | box.
+ */
+import nacl from 'tweetnacl'
+
+export interface RemoteSealedPayload {
+  v: 1
+  /** The same UUID sent as `id` with the request; the agent refuses an envelope made for another request. */
+  requestId: string
+  pin: string
+  /** Lowercase hex SHA-256 of each uploaded file, in upload order. */
+  hashes: string[]
+  /** Unix seconds after which the agent refuses the envelope. */
+  exp: number
+}
+
+export function bytesToBase64(bytes: Uint8Array): string {
+  let binary = ''
+  // Chunked so a large array never blows the argument limit of String.fromCharCode.
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  }
+  return btoa(binary)
+}
+
+export function base64ToBytes(base64: string): Uint8Array {
+  const binary = atob(base64)
+  const out = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i)
+  return out
+}
+
+/** Seals the payload to the agent's Curve25519 public key with a one-time sender key. */
+export function seal(payload: RemoteSealedPayload, publicKeyBase64: string): string {
+  let recipient: Uint8Array
+  try {
+    recipient = base64ToBytes(publicKeyBase64)
+  }
+  catch {
+    throw new Error('The agent public key is not valid base64.')
+  }
+  if (recipient.length !== nacl.box.publicKeyLength) {
+    throw new Error('The agent public key must be 32 bytes.')
+  }
+  const sender = nacl.box.keyPair()
+  const nonce = nacl.randomBytes(nacl.box.nonceLength)
+  const message = new TextEncoder().encode(JSON.stringify(payload))
+  const box = nacl.box(message, nonce, recipient, sender.secretKey)
+  const out = new Uint8Array(sender.publicKey.length + nonce.length + box.length)
+  out.set(sender.publicKey, 0)
+  out.set(nonce, sender.publicKey.length)
+  out.set(box, sender.publicKey.length + nonce.length)
+  return bytesToBase64(out)
+}
+
+/** Lowercase hex SHA-256, the form the agent compares against the downloaded files. */
+export async function sha256Hex(bytes: ArrayBuffer | Uint8Array): Promise<string> {
+  const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
+  const digest = await crypto.subtle.digest('SHA-256', view as Uint8Array<ArrayBuffer>)
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
+}
+
+/** The payload for one request. `ttlSeconds` follows the backend's `ttlSeconds` so both deadlines agree. */
+export function buildRemoteSealedPayload(requestId: string, pin: string, hashes: string[], ttlSeconds = 180, nowMs = Date.now()): RemoteSealedPayload {
+  return { v: 1, requestId, pin, hashes, exp: Math.floor(nowMs / 1000) + ttlSeconds }
+}
