@@ -7062,7 +7062,7 @@ export default defineI18nLocale(async () => {
         documentFailed: 'Nesemnat',
       },
       failure: {
-        'wrong-pin': 'PIN greșit. Tokenul a numărat încercarea. Încă o încercare eșuată la rând blochează semnarea de la distanță, iar deblocarea se face doar de la calculator.',
+        'wrong-pin': 'PIN greșit. Tokenul a numărat încercarea. Două încercări eșuate la rând blochează semnarea de la distanță, iar deblocarea se face doar de la calculator.',
         locked: 'Semnarea de la distanță s-a blocat după două încercări eșuate la rând, ca tokenul să nu se blocheze. Deschide această pagină pe calculatorul cu tokenul și deblochează.',
         expired: 'Cererea a expirat înainte ca agentul să o semneze.',
         envelope: 'Agentul nu a putut deschide PIN-ul sigilat. Reîncarcă pagina și încearcă din nou.',
@@ -7071,7 +7071,7 @@ export default defineI18nLocale(async () => {
         'certificate-unsupported': 'Certificatul ales nu poate semna de la distanță.',
         download: 'Calculatorul nu a putut descărca documentele.',
         'too-large': 'Un document e prea mare pentru agentul Storno.',
-        signing: 'Semnarea a eșuat pe calculator. Se numără ca încercare eșuată: încă una la rând blochează semnarea de la distanță.',
+        signing: 'Semnarea a eșuat pe calculator. Se numără ca încercare eșuată: două la rând blochează semnarea de la distanță.',
         upload: 'Calculatorul a semnat, dar nu a putut trimite documentele înapoi.',
         'agent-silent': 'Calculatorul a preluat cererea, apoi nu a mai răspuns.',
         unknown: 'Semnarea nu a reușit.',

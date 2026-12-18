@@ -306,6 +306,21 @@ class RemoteSigningTest extends ApiTestCase
         $this->assertSame(0, (int) $this->db()->fetchOne('SELECT COUNT(*) FROM remote_sign_request WHERE agent_id = ?', [$agentId]));
     }
 
+    public function testNamesSentApartReplaceTheMultipartFileNames(): void
+    {
+        [$agentId, $key] = $this->registerAgent();
+        $this->heartbeat($agentId, $key);
+
+        $created = $this->postRequest(Uuid::v4()->toRfc4122(), $agentId, [
+            $this->file('Anexa%201.pdf', $this->pdfBytes('one')),
+            $this->file('kept.pdf', $this->pdfBytes('two')),
+            $this->file('third.pdf', $this->pdfBytes('three')),
+        ], ['names' => ['Anexa 1.pdf', '', '../../etc/Contract ș.pdf']]);
+        $this->assertResponseStatusCodeSame(201);
+
+        $this->assertSame(['Anexa 1.pdf', 'kept.pdf', 'Contract ș.pdf'], array_column($created['documents'], 'name'));
+    }
+
     public function testSignedFlowHandsTheRequestOverOnceAndCleansUp(): void
     {
         [$agentId, $key] = $this->registerAgent();

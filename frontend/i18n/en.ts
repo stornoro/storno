@@ -7061,7 +7061,7 @@ export default defineI18nLocale(async () => {
         documentFailed: 'Not signed',
       },
       failure: {
-        'wrong-pin': 'Wrong PIN. The token counted the attempt. One more failed attempt in a row blocks remote signing, and it can be unlocked only at the computer.',
+        'wrong-pin': 'Wrong PIN. The token counted the attempt. Two failed attempts in a row block remote signing, and it can be unlocked only at the computer.',
         locked: 'Remote signing blocked itself after two failed attempts in a row, so the token would not block. Open this page on the computer with the token and unlock it.',
         expired: 'The request expired before the agent could sign it.',
         envelope: 'The agent could not open the sealed PIN. Reload the page and try again.',
@@ -7070,7 +7070,7 @@ export default defineI18nLocale(async () => {
         'certificate-unsupported': 'The chosen certificate cannot sign remotely.',
         download: 'The computer could not download the documents.',
         'too-large': 'A document is too large for the Storno agent.',
-        signing: 'Signing failed on the computer. It counts as a failed attempt: one more in a row blocks remote signing.',
+        signing: 'Signing failed on the computer. It counts as a failed attempt: two in a row block remote signing.',
         upload: 'The computer signed, but could not send the documents back.',
         'agent-silent': 'The computer took the request, then stopped answering.',
         unknown: 'Signing failed.',

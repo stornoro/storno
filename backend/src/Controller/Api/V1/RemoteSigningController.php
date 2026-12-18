@@ -176,9 +176,13 @@ class RemoteSigningController extends AbstractController
         if ($uploads === [] || \count($uploads) > RemoteSignRequest::MAX_DOCUMENTS) {
             return $this->json(['error' => sprintf('Trimite între 1 și %d documente PDF.', RemoteSignRequest::MAX_DOCUMENTS), 'code' => 'DOCUMENT_COUNT'], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
+        // Optional, same order as the files. Some clients cannot control how the multipart header
+        // spells a file name (the phone sends it percent-encoded), so they send the names apart.
+        $names = $request->request->all()['names'] ?? [];
+        $names = \is_array($names) ? array_values($names) : [];
         $files = [];
         $total = 0;
-        foreach ($uploads as $upload) {
+        foreach ($uploads as $index => $upload) {
             if (!$upload instanceof UploadedFile || !$upload->isValid()) {
                 return $this->json(['error' => 'Un fișier nu a putut fi încărcat.', 'code' => 'UPLOAD_FAILED'], Response::HTTP_BAD_REQUEST);
             }
@@ -193,8 +197,10 @@ class RemoteSigningController extends AbstractController
             if (!str_starts_with($content, '%PDF')) {
                 return $this->json(['error' => 'Se pot semna doar documente PDF.', 'code' => 'FILE_TYPE'], Response::HTTP_UNPROCESSABLE_ENTITY);
             }
-            $name = trim(basename(str_replace('\\', '/', (string) $upload->getClientOriginalName())));
-            $name = preg_replace('/[\x00-\x1f\x7f]/u', '', $name) ?? '';
+            $given = $names[$index] ?? null;
+            $rawName = \is_string($given) && trim($given) !== '' ? $given : (string) $upload->getClientOriginalName();
+            $name = trim(basename(str_replace('\\', '/', $rawName)));
+            $name = mb_substr(preg_replace('/[\x00-\x1f\x7f]/u', '', $name) ?? '', 0, 255);
             $files[] = ['name' => $name !== '' ? $name : 'document.pdf', 'content' => $content];
         }
 
