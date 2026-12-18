@@ -55,6 +55,8 @@ class AuditLogListener
 
     /** Fields to strip from changesets — sensitive or noisy. */
     private const IGNORED_FIELDS = [
+        // Bookkeeping written on every use of a key: a credential that calls all day would add a row a minute.
+        'lastUsedAt',
         'password',
         'token',
         'secret',

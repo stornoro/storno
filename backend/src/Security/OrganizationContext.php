@@ -85,7 +85,9 @@ class OrganizationContext
         $request = $this->requestStack->getCurrentRequest();
 
         return $request?->attributes->get('_api_token') instanceof \App\Entity\ApiToken
-            || $request?->attributes->get('_oauth2_access_token') instanceof \App\Entity\OAuth2AccessToken;
+            || $request?->attributes->get('_oauth2_access_token') instanceof \App\Entity\OAuth2AccessToken
+            // A Stripe App token is a programmatic credential too: it must not manage credentials or act where a session is required.
+            || $request?->attributes->has('_stripe_app_token') === true;
     }
 
     public function resolveCompany(?Request $request = null): ?Company
