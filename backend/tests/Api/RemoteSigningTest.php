@@ -328,7 +328,8 @@ class RemoteSigningTest extends ApiTestCase
         $this->assertSame($id, $claimed['id']);
         $this->assertSame(self::CERT, $claimed['certificateId']);
         $this->assertNotEmpty($claimed['sealed']);
-        $this->assertSame(['page' => 1, 'x' => 0.5, 'y' => 0.8], $claimed['placement']);
+        // MySQL stores a JSON object with its keys in its own order.
+        $this->assertEquals(['page' => 1, 'x' => 0.5, 'y' => 0.8], $claimed['placement']);
         $this->assertSame(hash('sha256', $input), $claimed['documents'][0]['sha256']);
         $this->assertSame('contract.pdf', $claimed['documents'][0]['name']);
 
