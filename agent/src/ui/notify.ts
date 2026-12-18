@@ -19,8 +19,14 @@ export function notify(title: string, message: string): void {
     } else if (os === 'linux') {
       execFile('notify-send', ['--app-name=Storno Agent', title, message], () => {});
     } else if (os === 'win32') {
-      const script = '$t=$args[0];$m=$args[1];Add-Type -AssemblyName System.Windows.Forms;$n=New-Object System.Windows.Forms.NotifyIcon;$n.Icon=[System.Drawing.SystemIcons]::Information;$n.Visible=$true;$n.ShowBalloonTip(8000,$t,$m,[System.Windows.Forms.ToolTipIcon]::Info);Start-Sleep -Seconds 9;$n.Dispose()';
-      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `& { ${script} }`, title, message], { windowsHide: true }, () => {});
+      // Title and message travel in the environment. PowerShell joins everything after -Command
+      // into one script, so text passed as arguments would be run as code (a file or a person
+      // can be named "$(...)").
+      const script = '$t=$env:STORNO_NOTIFY_TITLE;$m=$env:STORNO_NOTIFY_MESSAGE;Add-Type -AssemblyName System.Windows.Forms;$n=New-Object System.Windows.Forms.NotifyIcon;$n.Icon=[System.Drawing.SystemIcons]::Information;$n.Visible=$true;$n.ShowBalloonTip(8000,$t,$m,[System.Windows.Forms.ToolTipIcon]::Info);Start-Sleep -Seconds 9;$n.Dispose()';
+      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+        windowsHide: true,
+        env: { ...process.env, STORNO_NOTIFY_TITLE: title, STORNO_NOTIFY_MESSAGE: message },
+      }, () => {});
     }
   } catch {
     /* no notifier on this system */

@@ -96,12 +96,17 @@ export async function signPdfDocument(
   certificateId: string,
   pin: string | undefined,
   config: AgentConfig,
-  options: PrepareOptions & { signer?: CmsSigner; onTimestamp?: (outcome: { ok: boolean; message?: string }) => void } = {},
+  options: PrepareOptions & {
+    signer?: CmsSigner;
+    onTimestamp?: (outcome: { ok: boolean; message?: string }) => void;
+    /** Refuse to sign unless this very PIN unlocks the key (remote signing). */
+    pinRequired?: boolean;
+  } = {},
 ): Promise<Buffer> {
-  const { signer, onTimestamp, ...prepareOptions } = options;
+  const { signer, onTimestamp, pinRequired, ...prepareOptions } = options;
   const { preparedPdf, byteRange, placeholderOffset } = await preparePdf(pdfBuffer, prepareOptions);
   const data = computeByteRangeData(preparedPdf, byteRange);
-  let signature = signer ? await signer(data) : await platformSign(data, certificateId, pin, config);
+  let signature = signer ? await signer(data) : await platformSign(data, certificateId, pin, config, pinRequired === true);
 
   // A trusted timestamp when an authority is configured. Best effort: the token was not
   // obtained or does not fit, the document is still signed, and the caller is told.
@@ -354,16 +359,19 @@ async function platformSign(
   certificateId: string,
   pin: string | undefined,
   config: AgentConfig,
+  pinRequired = false,
 ): Promise<Buffer> {
   const os = platform();
   if (os === 'win32') {
-    return signHashWindows(data, certificateId, pin);
+    return signHashWindows(data, certificateId, pin, pinRequired);
   } else if (os === 'darwin') {
     // Keychain-backed identities sign through the Security framework; tokens
     // reachable only via vendor PKCS#11 middleware go through OpenSSL + libp11.
     if (isPkcs11CertificateId(certificateId)) {
       return signHashPkcs11(data, certificateId, pin, resolvePkcs11Toolchain(config));
     }
+    // The Keychain decides by itself whether to ask for the PIN; the agent cannot hand it one.
+    if (pinRequired) throw new Error('PIN_NOT_APPLIED: a Keychain certificate does not take a PIN from the agent');
     return signHashMacos(data, certificateId, pin);
   } else if (os === 'linux') {
     return signHashPkcs11(data, certificateId, pin, resolvePkcs11Toolchain(config));
