@@ -42,7 +42,7 @@ class RemoteSigningAgentController extends AbstractController
         }
         $data = json_decode($request->getContent(), true) ?: [];
         if (\is_string($data['agentId'] ?? null) && $data['agentId'] !== $agent->getId()->toRfc4122()) {
-            return $this->json(['error' => 'This key belongs to another agent.'], Response::HTTP_FORBIDDEN);
+            return $this->json(['error' => 'This key belongs to another agent.', 'code' => 'AGENT_UNKNOWN'], Response::HTTP_FORBIDDEN);
         }
 
         $this->remoteSigning->heartbeat($agent, $data);
@@ -121,6 +121,11 @@ class RemoteSigningAgentController extends AbstractController
             // Already closed (reported twice, or timed out meanwhile): the first outcome stands.
             return $this->json(['state' => $signRequest->getState()], Response::HTTP_CONFLICT);
         }
+        if ($signRequest->isPastGrace()) {
+            $this->remoteSigning->expireStale($agent);
+
+            return $this->json(['state' => $signRequest->getState(), 'code' => 'REQUEST_CLOSED'], Response::HTTP_CONFLICT);
+        }
         $this->remoteSigning->applyResult($signRequest, json_decode($request->getContent(), true) ?: []);
 
         return $this->json(['state' => $signRequest->getState()]);
@@ -137,6 +142,9 @@ class RemoteSigningAgentController extends AbstractController
         if (!$document) {
             return $this->json(['error' => 'Document not found.'], Response::HTTP_NOT_FOUND);
         }
+        if ($signRequest->isOpen() && $signRequest->isPastGrace()) {
+            $this->remoteSigning->expireStale($agent);
+        }
         if ($signRequest->getState() !== RemoteSignRequest::STATE_CLAIMED) {
             return $this->json(['error' => 'The request is closed.', 'code' => 'REQUEST_CLOSED'], Response::HTTP_CONFLICT);
         }
@@ -148,11 +156,11 @@ class RemoteSigningAgentController extends AbstractController
     {
         $token = $request->attributes->get('_api_token');
         if (!$token instanceof ApiToken || !$token->hasScope(RemoteSigningAgent::TOKEN_SCOPE)) {
-            return $this->json(['error' => 'This route is for the signing agent.'], Response::HTTP_FORBIDDEN);
+            return $this->json(['error' => 'This route is for the signing agent.', 'code' => 'AGENT_KEY'], Response::HTTP_FORBIDDEN);
         }
         $agent = $this->remoteSigning->findAgentByToken($token);
         if (!$agent) {
-            return $this->json(['error' => 'Agent not registered.'], Response::HTTP_FORBIDDEN);
+            return $this->json(['error' => 'Agent not registered.', 'code' => 'AGENT_UNKNOWN'], Response::HTTP_FORBIDDEN);
         }
         // A subscription that lapsed stops the agent too: it switches itself off on a 403.
         if (!$this->licenseManager->canUseRemoteSigning($agent->getOrganization())) {

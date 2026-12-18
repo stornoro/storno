@@ -22,6 +22,7 @@ export const useRemoteSigningStore = defineStore('remoteSigning', () => {
   const ttlSeconds = ref(180)
   const maxDocuments = ref(10)
   const maxFileBytes = ref(15 * 1024 * 1024)
+  const maxTotalBytes = ref(20 * 1024 * 1024)
   const agents = ref<RemoteSigningAgent[]>([])
   const loading = ref(false)
   const loaded = ref(false)
@@ -39,6 +40,8 @@ export const useRemoteSigningStore = defineStore('remoteSigning', () => {
       ttlSeconds.value = res.ttlSeconds
       maxDocuments.value = res.maxDocuments
       maxFileBytes.value = res.maxFileBytes
+      // Older backends do not send it; keep the default rather than allow everything.
+      if (typeof res.maxTotalBytes === 'number') maxTotalBytes.value = res.maxTotalBytes
       agents.value = res.data
       loadFailed.value = false
     }
@@ -153,7 +156,7 @@ export const useRemoteSigningStore = defineStore('remoteSigning', () => {
   }
 
   return {
-    available, ttlSeconds, maxDocuments, maxFileBytes, agents, loading, loaded, loadFailed,
+    available, ttlSeconds, maxDocuments, maxFileBytes, maxTotalBytes, agents, loading, loaded, loadFailed,
     requests, requestsLoading,
     fetchAgents, registerAgent, removeAgent, fetchRequests, createRequest, fetchRequest, cancelRequest, downloadDocument, upsertRequest, $reset,
   }

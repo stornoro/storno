@@ -1,18 +1,46 @@
 <script setup lang="ts">
 /**
  * Signing from a device that is not the computer with the token: choose PDFs,
- * the computer and the certificate, type the PIN, then follow the request until
- * the computer has signed it.
+ * the computer and the certificate, check the computer's key, type the PIN,
+ * then follow the request until the computer has signed it.
  *
  * The PIN lives only in `pin` while the person types it. It is sealed to the
  * agent's key in this browser and cleared before the upload starts, so it is
  * never in a store, a log or an error report.
+ *
+ * The key comes from the server, which could hand out one of its own. So a key
+ * is used only after the person compared its fingerprint with the one shown on
+ * the computer, and this browser remembers it per agent; a different key later
+ * stops the flow and asks again.
  */
-import type { RemoteSignDocument, RemoteSignRequest, RemoteSigningAgent } from '~/types'
+import type { LocalRemoteStatus, RemoteSignDocument, RemoteSignRequest, RemoteSigningAgent } from '~/types'
 import type { RemoteSigningFailure } from '~/stores/remoteSigning'
-import { buildRemoteSealedPayload, seal, sha256Hex } from '~/utils/remoteSigning'
+import { buildRemoteSealedPayload, fingerprint, isValidRemotePin, seal, sha256Hex } from '~/utils/remoteSigning'
+
+const props = defineProps<{
+  /** What the agent on this computer reports, when the page reached it. */
+  localRemote?: LocalRemoteStatus | null
+}>()
 
 const open = defineModel<boolean>('open', { default: false })
+
+const CONFIRMED_KEY_PREFIX = 'storno:remote-signing:key:'
+
+/** A storage failure reads as "not confirmed": the person is asked again rather than trusted by default. */
+function readConfirmedKey(id: string): string | null {
+  try { return localStorage.getItem(CONFIRMED_KEY_PREFIX + id) } catch { return null }
+}
+
+function writeConfirmedKey(id: string, publicKey: string) {
+  try { localStorage.setItem(CONFIRMED_KEY_PREFIX + id, publicKey) } catch { /* private mode: confirmed for this session only */ }
+}
+
+/** Confirmed in this session even when storage refused to keep it. */
+const sessionConfirmed = new Map<string, string>()
+
+function isKeyConfirmed(agent: RemoteSigningAgent): boolean {
+  return sessionConfirmed.get(agent.id) === agent.publicKey || readConfirmedKey(agent.id) === agent.publicKey
+}
 
 const { t: $t } = useI18n()
 const toast = useToast()
@@ -20,7 +48,7 @@ const store = useRemoteSigningStore()
 const { certDisplayName } = useAnafAgent()
 const { formatDate } = useDate()
 
-type Step = 'choose' | 'confirm' | 'progress'
+type Step = 'choose' | 'verify' | 'confirm' | 'progress'
 const step = ref<Step>('choose')
 
 const files = ref<File[]>([])
@@ -32,12 +60,16 @@ const visibility = ref<'saved' | 'none'>('saved')
 const pin = ref('')
 const sending = ref(false)
 const sendError = ref<string | null>(null)
+const keyFingerprint = ref('')
+const keyChanged = ref(false)
 
 const current = ref<RemoteSignRequest | null>(null)
 const cancelling = ref(false)
 const downloadingId = ref<string | null>(null)
 
 const maxMb = computed(() => Math.round(store.maxFileBytes / 1024 / 1024))
+const maxTotalMb = computed(() => Math.round(store.maxTotalBytes / 1024 / 1024))
+const pinInvalid = computed(() => pin.value.length > 0 && !isValidRemotePin(pin.value))
 
 const agentItems = computed(() => store.agents.map(a => ({ label: a.name, value: a.id })))
 const selectedAgent = computed<RemoteSigningAgent | null>(() => store.agents.find(a => a.id === agentId.value) ?? null)
@@ -72,7 +104,7 @@ const blockedReason = computed<string | null>(() => {
 })
 
 const canContinue = computed(() => files.value.length > 0 && !!selectedAgent.value && !!selectedCertificate.value && !blockedReason.value)
-const canSubmit = computed(() => canContinue.value && pin.value.length > 0 && !sending.value)
+const canSubmit = computed(() => canContinue.value && isValidRemotePin(pin.value) && !sending.value && !!selectedAgent.value && isKeyConfirmed(selectedAgent.value))
 
 watch(agentId, () => {
   const certs = selectedAgent.value?.certificates ?? []
@@ -88,6 +120,8 @@ function reset() {
   sendError.value = null
   current.value = null
   visibility.value = 'saved'
+  keyFingerprint.value = ''
+  keyChanged.value = false
   const preferred = store.agents.find(isUsable) ?? store.agents[0]
   agentId.value = preferred?.id
   certificateId.value = preferred?.certificates[0]?.id
@@ -119,6 +153,7 @@ function onFilesPicked(event: Event) {
 function addFiles(picked: File[]) {
   const errors: string[] = []
   const next = [...files.value]
+  let total = next.reduce((sum, f) => sum + f.size, 0)
   for (const file of picked) {
     const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
     if (!isPdf) {
@@ -133,6 +168,11 @@ function addFiles(picked: File[]) {
       errors.push($t('remoteSigning.sign.tooMany', { max: store.maxDocuments }))
       break
     }
+    if (total + file.size > store.maxTotalBytes) {
+      errors.push($t('remoteSigning.sign.tooLargeTotal', { name: file.name, size: maxTotalMb.value }))
+      continue
+    }
+    total += file.size
     next.push(file)
   }
   files.value = next
@@ -151,9 +191,39 @@ function formatSize(bytes: number): string {
 
 // ── Sending ────────────────────────────────────────────────────────
 
-function goConfirm() {
-  if (!canContinue.value) return
+async function goConfirm() {
+  const agent = selectedAgent.value
+  if (!canContinue.value || !agent) return
   sendError.value = null
+  if (isKeyConfirmed(agent)) {
+    step.value = 'confirm'
+    return
+  }
+  // On the computer itself the local agent's own key is the reference: equal keys need no eye check.
+  const local = props.localRemote
+  if (local?.enabled && local.agentId === agent.id && local.publicKey === agent.publicKey) {
+    sessionConfirmed.set(agent.id, agent.publicKey)
+    writeConfirmedKey(agent.id, agent.publicKey)
+    step.value = 'confirm'
+    return
+  }
+  const stored = readConfirmedKey(agent.id)
+  keyChanged.value = stored !== null && stored !== agent.publicKey
+  try {
+    keyFingerprint.value = await fingerprint(agent.publicKey)
+  }
+  catch {
+    sendError.value = $t('remoteSigning.sign.sealFailed')
+    return
+  }
+  step.value = 'verify'
+}
+
+function confirmKey() {
+  const agent = selectedAgent.value
+  if (!agent) return
+  sessionConfirmed.set(agent.id, agent.publicKey)
+  writeConfirmedKey(agent.id, agent.publicKey)
   step.value = 'confirm'
 }
 
@@ -176,7 +246,18 @@ function errorText(failure: RemoteSigningFailure): string {
 async function submit() {
   const agent = selectedAgent.value
   const certificate = selectedCertificate.value
-  if (!canSubmit.value || !agent || !certificate) return
+  if (!agent || !certificate) return
+  if (!isValidRemotePin(pin.value)) {
+    sendError.value = $t('remoteSigning.sign.pinFormat')
+    return
+  }
+  // Never seal to a key the person has not compared; the agent list may have been refreshed since.
+  if (!isKeyConfirmed(agent)) {
+    pin.value = ''
+    await goConfirm()
+    return
+  }
+  if (!canSubmit.value) return
   sending.value = true
   sendError.value = null
 
@@ -187,7 +268,16 @@ async function submit() {
     // The hashes must come from the exact bytes uploaded, so the same buffers go in the form.
     bodies = await Promise.all(files.value.map(f => f.arrayBuffer()))
     const hashes = await Promise.all(bodies.map(b => sha256Hex(b)))
-    sealed = seal(buildRemoteSealedPayload(requestId, pin.value, hashes, store.ttlSeconds), agent.publicKey)
+    sealed = seal(buildRemoteSealedPayload({
+      requestId,
+      pin: pin.value,
+      hashes,
+      certificateId: certificate.id,
+      visible: visibility.value !== 'none',
+      // Only "position saved on the computer" is offered here, which the agent reads as null.
+      placement: null,
+      ttlSeconds: store.ttlSeconds,
+    }), agent.publicKey)
   }
   catch {
     pin.value = ''
@@ -334,7 +424,7 @@ const progressView = computed(() => {
     <template #body>
       <!-- Step 1: documents, computer, certificate, signature -->
       <div v-if="step === 'choose'" class="space-y-5">
-        <UFormField :label="$t('remoteSigning.sign.files')" :description="$t('remoteSigning.sign.filesHint', { max: store.maxDocuments, size: maxMb })">
+        <UFormField :label="$t('remoteSigning.sign.files')" :description="$t('remoteSigning.sign.filesHint', { max: store.maxDocuments, size: maxMb, total: maxTotalMb })">
           <input ref="fileInput" type="file" accept="application/pdf,.pdf" multiple class="hidden" @change="onFilesPicked">
           <ul v-if="files.length" class="mb-2 divide-y divide-default rounded-md border border-default">
             <li v-for="(file, i) in files" :key="`${file.name}-${i}`" class="flex items-center gap-2 px-3 py-2 text-sm">
@@ -383,9 +473,30 @@ const progressView = computed(() => {
           icon="i-lucide-alert-triangle"
           :description="blockedReason"
         />
+        <UAlert v-if="sendError" color="error" variant="subtle" icon="i-lucide-circle-x" :description="sendError" />
       </div>
 
-      <!-- Step 2: review and PIN -->
+      <!-- Step 2: compare the computer's key, first use or after it changed -->
+      <div v-else-if="step === 'verify'" class="space-y-5">
+        <UAlert
+          v-if="keyChanged"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-shield-alert"
+          :title="$t('remoteSigning.sign.key.changedTitle')"
+          :description="$t('remoteSigning.sign.key.changedHint', { name: selectedAgent?.name ?? '' })"
+        />
+        <div class="space-y-2">
+          <p class="font-medium text-highlighted">{{ $t('remoteSigning.sign.key.title') }}</p>
+          <p class="text-sm text-muted">{{ $t('remoteSigning.sign.key.hint', { name: selectedAgent?.name ?? '' }) }}</p>
+        </div>
+        <p class="rounded-md border border-default bg-elevated px-4 py-3 text-center font-mono text-lg tracking-wider text-highlighted select-all">
+          {{ keyFingerprint }}
+        </p>
+        <p class="text-sm text-muted">{{ $t('remoteSigning.sign.key.mismatchHint') }}</p>
+      </div>
+
+      <!-- Step 3: review and PIN -->
       <div v-else-if="step === 'confirm'" class="space-y-5">
         <div class="space-y-2">
           <p class="text-sm font-medium text-highlighted">{{ $t('remoteSigning.sign.review') }}</p>
@@ -414,13 +525,14 @@ const progressView = computed(() => {
               autofocus
             />
           </UFormField>
+          <p v-if="pinInvalid" class="text-sm text-error">{{ $t('remoteSigning.sign.pinFormat') }}</p>
           <UAlert color="warning" variant="subtle" icon="i-lucide-shield-alert" :description="$t('remoteSigning.sign.pinWarning')" />
           <UAlert v-if="blockedReason" color="warning" variant="subtle" icon="i-lucide-alert-triangle" :description="blockedReason" />
           <UAlert v-if="sendError" color="error" variant="subtle" icon="i-lucide-circle-x" :description="sendError" />
         </form>
       </div>
 
-      <!-- Step 3: following the request -->
+      <!-- Step 4: following the request -->
       <div v-else-if="current" class="space-y-5" aria-live="polite">
         <div class="flex items-start gap-3">
           <UIcon :name="progressView.icon" class="size-6 shrink-0" :class="progressView.color" />
@@ -468,6 +580,10 @@ const progressView = computed(() => {
         <template v-if="step === 'choose'">
           <UButton variant="ghost" color="neutral" :label="$t('remoteSigning.cancel')" @click="open = false" />
           <UButton :label="$t('remoteSigning.continue')" :disabled="!canContinue" @click="goConfirm" />
+        </template>
+        <template v-else-if="step === 'verify'">
+          <UButton variant="ghost" color="neutral" :label="$t('remoteSigning.back')" @click="goBack" />
+          <UButton icon="i-lucide-check" :label="$t('remoteSigning.sign.key.confirm')" @click="confirmKey" />
         </template>
         <template v-else-if="step === 'confirm'">
           <UButton variant="ghost" color="neutral" :label="$t('remoteSigning.back')" :disabled="sending" @click="goBack" />

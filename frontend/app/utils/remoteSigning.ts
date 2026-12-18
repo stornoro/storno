@@ -16,8 +16,24 @@ export interface RemoteSealedPayload {
   pin: string
   /** Lowercase hex SHA-256 of each uploaded file, in upload order. */
   hashes: string[]
+  /**
+   * The choices below are also sent as form fields, but the agent takes them from
+   * here: under the seal the relaying server cannot switch certificate or move
+   * the signature.
+   */
+  certificateId: string
+  visible: boolean
+  /** Null: the position saved on the computer. */
+  placement: Record<string, unknown> | null
   /** Unix seconds after which the agent refuses the envelope. */
   exp: number
+}
+
+/** The agent refuses any other PIN, so it is checked here before anything is sealed or sent. */
+export const REMOTE_PIN_PATTERN = /^[\x21-\x7e]{4,64}$/
+
+export function isValidRemotePin(pin: string): boolean {
+  return REMOTE_PIN_PATTERN.test(pin)
 }
 
 export function bytesToBase64(bytes: Uint8Array): string {
@@ -66,7 +82,31 @@ export async function sha256Hex(bytes: ArrayBuffer | Uint8Array): Promise<string
   return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
 }
 
+/**
+ * Short form of an agent key for a person to compare by eye between two screens:
+ * SHA-256 of the 32 raw key bytes, first 8 bytes, uppercase hex in groups of four
+ * ("3F9A 02BC 77D1 E840"). The phone checks it against the computer's settings page,
+ * so a key substituted by the server is caught before a PIN is sealed to it.
+ */
+export async function fingerprint(publicKeyBase64: string): Promise<string> {
+  const raw = base64ToBytes(publicKeyBase64)
+  if (raw.length !== nacl.box.publicKeyLength) throw new Error('The agent public key must be 32 bytes.')
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', raw as Uint8Array<ArrayBuffer>))
+  const hex = Array.from(digest.subarray(0, 8), b => b.toString(16).padStart(2, '0')).join('').toUpperCase()
+  return hex.match(/.{4}/g)!.join(' ')
+}
+
 /** The payload for one request. `ttlSeconds` follows the backend's `ttlSeconds` so both deadlines agree. */
-export function buildRemoteSealedPayload(requestId: string, pin: string, hashes: string[], ttlSeconds = 180, nowMs = Date.now()): RemoteSealedPayload {
-  return { v: 1, requestId, pin, hashes, exp: Math.floor(nowMs / 1000) + ttlSeconds }
+export function buildRemoteSealedPayload(input: {
+  requestId: string
+  pin: string
+  hashes: string[]
+  certificateId: string
+  visible: boolean
+  placement?: Record<string, unknown> | null
+  ttlSeconds?: number
+  nowMs?: number
+}): RemoteSealedPayload {
+  const { requestId, pin, hashes, certificateId, visible, placement = null, ttlSeconds = 180, nowMs = Date.now() } = input
+  return { v: 1, requestId, pin, hashes, certificateId, visible, placement, exp: Math.floor(nowMs / 1000) + ttlSeconds }
 }

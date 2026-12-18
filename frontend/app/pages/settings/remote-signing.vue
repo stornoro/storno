@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { LocalRemoteStatus, RemoteSignDocument, RemoteSignRequest, RemoteSigningAgent } from '~/types'
 import type { RemoteSigningFailure } from '~/stores/remoteSigning'
+import { fingerprint } from '~/utils/remoteSigning'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -90,6 +91,21 @@ const enabledForOtherAccount = computed(() =>
   !!remote.value?.enabled && store.loaded && !store.loadFailed
   && !!remote.value.agentId && !store.agents.some(a => a.id === remote.value!.agentId),
 )
+
+/** The code a phone compares against before its first signature with this computer, from the local agent's own key. */
+const localFingerprint = ref('')
+watch(() => remote.value?.publicKey, async (key) => {
+  if (!key) {
+    localFingerprint.value = ''
+    return
+  }
+  try {
+    localFingerprint.value = await fingerprint(key)
+  }
+  catch {
+    localFingerprint.value = ''
+  }
+}, { immediate: true })
 
 async function enable(verificationToken?: string) {
   enabling.value = true
@@ -276,11 +292,12 @@ let refreshTimer: ReturnType<typeof setInterval> | null = null
 
 onMounted(async () => {
   await store.fetchAgents()
-  if (!store.available) return
-  store.fetchRequests()
+  // Also on the free plan: someone who was downgraded must still be able to switch this computer off.
   let seen = false
   try { seen = localStorage.getItem(AGENT_SEEN_KEY) === '1' } catch { seen = false }
   if (seen) checkLocal()
+  if (!store.available) return
+  store.fetchRequests()
   // `online` turns false about 20 seconds after a computer stops answering; keep the list close to that.
   refreshTimer = setInterval(() => {
     if (document.visibilityState === 'visible' && !signOpen.value) store.fetchAgents()
@@ -327,22 +344,34 @@ onUnmounted(() => {
       </div>
     </UPageCard>
 
-    <!-- Free plan: the upgrade prompt and nothing else -->
-    <UPageCard v-else-if="!store.available" variant="subtle">
-      <div class="flex items-start gap-3">
-        <UIcon name="i-lucide-lock" class="size-5 text-(--ui-text-muted) mt-0.5" />
-        <div>
-          <p class="font-medium">{{ $t('remoteSigning.plan.title') }}</p>
-          <p class="text-sm text-(--ui-text-muted)">{{ $t('remoteSigning.plan.hint') }}</p>
-          <UButton class="mt-3" to="/settings/billing" :label="$t('remoteSigning.plan.cta')" color="primary" />
-        </div>
-      </div>
-    </UPageCard>
-
     <div v-else class="space-y-6">
+      <!-- Free plan: the upgrade prompt; below it only what lets a downgraded user switch off and disconnect -->
+      <UPageCard v-if="!store.available" variant="subtle">
+        <div class="flex items-start gap-3">
+          <UIcon name="i-lucide-lock" class="size-5 text-(--ui-text-muted) mt-0.5" />
+          <div>
+            <p class="font-medium">{{ $t('remoteSigning.plan.title') }}</p>
+            <p class="text-sm text-(--ui-text-muted)">{{ $t('remoteSigning.plan.hint') }}</p>
+            <UButton class="mt-3" to="/settings/billing" :label="$t('remoteSigning.plan.cta')" color="primary" />
+          </div>
+        </div>
+      </UPageCard>
+
       <!-- This computer -->
-      <UPageCard :title="$t('remoteSigning.thisComputer.title')" :description="$t('remoteSigning.thisComputer.description')" variant="subtle">
-        <div v-if="localState === 'unknown'" class="flex flex-wrap items-center gap-3">
+      <UPageCard v-if="store.available || remote?.enabled" :title="$t('remoteSigning.thisComputer.title')" :description="$t('remoteSigning.thisComputer.description')" variant="subtle">
+        <!-- Free plan with remote signing still on here: switching off is the only action -->
+        <div v-if="!store.available" class="space-y-4">
+          <div class="flex items-start gap-3">
+            <span class="mt-1.5 size-2 shrink-0 rounded-full bg-warning" aria-hidden="true" />
+            <div class="space-y-1">
+              <p class="font-medium">{{ $t('remoteSigning.thisComputer.onTitle') }}</p>
+              <p class="text-sm text-muted">{{ $t('remoteSigning.thisComputer.planEndedHint') }}</p>
+            </div>
+          </div>
+          <UButton color="error" variant="outline" class="w-fit" :label="$t('remoteSigning.thisComputer.disable')" @click="disableOpen = true" />
+        </div>
+
+        <div v-else-if="localState === 'unknown'" class="flex flex-wrap items-center gap-3">
           <p class="flex-1 text-sm text-muted">{{ $t('remoteSigning.thisComputer.notCheckedHint') }}</p>
           <UButton icon="i-lucide-search" color="neutral" variant="outline" :label="$t('remoteSigning.thisComputer.check')" @click="checkLocal" />
         </div>
@@ -429,6 +458,12 @@ onUnmounted(() => {
             <UButton color="error" variant="outline" class="w-fit" :label="$t('remoteSigning.thisComputer.disable')" @click="disableOpen = true" />
           </template>
 
+          <div v-if="remote.enabled && localFingerprint" class="space-y-1">
+            <p class="text-sm font-medium">{{ $t('remoteSigning.thisComputer.fingerprint') }}</p>
+            <p class="w-fit rounded-md border border-default bg-elevated px-3 py-1.5 font-mono text-base tracking-wider text-highlighted select-all">{{ localFingerprint }}</p>
+            <p class="text-xs text-muted">{{ $t('remoteSigning.thisComputer.fingerprintHint') }}</p>
+          </div>
+
           <UAlert
             v-if="remote.lastError"
             color="warning"
@@ -441,7 +476,7 @@ onUnmounted(() => {
       </UPageCard>
 
       <!-- My computers -->
-      <UPageCard :title="$t('remoteSigning.agents.title')" :description="$t('remoteSigning.agents.description')" variant="subtle">
+      <UPageCard v-if="store.available || store.agents.length > 0" :title="$t('remoteSigning.agents.title')" :description="$t('remoteSigning.agents.description')" variant="subtle">
         <p v-if="store.agents.length === 0" class="text-sm text-muted">{{ $t('remoteSigning.agents.empty') }}</p>
         <ul v-else class="divide-y divide-default">
           <li v-for="agent in store.agents" :key="agent.id" class="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-start">
@@ -487,7 +522,7 @@ onUnmounted(() => {
       </UPageCard>
 
       <!-- Recent requests -->
-      <UPageCard :title="$t('remoteSigning.requests.title')" :description="$t('remoteSigning.requests.description')" variant="subtle">
+      <UPageCard v-if="store.available" :title="$t('remoteSigning.requests.title')" :description="$t('remoteSigning.requests.description')" variant="subtle">
         <div class="flex items-center justify-between gap-3">
           <p v-if="store.requests.length === 0" class="text-sm text-muted">{{ $t('remoteSigning.requests.empty') }}</p>
           <UButton
@@ -530,7 +565,7 @@ onUnmounted(() => {
       </UPageCard>
     </div>
 
-    <RemoteSigningSignSlideover v-if="store.available" v-model:open="signOpen" />
+    <RemoteSigningSignSlideover v-if="store.available" v-model:open="signOpen" :local-remote="remote" />
 
     <SharedStepUpMfaModal v-model:open="showMfa" @verified="onMfaVerified" />
 

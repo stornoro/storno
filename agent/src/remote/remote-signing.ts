@@ -41,10 +41,13 @@ const API_KEY = 'remote:apikey';
 
 /** Wrong PINs in a row after which remote signing locks itself. Tokens block at three. */
 export const MAX_WRONG_PINS = 2;
-export const MAX_REMOTE_FILE_BYTES = 40 * 1024 * 1024;
+export const MAX_REMOTE_FILE_BYTES = 20 * 1024 * 1024;
+/** Request ids already handled, kept so a request handed over twice is signed once. */
+const HANDLED_KEPT = 200;
 
 const POLL_MS = 3_000;
 const POLL_LOCKED_MS = 30_000;
+const SWITCH_OFF_CODES = ['AUTH_HEADER_TOKEN', 'AGENT_KEY', 'AGENT_UNKNOWN', 'PLAN_LIMIT'];
 const POLL_MAX_BACKOFF_MS = 60_000;
 
 const ALLOWED_API_HOSTS = [/^api\.storno\.ro$/, /^api\.storno\.test$/, /^localhost$/, /^127\.0\.0\.1$/, /\.storno\.ro$/];
@@ -59,8 +62,12 @@ export interface RemoteState {
   /** The API token to revoke when remote signing is switched off. */
   apiTokenId: string | null;
   publicKey: string | null;
+  /** The highest count in pinFailures, for display. */
   wrongPins: number;
+  /** Failed signing attempts in a row, per certificate: each token has its own retry counter. */
+  pinFailures: Record<string, number>;
   lockedAt: string | null;
+  handled: string[];
   lastSeenAt: string | null;
   lastError: string | null;
   lastSignedAt: string | null;
@@ -68,7 +75,7 @@ export interface RemoteState {
 
 const EMPTY: RemoteState = {
   enabled: false, agentId: null, apiBase: null, companyId: null, organizationId: null, apiTokenId: null,
-  publicKey: null, wrongPins: 0, lockedAt: null, lastSeenAt: null, lastError: null, lastSignedAt: null,
+  publicKey: null, wrongPins: 0, pinFailures: {}, lockedAt: null, handled: [], lastSeenAt: null, lastError: null, lastSignedAt: null,
 };
 
 export function loadRemote(): RemoteState {
@@ -95,7 +102,9 @@ function assertApiBase(apiBase: string): string {
   let u: URL;
   try { u = new URL(apiBase); } catch { throw new Error('apiBase must be an absolute URL'); }
   const ok = ALLOWED_API_HOSTS.some((re) => re.test(u.hostname));
-  if (!ok || (u.protocol !== 'https:' && !/^(localhost|127\.0\.0\.1|api\.storno\.test)$/.test(u.hostname))) {
+  // Plain http only for a server on this computer. A name like api.storno.test can be answered
+  // by anyone on the local network.
+  if (!ok || (u.protocol !== 'https:' && !/^(localhost|127\.0\.0\.1)$/.test(u.hostname))) {
     throw new Error(`apiBase host not allowed: ${u.hostname}`);
   }
   return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, '')}`;
@@ -117,6 +126,7 @@ export function prepareRemote(): { publicKey: string; name: string; platform: st
   if (!publicKey || !getSecret(SECRET_KEY)) {
     const pair = generateKeyPair();
     setSecret(SECRET_KEY, pair.secretKey);
+    secretCache = null;
     publicKey = pair.publicKey;
     update({ publicKey });
   }
@@ -139,10 +149,13 @@ export function enableRemote(input: EnableInput): ReturnType<typeof remoteStatus
   if (!state.publicKey || !getSecret(SECRET_KEY)) throw new Error('Call prepare first: this agent has no key pair yet');
   const apiBase = assertApiBase(input.apiBase);
   setSecret(API_KEY, input.apiKey);
+  secretCache = null;
+  // The wrong-PIN counts and the lock stay as they are: switching on again must not be a way
+  // around them. Only unlockRemote lifts a lock.
   update({
     enabled: true, agentId: input.agentId, apiBase,
     companyId: input.companyId ?? null, organizationId: input.organizationId ?? null, apiTokenId: input.apiTokenId ?? null,
-    wrongPins: 0, lockedAt: null, lastError: null,
+    lastError: null,
   });
   wake();
   return remoteStatus();
@@ -153,13 +166,14 @@ export function disableRemote(): { apiTokenId: string | null; agentId: string | 
   const state = loadRemote();
   deleteSecret(API_KEY);
   deleteSecret(SECRET_KEY);
-  saveRemote({ ...EMPTY });
+  secretCache = null;
+  saveRemote({ ...EMPTY, wrongPins: state.wrongPins, pinFailures: state.pinFailures, lockedAt: state.lockedAt, handled: state.handled });
   return { apiTokenId: state.apiTokenId, agentId: state.agentId };
 }
 
 /** Lift the lock set after wrong PINs. Only reachable from this computer. */
 export function unlockRemote(): ReturnType<typeof remoteStatus> {
-  update({ wrongPins: 0, lockedAt: null, lastError: null });
+  update({ wrongPins: 0, pinFailures: {}, lockedAt: null, lastError: null });
   wake();
   return remoteStatus();
 }
@@ -207,6 +221,8 @@ export interface RemoteDeps {
   download(doc: RemoteDocument): Promise<Buffer>;
   upload(doc: RemoteDocument, signed: Buffer): Promise<void>;
   sign(pdf: Buffer, certificate: Certificate, pin: string, options: { placement: SignaturePlacement | null }): Promise<Buffer>;
+  /** Whether the signer for this certificate hands the PIN to the key itself. Default: yes. */
+  pinEnforced?(certificate: Certificate): boolean;
   now?: () => number;
 }
 
@@ -217,7 +233,8 @@ const sha256 = (data: Buffer) => createHash('sha256').update(data).digest('hex')
  * agent's own state: the caller counts wrong PINs and locks.
  */
 export async function processRequest(request: RemoteRequest, deps: RemoteDeps): Promise<RemoteResult> {
-  const now = (deps.now ?? Date.now)();
+  const clock = deps.now ?? Date.now;
+  const now = clock();
   const skipAll = (failure: RemoteFailure, message: string): RemoteResult => ({
     state: 'failed', failure, message, documents: request.documents.map((d) => ({ id: d.id, outcome: 'skipped' as const })),
   });
@@ -239,14 +256,25 @@ export async function processRequest(request: RemoteRequest, deps: RemoteDeps): 
     return skipAll('mismatch', 'Cererea conține un document care nu a fost confirmat pe dispozitivul tău.');
   }
 
-  const certificate = deps.certificates.find((c) => c.id.toUpperCase() === request.certificateId.toUpperCase());
+  // The certificate, like the documents, is the one named under the seal, not the one the
+  // server names.
+  if (payload.certificateId.toUpperCase() !== request.certificateId.toUpperCase()) {
+    return skipAll('mismatch', 'Cererea cere alt certificat decât cel ales pe dispozitivul tău.');
+  }
+  const certificate = deps.certificates.find((c) => c.id.toUpperCase() === payload.certificateId.toUpperCase());
   if (!certificate) return skipAll('certificate-missing', 'Certificatul nu este disponibil. Verifică dacă tokenul e conectat la calculator.');
   // A certificate that signs without a PIN cannot be confirmed with one, and a cloud
   // certificate asks for approval in its vendor's app, which nobody is there to give.
   if (isPinlessKind(certificate.kind)) return skipAll('certificate-unsupported', 'Semnarea de la distanță cere un certificat cu PIN (token).');
-  if (!payload.pin) return skipAll('envelope', 'Lipsește PIN-ul.');
+  // A signer that cannot hand this PIN to the key would sign with whatever the system has
+  // unlocked, which is no confirmation at all.
+  if (deps.pinEnforced && !deps.pinEnforced(certificate)) {
+    return skipAll('certificate-unsupported', 'Acest certificat nu poate fi confirmat cu PIN de la distanță pe acest calculator.');
+  }
 
-  const placement = request.visible === false ? null : (request.placement ?? savedPlacement());
+  // Where the signature is drawn also comes from under the seal: an opaque box placed by
+  // someone else could cover text of the document.
+  const placement = payload.visible === false ? null : ((payload.placement as SignaturePlacement | null) ?? savedPlacement());
   const documents: RemoteResult['documents'] = [];
   let failure: RemoteFailure | undefined;
   let message: string | undefined;
@@ -254,9 +282,11 @@ export async function processRequest(request: RemoteRequest, deps: RemoteDeps): 
   for (const doc of request.documents) {
     if (failure) { documents.push({ id: doc.id, outcome: 'skipped' }); continue; }
     try {
-      if (doc.size > MAX_REMOTE_FILE_BYTES) throw Object.assign(new Error('Documentul depășește 40 MB.'), { failure: 'too-large' });
+      if (clock() > Math.min(deadline, payload.exp * 1000)) throw Object.assign(new Error('Cererea a expirat în timpul semnării.'), { failure: 'expired' });
+      if (doc.size > MAX_REMOTE_FILE_BYTES) throw Object.assign(new Error('Documentul depășește 20 MB.'), { failure: 'too-large' });
       let pdf: Buffer;
-      try { pdf = await deps.download(doc); } catch (err) { throw Object.assign(new Error((err as Error).message), { failure: 'download' }); }
+      try { pdf = await deps.download(doc); } catch (err) { throw Object.assign(new Error((err as Error).message), { failure: (err as { failure?: RemoteFailure }).failure ?? 'download' }); }
+      if (pdf.length > MAX_REMOTE_FILE_BYTES) throw Object.assign(new Error('Documentul depășește 20 MB.'), { failure: 'too-large' });
       // The hash is of the bytes about to be signed, not of what the backend says they are.
       if (sha256(pdf) !== doc.sha256.toLowerCase()) {
         throw Object.assign(new Error('Documentul primit nu este cel confirmat pe dispozitivul tău.'), { failure: 'mismatch' });
@@ -266,6 +296,9 @@ export async function processRequest(request: RemoteRequest, deps: RemoteDeps): 
         signed = await deps.sign(pdf, certificate, payload.pin, { placement });
       } catch (err) {
         const raw = (err as Error).message ?? '';
+        if (/PIN_NOT_APPLIED/.test(raw)) {
+          throw Object.assign(new Error('Acest certificat nu poate fi confirmat cu PIN de la distanță pe acest calculator.'), { failure: 'certificate-unsupported' });
+        }
         throw Object.assign(new Error(isPinError(raw) ? 'PIN greșit.' : raw.split('\n')[0]), { failure: isPinError(raw) ? 'wrong-pin' : 'signing' });
       }
       try { await deps.upload(doc, signed); } catch (err) { throw Object.assign(new Error((err as Error).message), { failure: 'upload' }); }
@@ -285,16 +318,34 @@ function savedPlacement(): SignaturePlacement | null {
   return prefs.visible ? prefs.placement : null;
 }
 
-/** Count a result against the wrong-PIN limit. Returns the new state and whether this result locked it. */
-export function applyPinOutcome(state: RemoteState, result: RemoteResult, at = new Date()): { state: RemoteState; locked: boolean } {
-  if (result.failure === 'wrong-pin') {
-    const wrongPins = state.wrongPins + 1;
-    const locked = wrongPins >= MAX_WRONG_PINS;
-    return { state: { ...state, wrongPins, lockedAt: locked ? at.toISOString() : state.lockedAt }, locked };
+/**
+ * Count a result against the limit of failed attempts for the certificate it used. Returns the
+ * new state and whether this result locked remote signing.
+ *
+ * A signer failure that does not read as a wrong PIN is counted too: tokens word a rejected PIN
+ * in many ways, and an attempt that reached the token may have used up one of its tries. The
+ * count of one certificate is cleared only by a signature made with that certificate.
+ */
+export function applyPinOutcome(state: RemoteState, result: RemoteResult, certificateId: string, at = new Date()): { state: RemoteState; locked: boolean } {
+  const key = certificateId.toUpperCase();
+  const pinFailures = { ...state.pinFailures };
+  if (result.failure === 'wrong-pin' || result.failure === 'signing') {
+    pinFailures[key] = (pinFailures[key] ?? 0) + 1;
+    const locked = pinFailures[key] >= MAX_WRONG_PINS;
+    return { state: { ...state, pinFailures, wrongPins: Math.max(0, ...Object.values(pinFailures)), lockedAt: locked ? at.toISOString() : state.lockedAt }, locked };
   }
-  // Any document signed proves the PIN was right.
-  if (result.documents.some((d) => d.outcome === 'signed')) return { state: { ...state, wrongPins: 0 }, locked: false };
+  if (result.documents.some((d) => d.outcome === 'signed')) {
+    delete pinFailures[key];
+    return { state: { ...state, pinFailures, wrongPins: Math.max(0, ...Object.values(pinFailures)) }, locked: false };
+  }
   return { state, locked: false };
+}
+
+/** The signers that hand the PIN to the key themselves. On macOS that is PKCS#11 only: the Keychain takes no PIN from a program. */
+export function pinEnforcedFor(certificate: Pick<Certificate, 'source' | 'kind'>, os: string = process.platform): boolean {
+  if (isPinlessKind(certificate.kind)) return false;
+  if (os === 'darwin') return certificate.source !== 'keychain';
+  return true;
 }
 
 // ── The loop ────────────────────────────────────────────────────────
@@ -304,6 +355,8 @@ let running = false;
 let failures = 0;
 let agentConfig: AgentConfig | null = null;
 let agentVersion: string | null = null;
+/** Both keys, read once from the OS store: on Windows every read starts a PowerShell. */
+let secretCache: { apiKey: string; secretKey: string } | null = null;
 
 async function api(state: RemoteState, apiKey: string, method: string, path: string, body?: unknown | Buffer): Promise<Response> {
   const headers: Record<string, string> = {
@@ -327,23 +380,30 @@ async function api(state: RemoteState, apiKey: string, method: string, path: str
 async function apiJson<T>(state: RemoteState, apiKey: string, method: string, path: string, body?: unknown): Promise<T> {
   const res = await api(state, apiKey, method, path, body);
   const text = await res.text();
-  if (!res.ok) throw Object.assign(new Error(`${method} ${path} → HTTP ${res.status} ${text.slice(0, 200)}`), { status: res.status });
+  if (!res.ok) {
+    let code: string | undefined;
+    try { const body = JSON.parse(text) as { code?: string; error_code?: string }; code = body.code ?? body.error_code; } catch { /* not JSON: a proxy or a maintenance page */ }
+    throw Object.assign(new Error(`${method} ${path} → HTTP ${res.status} ${text.slice(0, 200)}`), { status: res.status, code });
+  }
   return (text ? JSON.parse(text) : null) as T;
 }
 
 /** Certificates the phone may choose from: the ones that sign with a PIN. */
 function offeredCertificates(): Array<Pick<Certificate, 'id' | 'subject' | 'issuer' | 'notAfter' | 'kind'>> {
   return getCachedCertificates().certificates
-    .filter((c) => !isPinlessKind(c.kind))
+    .filter((c) => pinEnforcedFor(c))
     .map(({ id, subject, issuer, notAfter, kind }) => ({ id, subject, issuer, notAfter, kind }));
 }
 
 async function tick(): Promise<void> {
   const state = loadRemote();
   if (!state.enabled || !state.agentId || !state.apiBase) return;
-  const apiKey = getSecret(API_KEY);
-  const secretKey = getSecret(SECRET_KEY);
-  if (!apiKey || !secretKey) { update({ lastError: 'Cheile agentului lipsesc. Activează din nou semnarea de la distanță.' }); return; }
+  if (!secretCache) {
+    const fromStore = { apiKey: getSecret(API_KEY), secretKey: getSecret(SECRET_KEY) };
+    if (!fromStore.apiKey || !fromStore.secretKey) { update({ lastError: 'Cheile agentului lipsesc. Activează din nou semnarea de la distanță.' }); return; }
+    secretCache = { apiKey: fromStore.apiKey, secretKey: fromStore.secretKey };
+  }
+  const { apiKey, secretKey } = secretCache;
 
   const certificates = offeredCertificates();
   const answer = await apiJson<{ request: RemoteRequest | null }>(state, apiKey, 'POST', '/heartbeat', {
@@ -365,16 +425,25 @@ async function tick(): Promise<void> {
   console.log(`[remote] request ${request.id}: ${count} document(s)`);
 
   let result: RemoteResult;
-  if (state.lockedAt) {
+  if (state.handled.includes(request.id)) {
+    // The server is trusted for "once" no more than for anything else: a request seen before is not signed again.
+    result = { state: 'failed', failure: 'mismatch', message: 'Cererea a mai fost primită o dată și nu se semnează din nou.', documents: request.documents.map((d) => ({ id: d.id, outcome: 'skipped' })) };
+  } else if (state.lockedAt) {
     result = { state: 'failed', failure: 'locked', message: 'Semnarea de la distanță e blocată după PIN-uri greșite. Deblocheaz-o de pe calculator.', documents: request.documents.map((d) => ({ id: d.id, outcome: 'skipped' })) };
   } else {
     const config = agentConfig!;
+    update({ handled: [...state.handled, request.id].slice(-HANDLED_KEPT) });
     result = await processRequest(request, {
       secretKey,
       certificates: getCachedCertificates().certificates,
+      pinEnforced: (certificate) => pinEnforcedFor(certificate),
       download: async (doc) => {
         const res = await api(state, apiKey, 'GET', `/requests/${request.id}/documents/${doc.id}`);
         if (!res.ok) throw new Error(`Descărcarea a eșuat (HTTP ${res.status}).`);
+        // The size the server announced is not a limit; what arrives is.
+        if (Number(res.headers.get('content-length') ?? 0) > MAX_REMOTE_FILE_BYTES) {
+          throw Object.assign(new Error('Documentul depășește 20 MB.'), { failure: 'too-large' });
+        }
         return Buffer.from(await res.arrayBuffer());
       },
       upload: async (doc, signed) => {
@@ -385,12 +454,12 @@ async function tick(): Promise<void> {
         const { lines, name } = signatureLines(certificate);
         // Without a time-stamping authority configured this is the plain signature; with one, the
         // timestamp is added as for a document signed at the computer.
-        return signPdfDocument(pdf, certificate.id, pin, config, { signerName: name, visible: placement ? { lines, placement } : undefined });
+        return signPdfDocument(pdf, certificate.id, pin, config, { signerName: name, visible: placement ? { lines, placement } : undefined, pinRequired: true });
       },
     });
   }
 
-  const counted = applyPinOutcome(loadRemote(), result);
+  const counted = applyPinOutcome(loadRemote(), result, request.certificateId);
   saveRemote({ ...counted.state, lastSignedAt: result.state === 'signed' ? new Date().toISOString() : counted.state.lastSignedAt });
   if (counted.locked) result = { ...result, locked: true };
 
@@ -424,9 +493,11 @@ async function loop(): Promise<void> {
     if (state.lockedAt) delay = POLL_LOCKED_MS;
   } catch (err) {
     failures++;
-    const status = (err as { status?: number }).status;
-    // The account revoked this agent: stop asking.
-    if (status === 401 || status === 403 || status === 404) {
+    const { status, code } = err as { status?: number; code?: string };
+    // The account revoked this agent or the plan no longer includes the feature: stop asking.
+    // Only on the backend's own answer; a 403 or 404 from a proxy or a maintenance page is
+    // a failure to retry, or the agent would stay off until someone is at the computer.
+    if (status === 403 && code !== undefined && SWITCH_OFF_CODES.includes(code)) {
       update({ enabled: false, lastError: 'Contul nu mai recunoaște acest agent. Activează din nou semnarea de la distanță.' });
       running = false;
       return;

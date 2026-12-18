@@ -167,6 +167,12 @@ class RemoteSignRequest
         return ($now ?? new \DateTimeImmutable()) > $this->expiresAt;
     }
 
+    /** Past the deadline and the grace given to an agent that is still signing: nothing more is accepted. */
+    public function isPastGrace(?\DateTimeImmutable $now = null): bool
+    {
+        return ($now ?? new \DateTimeImmutable())->getTimestamp() - $this->expiresAt->getTimestamp() > self::CLAIM_GRACE_SECONDS;
+    }
+
     public function markClaimed(): static
     {
         $this->state = self::STATE_CLAIMED;

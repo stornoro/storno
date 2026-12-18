@@ -438,6 +438,13 @@ services:
         arguments:
             $platformStorage: '@.inner'
 
+    # Files of a remote sign request live a few minutes and are deleted by a scheduled command that
+    # runs outside any organization: they always go to the platform storage, never to an
+    # organization's own bucket, so the cleanup finds them.
+    App\Service\RemoteSigning\RemoteSigningService:
+        arguments:
+            $platformStorage: '@App\Service\Storage\OrganizationAwareFilesystem.inner'
+
     App\Service\Storage\OrganizationStorageResolver:
         arguments:
             $defaultStorage: '@App\Service\Storage\OrganizationAwareFilesystem.inner'

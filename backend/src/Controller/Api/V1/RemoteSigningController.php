@@ -53,6 +53,7 @@ class RemoteSigningController extends AbstractController
             'ttlSeconds' => RemoteSignRequest::TTL_SECONDS,
             'maxDocuments' => RemoteSignRequest::MAX_DOCUMENTS,
             'maxFileBytes' => RemoteSigningService::MAX_FILE_BYTES,
+            'maxTotalBytes' => RemoteSigningService::MAX_TOTAL_BYTES,
             'data' => array_map(static fn (RemoteSigningAgent $a) => $a->toArray(), $this->remoteSigning->agentsOf($this->user(), $org)),
         ]);
     }
@@ -111,7 +112,9 @@ class RemoteSigningController extends AbstractController
         if ($guard = $this->guard(requirePlan: false, readOnly: true)) {
             return $guard;
         }
-        $this->remoteSigning->expireStale();
+        foreach ($this->remoteSigning->agentsOf($this->user(), $this->organizationContext->getOrganization()) as $agent) {
+            $this->remoteSigning->expireStale($agent);
+        }
 
         return $this->json(['data' => array_map(static fn (RemoteSignRequest $r) => $r->toArray(), $this->remoteSigning->recentRequestsOf($this->user()))]);
     }
@@ -128,6 +131,10 @@ class RemoteSigningController extends AbstractController
         }
         $user = $this->user();
 
+        // A body over the server's limit arrives with no fields at all: say so instead of "id is missing".
+        if ($request->request->count() === 0 && $request->files->count() === 0 && (int) $request->headers->get('Content-Length', '0') > 0) {
+            return $this->json(['error' => 'Documentele depășesc împreună 20 MB. Trimite-le în mai multe cereri.', 'code' => 'TOTAL_TOO_LARGE'], Response::HTTP_REQUEST_ENTITY_TOO_LARGE);
+        }
         $id = (string) $request->request->get('id', '');
         if (!Uuid::isValid($id)) {
             return $this->json(['error' => 'Field "id" must be a UUID.', 'code' => 'INVALID_ID'], Response::HTTP_UNPROCESSABLE_ENTITY);
@@ -170,12 +177,17 @@ class RemoteSigningController extends AbstractController
             return $this->json(['error' => sprintf('Trimite între 1 și %d documente PDF.', RemoteSignRequest::MAX_DOCUMENTS), 'code' => 'DOCUMENT_COUNT'], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
         $files = [];
+        $total = 0;
         foreach ($uploads as $upload) {
             if (!$upload instanceof UploadedFile || !$upload->isValid()) {
                 return $this->json(['error' => 'Un fișier nu a putut fi încărcat.', 'code' => 'UPLOAD_FAILED'], Response::HTTP_BAD_REQUEST);
             }
             if ($upload->getSize() > RemoteSigningService::MAX_FILE_BYTES) {
                 return $this->json(['error' => 'Un fișier depășește 15 MB.', 'code' => 'FILE_TOO_LARGE'], Response::HTTP_REQUEST_ENTITY_TOO_LARGE);
+            }
+            $total += (int) $upload->getSize();
+            if ($total > RemoteSigningService::MAX_TOTAL_BYTES) {
+                return $this->json(['error' => 'Documentele depășesc împreună 20 MB. Trimite-le în mai multe cereri.', 'code' => 'TOTAL_TOO_LARGE'], Response::HTTP_REQUEST_ENTITY_TOO_LARGE);
             }
             $content = (string) file_get_contents($upload->getPathname());
             if (!str_starts_with($content, '%PDF')) {

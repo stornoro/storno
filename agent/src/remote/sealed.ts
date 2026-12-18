@@ -18,11 +18,18 @@ export interface SealedPayload {
   pin: string;
   /** SHA-256 (hex) of every document the person agreed to sign. */
   hashes: string[];
+  /** The certificate the person chose. */
+  certificateId: string;
+  /** Whether the signature is drawn on the page, and where. Null: the position saved on the computer. */
+  visible: boolean;
+  placement: Record<string, unknown> | null;
   /** Unix seconds after which the envelope is void. */
   exp: number;
 }
 
 export class SealedError extends Error {}
+
+const PIN_PATTERN = /^[\x21-\x7e]{4,64}$/;
 
 export function generateKeyPair(): { publicKey: string; secretKey: string } {
   const pair = nacl.box.keyPair();
@@ -47,8 +54,12 @@ export function open(sealed: string, secretKey: string): SealedPayload {
   try { payload = JSON.parse(Buffer.from(plain).toString('utf-8')) as SealedPayload; } catch { throw new SealedError('envelope content unreadable'); }
   if (payload?.v !== 1 || typeof payload.requestId !== 'string' || typeof payload.pin !== 'string'
     || !Array.isArray(payload.hashes) || !payload.hashes.every((h) => typeof h === 'string' && /^[a-f0-9]{64}$/.test(h))
-    || typeof payload.exp !== 'number') {
+    || typeof payload.exp !== 'number' || typeof payload.certificateId !== 'string' || typeof payload.visible !== 'boolean'
+    || (payload.placement !== null && (typeof payload.placement !== 'object' || Array.isArray(payload.placement)))) {
     throw new SealedError('envelope content malformed');
   }
+  // Printable ASCII only. Every signer is given the PIN as data, never as code; this is the
+  // second lock on that door.
+  if (!PIN_PATTERN.test(payload.pin)) throw new SealedError('PIN has characters or a length no token accepts');
   return payload;
 }

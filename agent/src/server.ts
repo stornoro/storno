@@ -129,6 +129,13 @@ async function handleRemote(req: IncomingMessage, res: ServerResponse, url: stri
     json(res, 403, { error: 'Missing X-Storno-Agent header' });
     return;
   }
+  // A page loaded over plain http can be served by anyone on the local network, whatever its
+  // name. These routes point the agent at a server and lift the wrong-PIN lock: https only.
+  const origin = req.headers['origin'] as string | undefined;
+  if (origin && !origin.startsWith('https://')) {
+    json(res, 403, { error: 'Remote signing is managed only from an https page' });
+    return;
+  }
   try {
     if (url === '/remote/prepare' && req.method === 'POST') {
       json(res, 200, prepareRemote());

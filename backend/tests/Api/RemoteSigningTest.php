@@ -54,6 +54,7 @@ class RemoteSigningTest extends ApiTestCase
         $this->assertResponseIsSuccessful();
         $this->assertTrue($data['available']);
         $this->assertSame(180, $data['ttlSeconds']);
+        $this->assertSame(20 * 1024 * 1024, $data['maxTotalBytes']);
         $this->assertIsArray($data['data']);
     }
 
@@ -147,6 +148,104 @@ class RemoteSigningTest extends ApiTestCase
         // A key without the permission reads nothing.
         $this->client->request('GET', '/api/v1/remote-signing/agents', [], [], ['HTTP_ACCEPT' => 'application/json', 'HTTP_AUTHORIZATION' => $this->ordinaryApiKey()]);
         $this->assertResponseStatusCodeSame(403);
+    }
+
+    public function testAStripeAppTokenCannotActEither(): void
+    {
+        [$agentId, $key] = $this->registerAgent();
+        $this->heartbeat($agentId, $key);
+        $companyId = $this->getFirstCompanyId();
+
+        $session = $this->token;
+        $this->token = null;
+        $device = $this->apiPost('/api/v1/stripe-app/oauth/device', ['stripe_account_id' => 'acct_test_remote_sign_0001']);
+        $this->token = $session;
+        $this->apiPost('/api/v1/stripe-app/oauth/approve', ['user_code' => $device['user_code'], 'company_id' => $companyId, 'approve' => true]);
+        $this->assertResponseStatusCodeSame(200);
+        sleep(2);
+        $this->token = null;
+        $tokens = $this->apiPost('/api/v1/stripe-app/token', ['grant_type' => 'device_code', 'device_code' => $device['device_code'], 'stripe_account_id' => 'acct_test_remote_sign_0001']);
+        $this->assertResponseStatusCodeSame(200);
+        $headers = ['HTTP_ACCEPT' => 'application/json', 'HTTP_X_STRIPE_APP_TOKEN' => $tokens['access_token']];
+
+        $this->client->request('POST', '/api/v1/remote-signing/agents', [], [], $headers + ['CONTENT_TYPE' => 'application/json'], json_encode(['publicKey' => base64_encode(random_bytes(32)), 'platform' => 'darwin']));
+        $this->assertResponseStatusCodeSame(403);
+        $this->client->request('POST', '/api/v1/remote-signing/requests', [
+            'id' => Uuid::v4()->toRfc4122(), 'agentId' => $agentId, 'certificateId' => self::CERT, 'sealed' => base64_encode(random_bytes(160)),
+        ], ['files' => [$this->pdf('a')]], $headers);
+        $this->assertResponseStatusCodeSame(403);
+        $this->client->request('DELETE', "/api/v1/remote-signing/agents/$agentId", [], [], $headers);
+        $this->assertResponseStatusCodeSame(403);
+        // The same rule now keeps such a token away from creating API keys.
+        $this->client->request('POST', '/api/v1/api-tokens', [], [], $headers + ['CONTENT_TYPE' => 'application/json'], json_encode(['name' => 'x', 'scopes' => ['invoice.view']]));
+        $this->assertResponseStatusCodeSame(403);
+        $this->token = $session;
+    }
+
+    public function testNothingIsAcceptedLongAfterTheDeadline(): void
+    {
+        [$agentId, $key] = $this->registerAgent();
+        $this->heartbeat($agentId, $key);
+        $id = Uuid::v4()->toRfc4122();
+        $docId = $this->postRequest($id, $agentId, [$this->pdf('a')])['documents'][0]['id'];
+        $this->assertResponseStatusCodeSame(201);
+        $this->heartbeat($agentId, $key);
+        $this->db()->update('remote_sign_request', ['expires_at' => (new \DateTimeImmutable('-1 hour'))->format('Y-m-d H:i:s')], ['id' => $id]);
+
+        $this->agentCall('GET', "/requests/$id/documents/$docId", $key);
+        $this->assertResponseStatusCodeSame(409);
+        $this->agentCall('POST', "/requests/$id/documents/$docId/signed", $key, $this->pdfBytes('a') . '%signed', 'application/pdf');
+        $this->assertResponseStatusCodeSame(409);
+        $this->agentCall('POST', "/requests/$id/result", $key, ['state' => 'signed', 'documents' => [['id' => $docId, 'outcome' => 'signed']]]);
+        $this->assertResponseStatusCodeSame(409);
+        $this->assertSame('failed', $this->apiGet("/api/v1/remote-signing/requests/$id")['state']);
+    }
+
+    public function testAFailedRequestKeepsNoSignedCopy(): void
+    {
+        [$agentId, $key] = $this->registerAgent();
+        $this->heartbeat($agentId, $key);
+        $id = Uuid::v4()->toRfc4122();
+        $created = $this->postRequest($id, $agentId, [$this->pdf('a'), $this->pdf('b')]);
+        $this->assertResponseStatusCodeSame(201);
+        [$first, $second] = [$created['documents'][0]['id'], $created['documents'][1]['id']];
+        $this->heartbeat($agentId, $key);
+        $this->agentCall('POST', "/requests/$id/documents/$first/signed", $key, $this->pdfBytes('a') . '%signed', 'application/pdf');
+        $this->assertResponseStatusCodeSame(201);
+
+        $this->agentCall('POST', "/requests/$id/result", $key, ['state' => 'failed', 'failure' => 'upload', 'documents' => [['id' => $first, 'outcome' => 'signed'], ['id' => $second, 'outcome' => 'failed']]]);
+
+        $status = $this->apiGet("/api/v1/remote-signing/requests/$id");
+        $this->assertSame('failed', $status['state']);
+        $this->assertFalse($status['documents'][0]['signed']);
+        $this->assertSame(0, (int) $this->db()->fetchOne('SELECT COUNT(*) FROM remote_sign_document WHERE request_id = ? AND (signed_path IS NOT NULL OR input_path IS NOT NULL)', [$id]));
+    }
+
+    public function testFilesTogetherHaveALimit(): void
+    {
+        [$agentId, $key] = $this->registerAgent();
+        $this->heartbeat($agentId, $key);
+        // The test browser applies PHP's own upload limit to each file, as the web server would.
+        if (\Symfony\Component\HttpFoundation\File\UploadedFile::getMaxFilesize() < 12 * 1024 * 1024) {
+            $this->markTestSkipped('upload_max_filesize is below the 11 MB files this test sends.');
+        }
+        $big = "%PDF-1.7\n" . str_repeat('a', 11 * 1024 * 1024);
+
+        $this->postRequest(Uuid::v4()->toRfc4122(), $agentId, [$this->file('a.pdf', $big), $this->file('b.pdf', $big)]);
+
+        $this->assertResponseStatusCodeSame(413);
+        $this->assertSame('TOTAL_TOO_LARGE', $this->decodeResponse()['code']);
+    }
+
+    public function testTheAgentIsToldWhyItIsRefused(): void
+    {
+        [$agentId, $key] = $this->registerAgent();
+        [$otherId] = $this->registerAgent();
+
+        $this->assertSame('AGENT_UNKNOWN', $this->agentCall('POST', '/heartbeat', $key, ['agentId' => $otherId])['code']);
+        $this->assertSame('AGENT_KEY', $this->agentCall('POST', '/heartbeat', $this->ordinaryApiKey(), [])['code']);
+        $this->setPlan('freemium');
+        $this->assertSame('PLAN_LIMIT', $this->agentCall('POST', '/heartbeat', $key, ['agentId' => $agentId])['code']);
     }
 
     public function testAnOrdinaryApiKeyCannotActAsAnAgent(): void

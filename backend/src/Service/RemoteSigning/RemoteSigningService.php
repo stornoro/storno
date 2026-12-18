@@ -27,12 +27,15 @@ use Symfony\Component\Uid\Uuid;
  * The backend is a relay and a record. It never sees the PIN (sealed to the
  * agent's key by the device) and cannot make the agent sign another document
  * (the agent checks each file against the hashes inside the sealed message).
+ * Files go to the platform storage, see services.yaml.
  * What it does enforce: who may ask, the deadline, one use per request, and
  * that files are deleted when the request ends.
  */
 class RemoteSigningService
 {
     public const MAX_FILE_BYTES = 15 * 1024 * 1024;
+    /** All files of one request together. The web server accepts a 25 MB body. */
+    public const MAX_TOTAL_BYTES = 20 * 1024 * 1024;
     /** Signed copies are kept this long for download, then purged. */
     public const SIGNED_RETENTION_DAYS = 30;
     public const MAX_OPEN_REQUESTS_PER_USER = 3;
@@ -42,7 +45,7 @@ class RemoteSigningService
         private readonly RemoteSigningAgentRepository $agents,
         private readonly RemoteSignRequestRepository $requests,
         private readonly ApiTokenService $apiTokenService,
-        private readonly FilesystemOperator $defaultStorage,
+        private readonly FilesystemOperator $platformStorage,
         private readonly LoggerInterface $logger,
     ) {
     }
@@ -249,7 +252,7 @@ class RemoteSigningService
             foreach (array_values($files) as $position => $file) {
                 $document = new RemoteSignDocument($request, $position, $file['name'], hash('sha256', $file['content']), \strlen($file['content']));
                 $path = sprintf('remote-signing/%s/%s-input.pdf', $id->toRfc4122(), $document->getId()->toRfc4122());
-                $this->defaultStorage->write($path, $file['content']);
+                $this->platformStorage->write($path, $file['content']);
                 $written[] = $path;
                 $document->setInputPath($path);
                 $request->addDocument($document);
@@ -346,28 +349,28 @@ class RemoteSigningService
     public function readInput(RemoteSignDocument $document): ?string
     {
         $path = $document->getInputPath();
-        if ($path === null || !$this->defaultStorage->fileExists($path)) {
+        if ($path === null || !$this->platformStorage->fileExists($path)) {
             return null;
         }
 
-        return $this->defaultStorage->read($path);
+        return $this->platformStorage->read($path);
     }
 
     public function readSigned(RemoteSignDocument $document): ?string
     {
         $path = $document->getSignedPath();
-        if ($path === null || !$this->defaultStorage->fileExists($path)) {
+        if ($path === null || !$this->platformStorage->fileExists($path)) {
             return null;
         }
 
-        return $this->defaultStorage->read($path);
+        return $this->platformStorage->read($path);
     }
 
     public function storeSigned(RemoteSignDocument $document, string $content): void
     {
         $request = $document->getRequest();
         $path = sprintf('remote-signing/%s/%s-signed.pdf', $request->getId()->toRfc4122(), $document->getId()->toRfc4122());
-        $this->defaultStorage->write($path, $content);
+        $this->platformStorage->write($path, $content);
         $document->setSigned($path, hash('sha256', $content), \strlen($content));
         $this->entityManager->flush();
     }
@@ -447,7 +450,8 @@ class RemoteSigningService
                 $this->deleteQuietly($document->getInputPath());
                 $document->setInputPath(null);
             }
-            if ($document->getOutcome() !== RemoteSignDocument::OUTCOME_SIGNED && $document->getSignedPath() !== null) {
+            // Signed copies are kept only for a request that ended signed: nobody can download the rest.
+            if ($state !== RemoteSignRequest::STATE_SIGNED && $document->getSignedPath() !== null) {
                 $this->deleteQuietly($document->getSignedPath());
                 $document->setSigned(null, null, null);
             }
@@ -504,7 +508,7 @@ class RemoteSigningService
     private function deleteQuietly(string $path): void
     {
         try {
-            $this->defaultStorage->delete($path);
+            $this->platformStorage->delete($path);
         } catch (\Throwable $e) {
             $this->logger->warning('Remote signing: could not delete a file', ['path' => $path, 'error' => $e->getMessage()]);
         }

@@ -2383,6 +2383,8 @@ export interface RemoteSigningAgentsResponse {
   ttlSeconds: number
   maxDocuments: number
   maxFileBytes: number
+  /** All files of one request together. */
+  maxTotalBytes: number
   data: RemoteSigningAgent[]
 }
 

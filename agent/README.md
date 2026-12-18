@@ -207,7 +207,9 @@ browser on another computer, while the token stays plugged into this one. Paid S
 
 It is switched on, off and unlocked only from the Storno web app open on this computer
 (Settings, "Semnare de la distanță"), through these local routes. Every `POST` needs the header
-`X-Storno-Agent: 1`.
+`X-Storno-Agent: 1`, and a page served over plain `http` is refused. The settings page shows a
+short code (the fingerprint of this agent's public key); the phone shows the same code the
+first time it signs with this computer, to be compared by eye.
 
 | Route | What it does |
 |---|---|
@@ -225,12 +227,21 @@ What the agent enforces, whatever the server sends:
 
 - The PIN comes only from the sealed message (NaCl box for this agent's key). The PIN remembered
   on this computer is never used for a remote request.
-- The sealed message names the request and the SHA-256 of each document. A downloaded file with
-  another hash is not signed, and a PIN sealed for another request is refused.
-- A request past its deadline is refused (3 minutes from the moment it was sent).
-- A wrong PIN ends the request after one try. After two wrong PINs in a row remote signing is
-  locked until `POST /remote/unlock` is called from this computer. A correct PIN resets the count.
-- Certificates that need no PIN are refused.
+- The sealed message names the request, the SHA-256 of each document, the certificate, and
+  whether and where the signature is drawn. All of these are taken from under the seal; what the
+  server relays next to it is ignored. A downloaded file with another hash is not signed, and a
+  PIN sealed for another request is refused.
+- A request past its deadline is refused (3 minutes from the moment it was sent), also between
+  two documents of the same request. A request id seen before is not signed a second time.
+- A failed attempt ends the request after one try. Two failed attempts in a row with the same
+  certificate lock remote signing until `POST /remote/unlock` is called from this computer.
+  Any signer failure counts, not only one worded as a wrong PIN. Only a signature made with that
+  certificate clears its count. Switching remote signing off and on does not clear it.
+- Only certificates whose PIN the agent itself hands to the key are offered: PKCS#11 tokens on
+  macOS and Linux, smart card keys (CNG) on Windows. Keychain identities on macOS and
+  certificates that need no PIN are refused.
+- The PIN must be 4 to 64 printable ASCII characters without spaces.
+- Documents over 20 MB are refused, measured on what arrives.
 - The server must be a `storno.ro` host over `https`, the same rule as for SPV monitoring
   (`localhost` is accepted for development). A self-hosted Storno on another domain cannot use
   remote signing yet.
@@ -240,7 +251,8 @@ activă" or "blocată după PIN greșit") with a shortcut to the settings page.
 
 A macOS or Windows notification says each time a document was signed remotely or a request
 failed. If the account disconnects this computer, or the plan no longer includes the feature,
-the agent switches remote signing off by itself.
+the agent switches remote signing off by itself. It does so only on the backend's own refusal;
+a 403 or 404 from a proxy or a maintenance page is retried.
 
 ### Files and settings
 
