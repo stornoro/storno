@@ -6,7 +6,7 @@ Cloudflare Worker that serves the MTA-STS policy at
 ## Deploy
 
 Requires a Cloudflare API token with `Workers Scripts: Edit` and `Workers Routes: Edit`
-on the storno.ro zone (the read-only token in this repo's other `.env` files cannot deploy Workers).
+on the storno.ro zone. A read-only token cannot deploy Workers.
 
 ```bash
 npx wrangler login           # one-time browser auth
@@ -20,7 +20,7 @@ curl https://mta-sts.storno.ro/.well-known/mta-sts.txt
 # Expect: STSv1 policy with mode=testing
 ```
 
-Then publish the DNS records (handled separately — Claude can do this once endpoint is live):
+Then publish the DNS records once the endpoint is live:
 
 - `_mta-sts.storno.ro TXT "v=STSv1; id=<unix-timestamp>"`
 - Placeholder `mta-sts.storno.ro A 192.0.2.1` (proxied through CF, so route binding works)

@@ -26,3 +26,8 @@
 firebase-service-account.json
 AuthKey_*.p8
 *.class
+
+# Local tool output
+/node_modules/
+*.pid
+*.bak
