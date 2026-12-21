@@ -16,6 +16,7 @@ import { certificateKind } from './certificates/discovery.js';
 import { isPinlessKind } from './certificates/kinds.js';
 import { checkForUpdate, applyUpdate, type UpdateInfo } from './updater.js';
 import { isOriginAllowed } from './origin.js';
+import { startWakeWatch } from './utils/wake-watch.js';
 import { signatureLines } from './signing/sign-files.js';
 import { handleUiRequest } from './ui/routes.js';
 import { rotateIpcToken } from './ui/sessions.js';
@@ -771,6 +772,7 @@ export function startServer(config?: AgentConfig): void {
   startCertificateCache(cfg);
   startSpvMonitor(cfg);
   startRemoteSigning(cfg, VERSION);
+  startWakeWatch();
 
   server.listen(port, '127.0.0.1', async () => {
     console.log(`Storno ANAF Agent v${VERSION}`);

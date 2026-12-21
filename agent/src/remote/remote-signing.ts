@@ -34,6 +34,7 @@ import { isPinError, signatureLines } from '../signing/sign-files.js';
 import type { SignaturePlacement } from '../signing/pdf-prepare.js';
 import { notify } from '../ui/notify.js';
 import { generateKeyPair, open, SealedError, type SealedPayload } from './sealed.js';
+import { onWake } from '../utils/wake-watch.js';
 
 const FILE = () => join(getConfigDir(), 'remote.json');
 const SECRET_KEY = 'remote:secretkey';
@@ -520,4 +521,7 @@ export function startRemoteSigning(config: AgentConfig, version: string | null =
   agentConfig = config;
   agentVersion = version;
   if (loadRemote().enabled) schedule(5_000);
+  // After sleep the next poll may be up to a minute away (the backoff of the polls that failed
+  // while the network went down). Ask at once, so a phone waiting on this computer sees it back.
+  onWake(() => { if (loadRemote().enabled) wake(); });
 }

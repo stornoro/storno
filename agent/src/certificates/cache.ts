@@ -10,6 +10,7 @@
 import type { AgentConfig } from '../config.js';
 import type { Certificate } from './macos.js';
 import { discoverCertificatesAsync } from './discovery.js';
+import { onWake } from '../utils/wake-watch.js';
 
 const REFRESH_MS = 60_000;
 
@@ -55,4 +56,6 @@ export async function freshCertificates(config: AgentConfig, timeoutMs: number):
 export function startCertificateCache(config: AgentConfig): void {
   void refresh(config);
   setInterval(() => { void refresh(config); }, REFRESH_MS).unref();
+  // The token is re-enumerated on wake: the list from before sleep may name one that is gone.
+  onWake(() => { void refresh(config); });
 }

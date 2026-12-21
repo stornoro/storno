@@ -34,6 +34,7 @@ import { curlProxy, curlBatch, type ProxyResponse } from '../proxy/curl-proxy.js
 import { submitSignedDeclaration, type SubmitDeclarationInput } from '../signing/submit-declaration.js';
 import { getSecret, setSecret, deleteSecret, secretStoreName, certPinAccount } from './secrets.js';
 import { certificateKind, isPinlessCertificate } from '../certificates/discovery.js';
+import { onWake } from '../utils/wake-watch.js';
 
 export interface MonitorEntry {
   companyId: string;
@@ -627,14 +628,15 @@ let ticking = false;
 
 export function startSpvMonitor(config: AgentConfig): void {
   if (timer) return;
-  const tick = async () => {
+  const tick = async (woke = false) => {
     if (ticking) return;
     ticking = true;
     try {
-      // A tick much later than scheduled means the computer slept: the USB
-      // token is re-enumerated on wake and the middleware needs a moment.
+      // After sleep the USB token is re-enumerated and the middleware needs a
+      // moment. The wake watch says so directly; a tick much later than
+      // scheduled is the same sign, for a sleep the watch did not report.
       const now = Date.now();
-      const slept = lastTickAt > 0 && now - lastTickAt > TICK_MS * 2;
+      const slept = woke || (lastTickAt > 0 && now - lastTickAt > TICK_MS * 2);
       lastTickAt = now;
       const enabled = loadMonitor().entries.filter((e) => e.enabled);
       if (enabled.length === 0) return;
@@ -665,6 +667,8 @@ export function startSpvMonitor(config: AgentConfig): void {
   setTimeout(() => { void tick(); }, BOOT_DELAY_MS).unref();
   timer = setInterval(() => { void tick(); }, TICK_MS);
   timer.unref();
+  // What came due while the computer slept runs on wake, not at the next quarter of an hour.
+  onWake(() => { void tick(true); });
 
   const enabled = loadMonitor().entries.filter((e) => e.enabled);
   if (enabled.length) {
