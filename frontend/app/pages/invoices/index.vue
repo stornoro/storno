@@ -24,27 +24,6 @@ function formatDateISO(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-// The month is built from day 1, so "last month" on 31 March is February, not 3 March.
-function getMonthRange(offset = 0): { from: string, to: string } {
-  const now = new Date()
-  const first = new Date(now.getFullYear(), now.getMonth() + offset, 1)
-  const last = new Date(now.getFullYear(), now.getMonth() + offset + 1, 0)
-  return { from: formatDateISO(first), to: formatDateISO(last) }
-}
-
-function getQuarterRange(): { from: string, to: string } {
-  const d = new Date()
-  const q = Math.floor(d.getMonth() / 3)
-  const first = new Date(d.getFullYear(), q * 3, 1)
-  const last = new Date(d.getFullYear(), q * 3 + 3, 0)
-  return { from: formatDateISO(first), to: formatDateISO(last) }
-}
-
-function getYearRange(): { from: string, to: string } {
-  const y = new Date().getFullYear()
-  return { from: `${y}-01-01`, to: `${y}-12-31` }
-}
-
 /** Today as YYYY-MM-DD, refreshed on every load so a tab left open overnight moves on. */
 const today = ref(formatDateISO(new Date()))
 
@@ -57,7 +36,7 @@ type Direction = 'outgoing' | 'incoming' | 'all'
 const PAYMENT_STATES: InvoicePaymentStateFilter[] = ['open', 'partial', 'overdue']
 const EFACTURA_STATES: InvoiceEfacturaStateFilter[] = ['not_sent', 'rejected']
 
-const thisMonth = getMonthRange(0)
+const thisMonth = resolveDatePreset('thisMonth')!
 
 function directionFromQuery(value: unknown): Direction {
   return value === 'incoming' || value === 'all' ? value : 'outgoing'
@@ -81,10 +60,12 @@ function datesFromQuery(q: typeof route.query) {
   const explicit = !!(q.dateFrom || q.dateTo || q.datePreset)
   const preset = (q.datePreset as string) || (q.search && !explicit ? 'all' : 'thisMonth')
   const everyPeriod = preset === 'all'
+  // A link that names a preset without dates (datePreset=lastQuarter) gets that preset's range.
+  const named = resolveDatePreset(preset) ?? thisMonth
   return {
     preset,
-    from: (q.dateFrom as string) || (everyPeriod ? '' : thisMonth.from),
-    to: (q.dateTo as string) || (everyPeriod ? '' : thisMonth.to),
+    from: (q.dateFrom as string) || (everyPeriod ? '' : named.from),
+    to: (q.dateTo as string) || (everyPeriod ? '' : named.to),
   }
 }
 const initialDates = datesFromQuery(route.query)
@@ -158,31 +139,37 @@ function syncFiltersToUrl() {
 }
 
 // ── Quick date presets ────────────────────────────────────────────
-type DatePreset = { label: string, value: string, range: () => { from: string, to: string } }
+// The ranges come from utils/datePresets.ts. Order: the short spans first, then the calendar ones.
+const datePresets = computed<{ label: string, value: FixedDatePreset }[]>(() =>
+  FIXED_DATE_PRESETS.map(value => ({ label: $t(`invoices.datePresets.${value}`), value })),
+)
 
-const datePresets = computed<DatePreset[]>(() => [
-  { label: $t('invoices.datePresets.today'), value: 'today', range: () => ({ from: formatDateISO(new Date()), to: formatDateISO(new Date()) }) },
-  { label: $t('invoices.datePresets.thisWeek'), value: 'thisWeek', range: () => {
-    const d = new Date()
-    const day = d.getDay() || 7
-    const monday = new Date(d)
-    monday.setDate(d.getDate() - day + 1)
-    const sunday = new Date(monday)
-    sunday.setDate(monday.getDate() + 6)
-    return { from: formatDateISO(monday), to: formatDateISO(sunday) }
-  } },
-  { label: $t('invoices.datePresets.thisMonth'), value: 'thisMonth', range: () => getMonthRange(0) },
-  { label: $t('invoices.datePresets.lastMonth'), value: 'lastMonth', range: () => getMonthRange(-1) },
-  { label: $t('invoices.datePresets.thisQuarter'), value: 'thisQuarter', range: () => getQuarterRange() },
-  { label: $t('invoices.datePresets.thisYear'), value: 'thisYear', range: () => getYearRange() },
-  { label: $t('invoices.datePresets.all'), value: 'all', range: () => ({ from: '', to: '' }) },
-])
+// A quarter or a month of a chosen year (an accountant closing T3 2025 or March of last year).
+const pickerYear = ref(Number(/^(?:quarter|month):(\d{4})-/.exec(activeDatePreset.value)?.[1]) || new Date().getFullYear())
+const yearOptions = computed(() => {
+  const current = new Date().getFullYear()
+  return Array.from({ length: 6 }, (_, i) => ({ label: String(current - i), value: current - i }))
+})
+const monthOptions = computed(() =>
+  Array.from({ length: 12 }, (_, i) => ({
+    label: new Intl.DateTimeFormat(intlLocale, { month: 'long' }).format(new Date(2000, i, 1)),
+    value: i + 1,
+  })),
+)
+const pickerMonth = computed({
+  get: () => {
+    const m = /^month:(\d{4})-(\d{2})$/.exec(activeDatePreset.value)
+    return m && Number(m[1]) === pickerYear.value ? Number(m[2]) : undefined
+  },
+  set: (value: number | undefined) => {
+    if (value) applyDatePreset(monthPreset(pickerYear.value, value))
+  },
+})
 
 function setDatePreset(value: string) {
-  const preset = datePresets.value.find(p => p.value === value)
-  if (!preset) return
-  activeDatePreset.value = preset.value
-  const range = preset.range()
+  const range = resolveDatePreset(value)
+  if (!range) return
+  activeDatePreset.value = value
   dateFrom.value = range.from
   dateTo.value = range.to
 }
@@ -1424,7 +1411,7 @@ onUnmounted(() => {
           <UPopover>
             <UButton color="neutral" variant="outline" size="xl" icon="i-lucide-calendar" :label="$t('invoices.list.period.button', { period: period.label })" />
             <template #content>
-              <div class="w-72 space-y-3 p-3">
+              <div class="w-[22rem] max-w-[calc(100vw-2rem)] space-y-3 p-3">
                 <div class="flex flex-wrap gap-1.5">
                   <UButton
                     v-for="preset in datePresets"
@@ -1434,6 +1421,29 @@ onUnmounted(() => {
                     :color="activeDatePreset === preset.value ? 'primary' : 'neutral'"
                     :variant="activeDatePreset === preset.value ? 'solid' : 'outline'"
                     @click="applyDatePreset(preset.value)"
+                  />
+                </div>
+                <div class="space-y-2 border-t border-default pt-3">
+                  <div class="flex items-center gap-2">
+                    <USelect v-model="pickerYear" :items="yearOptions" value-key="value" class="w-24" :aria-label="$t('invoices.datePresets.year')" />
+                    <UButton
+                      v-for="q in 4"
+                      :key="q"
+                      :label="$t('invoices.datePresets.quarterShort', { quarter: q })"
+                      size="xs"
+                      :aria-label="$t('invoices.datePresets.quarterOf', { quarter: q, year: pickerYear })"
+                      :color="activeDatePreset === quarterPreset(pickerYear, q) ? 'primary' : 'neutral'"
+                      :variant="activeDatePreset === quarterPreset(pickerYear, q) ? 'solid' : 'outline'"
+                      @click="applyDatePreset(quarterPreset(pickerYear, q))"
+                    />
+                  </div>
+                  <USelect
+                    v-model="pickerMonth"
+                    :items="monthOptions"
+                    value-key="value"
+                    :placeholder="$t('invoices.datePresets.pickMonth')"
+                    class="w-full"
+                    :aria-label="$t('invoices.datePresets.month')"
                   />
                 </div>
                 <div class="grid grid-cols-2 gap-2">
