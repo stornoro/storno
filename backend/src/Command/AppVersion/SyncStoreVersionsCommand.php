@@ -28,7 +28,9 @@ use Symfony\Component\Messenger\MessageBusInterface;
  * with the highest version real devices reported through telemetry in the
  * last 30 days. On iOS the smaller of the two becomes the new "latest" once
  * it is above the current effective value; the store version alone is not
- * trusted there (App Store Connect labels can differ from the binary). On
+ * trusted there (App Store Connect labels can differ from the binary) until
+ * the App Store has listed it for 24 hours, after which it is adopted without
+ * a device report. On
  * Android the Play version is the binary's own versionName and is taken as
  * it is, with or without a device report. On change
  * the same broadcast the admin page uses notifies outdated users.
@@ -69,14 +71,23 @@ class SyncStoreVersionsCommand extends Command
             if ($config === null) {
                 continue;
             }
-            $store = $platform === 'ios' ? $this->probe->iosVersion() : $this->probe->androidVersion();
+            $listedHours = null;
+            if ($platform === 'ios') {
+                $listing = $this->probe->iosListing();
+                $store = $listing['version'] ?? null;
+                $releasedAt = $listing['releasedAt'] ?? null;
+                $listedHours = $releasedAt !== null ? max(0.0, (time() - $releasedAt->getTimestamp()) / 3600) : null;
+            } else {
+                $store = $this->probe->androidVersion();
+            }
             $reported = $this->highestReportedVersion($platform);
-            $decision = $this->resolver->resolve($store, $reported, (string) ($config['latest'] ?? '0.0.0'), (string) ($config['min'] ?? '0.0.0'), $platform === 'android');
+            $decision = $this->resolver->resolve($store, $reported, (string) ($config['latest'] ?? '0.0.0'), (string) ($config['min'] ?? '0.0.0'), $platform === 'android', $listedHours);
 
             $output->writeln(sprintf(
-                '%s: store=%s devices=%s effective=%s -> %s (%s)',
+                '%s: store=%s%s devices=%s effective=%s -> %s (%s)',
                 $platform,
                 $store ?? '-',
+                $listedHours !== null ? sprintf(' (listed %d h)', (int) $listedHours) : '',
                 $reported ?? '-',
                 $config['latest'] ?? '-',
                 $decision['latest'] ?? 'no change',

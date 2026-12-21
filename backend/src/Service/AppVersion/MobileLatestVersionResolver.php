@@ -18,13 +18,23 @@ namespace App\Service\AppVersion;
  * versionName of the published binary, so it needs no device to confirm it.
  * Waiting for one meant a platform with no recently active device never
  * advertised a new release at all.
+ *
+ * The same happened on iOS with every release: nobody on the old version was
+ * told to update, so nobody installed the new one, so no device ever
+ * confirmed it. A version the App Store has listed for a full day without a
+ * device report is therefore adopted unconfirmed.
  */
 final class MobileLatestVersionResolver
 {
+    /** How long the App Store may list a version no device has reported before it is adopted anyway. */
+    public const UNCONFIRMED_AFTER_HOURS = 24;
+
     /**
+     * @param ?float $storeListedHours hours since the store released its version, null when unknown
+     *
      * @return array{latest: ?string, reason: string}
      */
-    public function resolve(?string $storeVersion, ?string $highestReportedVersion, string $effectiveLatest, string $effectiveMin, bool $storeIsBinaryVersion = false): array
+    public function resolve(?string $storeVersion, ?string $highestReportedVersion, string $effectiveLatest, string $effectiveMin, bool $storeIsBinaryVersion = false, ?float $storeListedHours = null): array
     {
         $store = $this->normalize($storeVersion);
         $reported = $this->normalize($highestReportedVersion);
@@ -44,6 +54,8 @@ final class MobileLatestVersionResolver
                 $candidate = $reported;
                 $reason = 'a device reports a version newer than the store listing';
             }
+        } elseif ($store !== null && $storeListedHours !== null && $storeListedHours >= self::UNCONFIRMED_AFTER_HOURS && ($reported === null || version_compare($reported, $store, '<'))) {
+            $reason = sprintf('store has listed %s for %d h and no device has reported it; adopted unconfirmed', $store, (int) $storeListedHours);
         } elseif ($store !== null && $reported !== null && version_compare($reported, $store, '<')) {
             $candidate = $reported;
             $reason = sprintf('store lists %s but the newest installed binary reports %s; waiting for a device on %s', $store, $reported, $store);

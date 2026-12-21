@@ -33,6 +33,32 @@ class MobileLatestVersionResolverTest extends TestCase
         self::assertNull($this->r->resolve('1.5.2', null, '1.1.11', '1.0.0')['latest']);
     }
 
+    public function testStoreVersionListedForADayIsAdoptedWithoutADeviceReport(): void
+    {
+        // Devices still on the previous release, nobody told to update yet.
+        $d = $this->r->resolve('1.8.0', '1.7.0', '1.7.0', '1.0.0', false, 62.4);
+        self::assertSame('1.8.0', $d['latest']);
+        self::assertStringContainsString('for 62 h', $d['reason']);
+        // No device active in the report window at all.
+        self::assertSame('1.8.0', $this->r->resolve('1.8.0', null, '1.7.0', '1.0.0', false, 24.0)['latest']);
+    }
+
+    public function testStoreVersionListedForLessThanADayStillWaitsForADevice(): void
+    {
+        self::assertNull($this->r->resolve('1.8.0', '1.7.0', '1.7.0', '1.0.0', false, 23.9)['latest']);
+        self::assertNull($this->r->resolve('1.8.0', null, '1.7.0', '1.0.0', false, 2.0)['latest']);
+        // A release date the store did not give is not a day.
+        self::assertNull($this->r->resolve('1.8.0', '1.7.0', '1.7.0', '1.0.0', false, null)['latest']);
+    }
+
+    public function testADayOldListingStillRespectsCurrentAndMinimum(): void
+    {
+        self::assertNull($this->r->resolve('1.8.0', '1.8.0', '1.8.0', '1.0.0', false, 500.0)['latest']);
+        self::assertNull($this->r->resolve('1.8.0', '1.7.0', '1.7.0', '2.0.0', false, 500.0)['latest']);
+        // A device ahead of the listing is the confirmed case, not the unconfirmed one.
+        self::assertSame('store version confirmed by devices', $this->r->resolve('1.8.0', '1.8.1', '1.7.0', '1.0.0', false, 500.0)['reason']);
+    }
+
     public function testPlayVersionIsAdoptedWithoutADeviceReport(): void
     {
         // No Android device has been active in the report window.

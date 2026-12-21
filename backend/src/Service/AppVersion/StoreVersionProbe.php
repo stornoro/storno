@@ -29,6 +29,18 @@ class StoreVersionProbe
 
     public function iosVersion(): ?string
     {
+        return $this->iosListing()['version'] ?? null;
+    }
+
+    /**
+     * The version the App Store lists and when Apple released it
+     * (`currentVersionReleaseDate`), which says how long a version has been
+     * on offer without any device reporting it.
+     *
+     * @return array{version: string, releasedAt: ?\DateTimeImmutable}|null
+     */
+    public function iosListing(): ?array
+    {
         try {
             $response = $this->httpClient->request('GET', 'https://itunes.apple.com/lookup', [
                 'query' => ['bundleId' => $this->bundleId, 'country' => 'ro', '_' => (string) hrtime(true)],
@@ -39,8 +51,8 @@ class StoreVersionProbe
             $best = null;
             foreach ($data['results'] ?? [] as $result) {
                 $version = $result['version'] ?? null;
-                if (is_string($version) && preg_match('/^\d+\.\d+(?:\.\d+)?$/', $version) && ($best === null || version_compare($version, $best, '>'))) {
-                    $best = $version;
+                if (is_string($version) && preg_match('/^\d+\.\d+(?:\.\d+)?$/', $version) && ($best === null || version_compare($version, $best['version'], '>'))) {
+                    $best = ['version' => $version, 'releasedAt' => $this->parseDate($result['currentVersionReleaseDate'] ?? null)];
                 }
             }
 
@@ -48,6 +60,18 @@ class StoreVersionProbe
         } catch (\Throwable $e) {
             $this->logger->warning('iTunes lookup failed', ['error' => $e->getMessage()]);
 
+            return null;
+        }
+    }
+
+    private function parseDate(mixed $value): ?\DateTimeImmutable
+    {
+        if (!is_string($value) || $value === '') {
+            return null;
+        }
+        try {
+            return new \DateTimeImmutable($value);
+        } catch (\Throwable) {
             return null;
         }
     }
