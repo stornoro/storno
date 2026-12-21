@@ -1,91 +1,113 @@
 <template>
   <div class="space-y-4">
-    <!-- Summary bar -->
-    <div class="flex items-center justify-between p-3 rounded-lg bg-(--ui-bg-elevated)">
-      <div class="flex items-center gap-4 text-sm">
-        <span>{{ $t('invoices.amountPaid') }}: <strong>{{ formatMoney(invoice.amountPaid, invoice.currency) }}</strong></span>
-        <span class="text-(--ui-text-muted)">/</span>
-        <span>{{ $t('invoices.total') }}: <strong>{{ formatMoney(invoice.total, invoice.currency) }}</strong></span>
-      </div>
-      <div>
-        <UBadge v-if="Number(invoice.balance) === 0" color="success" variant="subtle">
-          {{ $t('documentStatus.paid') }}
-        </UBadge>
-        <UBadge v-else-if="Number(invoice.amountPaid) > 0" color="warning" variant="subtle">
-          {{ $t('invoices.balance') }}: {{ formatMoney(invoice.balance, invoice.currency) }}
-        </UBadge>
-        <UBadge v-else color="neutral" variant="subtle">
-          {{ $t('invoices.balance') }}: {{ formatMoney(invoice.balance, invoice.currency) }}
-        </UBadge>
-      </div>
-    </div>
-
-    <!-- Progress bar -->
-    <div v-if="Number(invoice.total) > 0" class="w-full bg-(--ui-bg-elevated) rounded-full h-2">
-      <div
-        class="h-2 rounded-full transition-all"
-        :class="progressPercent >= 100 ? 'bg-green-500' : 'bg-amber-500'"
-        :style="{ width: `${Math.min(progressPercent, 100)}%` }"
-      />
-    </div>
-
-    <!-- Payment list -->
-    <div v-if="payments.length" class="space-y-2">
-      <div
-        v-for="payment in payments"
-        :key="payment.id"
-        class="flex items-center justify-between p-3 rounded border border-(--ui-border)"
-      >
-        <div class="flex items-center gap-3">
-          <UIcon name="i-lucide-banknote" class="text-(--ui-text-muted)" />
-          <div>
-            <div class="font-medium text-sm">
-              {{ formatMoney(payment.amount, payment.currency) }}
-            </div>
-            <div class="text-xs text-(--ui-text-muted) flex items-center gap-2">
-              <span>{{ formatDate(payment.paymentDate) }}</span>
-              <UBadge variant="subtle" size="xs">{{ $t(`invoices.paymentMethods.${payment.paymentMethod}`) }}</UBadge>
-              <span v-if="payment.reference">{{ payment.reference }}</span>
-              <UBadge v-if="payment.receiptNumber" color="success" variant="subtle" size="xs" icon="i-lucide-receipt">
-                {{ $t('invoices.receipt.badge', { number: payment.receiptNumber, date: formatDate(payment.receiptDate!) }) }}
-              </UBadge>
-            </div>
-          </div>
+    <!-- How much of the invoice is paid, split by payment method -->
+    <section class="rounded-lg border border-default bg-default p-4">
+      <div class="flex flex-wrap justify-between gap-3">
+        <div>
+          <div class="text-xs text-muted">{{ $t('invoices.detail.payments.paidSoFar') }}</div>
+          <div class="text-xl font-bold tabular-nums" :class="Number(invoice.amountPaid) > 0 ? 'text-success' : 'text-highlighted'">{{ formatMoney(invoice.amountPaid, invoice.currency) }}</div>
         </div>
-        <div class="flex items-center gap-1">
-          <UButton
-            v-if="payment.receiptNumber"
-            icon="i-lucide-file-down"
-            variant="ghost"
-            size="sm"
-            :loading="receiptPdfId === payment.id"
-            :title="$t('invoices.receipt.downloadPdf')"
-            @click="downloadReceipt(payment)"
-          />
-          <UButton
-            v-else-if="payment.paymentMethod === 'cash' && invoice.direction === 'outgoing' && props.canDelete !== false"
-            icon="i-lucide-receipt"
-            variant="soft"
-            size="sm"
-            @click="openReceiptModal(payment)"
-          >
-            {{ $t('invoices.receipt.issue') }}
-          </UButton>
-        <UButton
-          v-if="props.canDelete !== false"
-          icon="i-lucide-trash-2"
-          color="error"
-          variant="ghost"
-          size="sm"
-          :loading="deletingId === payment.id"
-          @click="confirmDelete(payment)"
-        />
+        <div class="text-right">
+          <div class="text-xs text-muted">{{ $t('invoices.detail.payments.invoiceTotal') }}</div>
+          <div class="text-xl font-bold tabular-nums text-highlighted">{{ formatMoney(invoice.total, invoice.currency) }}</div>
         </div>
       </div>
-    </div>
-    <div v-else class="text-center py-4 text-(--ui-text-muted)">
-      {{ $t('invoices.noPayments') }}
-    </div>
+      <template v-if="Number(invoice.total) > 0">
+        <div
+          class="mt-3 flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-elevated"
+          role="img"
+          :aria-label="$t('invoices.detail.payments.progressLabel', { percent: Math.round(Math.min(progressPercent, 100)) })"
+        >
+          <div v-for="seg in methodSegments" :key="seg.method" :class="seg.barClass" :style="{ width: `${seg.percent}%` }" />
+          <div v-if="showPlainBar" class="bg-success" :style="{ width: `${Math.min(progressPercent, 100)}%` }" />
+        </div>
+        <div class="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+          <span v-for="seg in methodSegments" :key="seg.method" class="inline-flex items-center gap-1.5">
+            <span class="size-2 rounded-sm" :class="seg.barClass" />
+            {{ $t(`invoices.paymentMethods.${seg.method}`) }}, <span class="tabular-nums">{{ formatMoney(seg.amount, invoice.currency) }}</span>
+          </span>
+          <span v-if="Number(invoice.balance) > 0" class="inline-flex items-center gap-1.5">
+            <span class="size-2 rounded-sm bg-(--ui-border-accented)" />
+            {{ $t('invoices.balance') }}, <span class="tabular-nums">{{ formatMoney(invoice.balance, invoice.currency) }}</span>
+          </span>
+        </div>
+      </template>
+    </section>
+
+    <!-- Payments -->
+    <section class="overflow-hidden rounded-lg border border-default bg-default">
+      <header class="flex items-center justify-between gap-3 border-b border-default px-4 py-3">
+        <h3 class="text-sm font-semibold text-highlighted">{{ $t('invoices.detail.payments.recorded') }}</h3>
+        <slot name="actions" />
+      </header>
+      <div v-if="payments.length" class="overflow-x-auto">
+        <table class="w-full min-w-[680px] text-sm">
+          <thead class="bg-muted text-xs text-muted">
+            <tr>
+              <th scope="col" class="px-4 py-2.5 text-left font-semibold">{{ $t('common.date') }}</th>
+              <th scope="col" class="px-4 py-2.5 text-right font-semibold">{{ $t('invoices.paymentAmount') }}</th>
+              <th scope="col" class="px-4 py-2.5 text-left font-semibold">{{ $t('invoices.paymentMethod') }}</th>
+              <th scope="col" class="px-4 py-2.5 text-left font-semibold">{{ $t('invoices.paymentReference') }}</th>
+              <th scope="col" class="px-4 py-2.5 text-left font-semibold">{{ $t('invoices.detail.payments.receipt') }}</th>
+              <th scope="col" class="px-4 py-2.5 text-right font-semibold">{{ $t('common.actions') }}</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-(--ui-border)">
+            <tr v-for="payment in payments" :key="payment.id" class="align-middle">
+              <td class="px-4 py-3 tabular-nums whitespace-nowrap">{{ formatDate(payment.paymentDate) }}</td>
+              <td class="px-4 py-3 text-right font-semibold tabular-nums text-highlighted whitespace-nowrap">{{ formatMoney(payment.amount, payment.currency) }}</td>
+              <td class="px-4 py-3">
+                <UBadge color="neutral" variant="subtle">{{ $t(`invoices.paymentMethods.${payment.paymentMethod}`) }}</UBadge>
+              </td>
+              <td class="px-4 py-3">{{ payment.reference || '-' }}</td>
+              <td class="px-4 py-3">
+                <UBadge v-if="payment.receiptNumber" color="success" variant="subtle" icon="i-lucide-receipt">
+                  {{ $t('invoices.receipt.badge', { number: payment.receiptNumber, date: formatDate(payment.receiptDate!) }) }}
+                </UBadge>
+                <UButton
+                  v-else-if="payment.paymentMethod === 'cash' && invoice.direction === 'outgoing' && props.canDelete !== false"
+                  icon="i-lucide-receipt"
+                  variant="soft"
+                  size="xs"
+                  @click="openReceiptModal(payment)"
+                >
+                  {{ $t('invoices.receipt.issue') }}
+                </UButton>
+                <span v-else class="text-muted">-</span>
+              </td>
+              <td class="px-4 py-3">
+                <div class="flex justify-end gap-1">
+                  <UButton
+                    v-if="payment.receiptNumber"
+                    icon="i-lucide-file-down"
+                    variant="ghost"
+                    color="neutral"
+                    size="sm"
+                    :loading="receiptPdfId === payment.id"
+                    :aria-label="$t('invoices.receipt.downloadPdf')"
+                    :title="$t('invoices.receipt.downloadPdf')"
+                    @click="downloadReceipt(payment)"
+                  />
+                  <UButton
+                    v-if="props.canDelete !== false"
+                    icon="i-lucide-trash-2"
+                    color="error"
+                    variant="ghost"
+                    size="sm"
+                    :loading="deletingId === payment.id"
+                    :aria-label="$t('common.delete')"
+                    @click="confirmDelete(payment)"
+                  />
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div v-else class="py-8 text-center text-sm text-muted">
+        {{ $t('invoices.noPayments') }}
+      </div>
+    </section>
 
     <!-- Issue receipt (chitanță) modal -->
     <UModal v-model:open="receiptModalOpen" :title="$t('invoices.receipt.issueTitle')">
@@ -229,6 +251,29 @@ const progressPercent = computed(() => {
   if (total === 0) return 0
   return (Number(props.invoice.amountPaid) / total) * 100
 })
+
+// One segment of the bar per payment method, widest first. The shade steps down so neighbours differ.
+const SEGMENT_CLASSES = ['bg-success', 'bg-success/70', 'bg-success/50', 'bg-success/35']
+const methodSegments = computed(() => {
+  const total = Number(props.invoice.total)
+  if (total <= 0) return []
+  const byMethod = new Map<string, number>()
+  for (const p of props.payments) {
+    byMethod.set(p.paymentMethod, (byMethod.get(p.paymentMethod) ?? 0) + Number(p.amount))
+  }
+  return [...byMethod.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([method, amount], i) => ({
+      method,
+      amount,
+      percent: Math.min(100, (amount / total) * 100),
+      barClass: SEGMENT_CLASSES[Math.min(i, SEGMENT_CLASSES.length - 1)],
+    }))
+})
+
+// An invoice can be marked paid with no payment rows behind it (imports, older data). The bar
+// then shows the paid share in one piece, with no legend by method.
+const showPlainBar = computed(() => !methodSegments.value.length && Number(props.invoice.amountPaid) > 0)
 
 function confirmDelete(payment: Payment) {
   paymentToDelete.value = payment

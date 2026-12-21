@@ -1,11 +1,13 @@
 <script setup lang="ts">
 const open = defineModel<boolean>('open', { default: false })
 
-const props = withDefaults(defineProps<{
+type Color = 'error' | 'warning' | 'primary' | 'success' | 'neutral'
+
+withDefaults(defineProps<{
   title: string
   description?: string
   icon?: string
-  color?: 'error' | 'warning' | 'primary' | 'success' | 'neutral'
+  color?: Color
   confirmLabel?: string
   cancelLabel?: string
   loading?: boolean
@@ -17,29 +19,36 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ confirm: [] }>()
 
 const { t: $t } = useI18n()
+
+// The tinted tile behind the icon says how serious the action is before the text is read.
+const tileClass: Record<Color, string> = {
+  error: 'bg-error/10 text-error',
+  warning: 'bg-warning/10 text-warning',
+  primary: 'bg-primary/10 text-primary',
+  success: 'bg-success/10 text-success',
+  neutral: 'bg-elevated text-muted',
+}
 </script>
 
 <template>
-  <UModal v-model:open="open">
+  <UModal v-model:open="open" :ui="{ footer: 'bg-muted/60' }">
     <template #header>
-      <div class="flex items-center gap-2">
-        <UIcon :name="icon" class="size-5 shrink-0" :class="{
-          'text-red-500': color === 'error',
-          'text-amber-500': color === 'warning',
-          'text-(--ui-primary)': color === 'primary',
-          'text-green-500': color === 'success',
-          'text-(--ui-text-muted)': color === 'neutral',
-        }" />
-        <h3 class="font-semibold">{{ title }}</h3>
+      <div class="flex items-center gap-3 min-w-0">
+        <span class="flex size-9 shrink-0 items-center justify-center rounded-lg" :class="tileClass[color]">
+          <UIcon :name="icon" class="size-5" />
+        </span>
+        <h3 class="font-semibold text-highlighted truncate">{{ title }}</h3>
       </div>
     </template>
     <template #body>
-      <p v-if="description" class="text-sm text-(--ui-text-muted) whitespace-pre-line">{{ description }}</p>
-      <slot />
+      <div class="space-y-3">
+        <p v-if="description" class="text-sm text-muted whitespace-pre-line">{{ description }}</p>
+        <slot />
+      </div>
     </template>
     <template #footer>
-      <div class="flex justify-end gap-2">
-        <UButton variant="ghost" @click="open = false">
+      <div class="flex w-full justify-end gap-2">
+        <UButton variant="ghost" color="neutral" @click="open = false">
           {{ cancelLabel || $t('common.cancel') }}
         </UButton>
         <UButton :color="color" :loading="loading" @click="emit('confirm')">

@@ -11,20 +11,22 @@
     <template #body>
       <div v-if="invoice" class="space-y-6">
 
-        <!-- Header: title row + action row -->
-        <div class="flex flex-col gap-3">
-          <!-- Title row -->
-          <div class="flex items-center gap-3 min-w-0">
-            <UButton icon="i-lucide-arrow-left" variant="ghost" to="/invoices" class="shrink-0" />
-            <h1 class="text-2xl font-bold truncate">
-              <span v-if="invoice.invoiceTypeCode" class="text-sm font-bold text-primary tabular-nums mr-1.5">{{ invoiceTypeCodeShort[invoice.invoiceTypeCode] || '' }}</span>{{ invoice.number }}
-            </h1>
+        <!-- Header: breadcrumb, title with states, actions, figures -->
+        <div class="flex flex-col gap-4">
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex min-w-0 items-center gap-2 text-sm text-muted">
+              <UButton icon="i-lucide-arrow-left" variant="outline" color="neutral" size="sm" to="/invoices" :aria-label="$t('common.back')" class="shrink-0" />
+              <NuxtLink to="/invoices" class="hover:text-highlighted">{{ $t('invoices.title') }}</NuxtLink>
+              <span class="text-dimmed">/</span>
+              <span class="truncate font-semibold text-highlighted">{{ invoice.number }}</span>
+            </div>
             <!-- Prev / Next navigation -->
-            <div v-if="adjacentInvoices.prev || adjacentInvoices.next" class="flex items-center gap-0.5 shrink-0 ml-auto">
+            <div v-if="adjacentInvoices.prev || adjacentInvoices.next" class="flex shrink-0 items-center gap-0.5">
               <UTooltip :text="adjacentInvoices.prev ? adjacentInvoices.prev.number : $t('invoices.noPrevious')">
                 <UButton
                   icon="i-lucide-chevron-left"
                   variant="ghost"
+                  color="neutral"
                   size="sm"
                   :disabled="!adjacentInvoices.prev"
                   :to="adjacentInvoices.prev ? `/invoices/${adjacentInvoices.prev.id}` : undefined"
@@ -34,127 +36,150 @@
                 <UButton
                   icon="i-lucide-chevron-right"
                   variant="ghost"
+                  color="neutral"
                   size="sm"
                   :disabled="!adjacentInvoices.next"
                   :to="adjacentInvoices.next ? `/invoices/${adjacentInvoices.next.id}` : undefined"
                 />
               </UTooltip>
             </div>
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <UBadge :color="directionColor(invoice.direction)" variant="subtle">
-                {{ invoice.direction === 'incoming' ? $t('common.incoming') : $t('common.outgoing') }}
-              </UBadge>
-              <UBadge :color="statusColor(invoice.status)" variant="subtle">
-                {{ $t(`documentStatus.${invoice.status}`) }}
-              </UBadge>
-              <UBadge v-if="invoice.paidAt" color="success" variant="subtle">
-                {{ $t('documentStatus.paid') }}
-              </UBadge>
-              <UBadge v-else-if="!invoice.paidAt && Number(invoice.amountPaid) > 0" color="warning" variant="subtle">
-                {{ $t('documentStatus.partially_paid') }}
-              </UBadge>
-              <UBadge v-if="isOverdue" color="error" variant="subtle">
-                {{ $t('documentStatus.overdue') }}
-              </UBadge>
-              <UBadge v-if="invoice.isDuplicate" color="warning" variant="subtle">
-                {{ $t('invoices.isDuplicate') }}
-              </UBadge>
-              <UBadge v-if="invoice.isLateSubmission" color="error" variant="subtle">
-                {{ $t('invoices.isLateSubmission') }}
-              </UBadge>
-              <UBadge v-if="invoice.cancelledAt && invoice.status !== 'cancelled'" color="error" variant="subtle">
-                {{ $t('documentStatus.cancelled') }}
-              </UBadge>
+          </div>
+
+          <div class="flex flex-wrap items-start justify-between gap-4">
+            <div class="min-w-0 space-y-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <h1 class="mr-1 truncate text-2xl font-bold tracking-tight text-highlighted">
+                  <span v-if="invoice.invoiceTypeCode" class="text-sm font-bold text-primary tabular-nums mr-1.5">{{ invoiceTypeCodeShort[invoice.invoiceTypeCode] || '' }}</span>{{ invoice.number }}
+                </h1>
+                <UBadge :color="directionColor(invoice.direction)" variant="subtle">
+                  {{ invoice.direction === 'incoming' ? $t('common.incoming') : $t('common.outgoing') }}
+                </UBadge>
+                <UBadge :color="statusColor(invoice.status)" variant="subtle">
+                  {{ $t(`documentStatus.${invoice.status}`) }}
+                </UBadge>
+                <UBadge v-if="invoice.paidAt" color="success" variant="subtle">
+                  {{ $t('documentStatus.paid') }}
+                </UBadge>
+                <UBadge v-else-if="!invoice.paidAt && Number(invoice.amountPaid) > 0" color="warning" variant="subtle">
+                  {{ $t('documentStatus.partially_paid') }}
+                </UBadge>
+                <UBadge v-if="isOverdue" color="error" variant="subtle">
+                  {{ $t('documentStatus.overdue') }}
+                </UBadge>
+                <UBadge v-if="invoice.isDuplicate" color="warning" variant="subtle">
+                  {{ $t('invoices.isDuplicate') }}
+                </UBadge>
+                <UBadge v-if="invoice.isLateSubmission" color="error" variant="subtle">
+                  {{ $t('invoices.isLateSubmission') }}
+                </UBadge>
+                <UBadge v-if="invoice.cancelledAt && invoice.status !== 'cancelled'" color="error" variant="subtle">
+                  {{ $t('documentStatus.cancelled') }}
+                </UBadge>
+              </div>
+              <p class="text-sm text-muted">
+                <template v-if="invoice.direction === 'incoming'">
+                  {{ $t('invoices.detail.from') }}
+                  <NuxtLink v-if="invoice.supplier" :to="`/suppliers/${invoice.supplier.id}`" class="font-semibold text-(--ui-primary) hover:underline">{{ invoice.senderName }}</NuxtLink>
+                  <span v-else class="font-semibold text-highlighted">{{ invoice.senderName || '-' }}</span>
+                </template>
+                <template v-else>
+                  {{ $t('invoices.detail.to') }}
+                  <NuxtLink v-if="invoice.client" :to="`/clients/${invoice.client.id}`" class="font-semibold text-(--ui-primary) hover:underline">{{ invoice.receiverName }}</NuxtLink>
+                  <span v-else class="font-semibold text-highlighted">{{ invoice.receiverName || '-' }}</span>
+                </template>
+                · {{ $t('invoices.detail.issuedOn', { date: formatDate(invoice.issueDate) }) }}
+              </p>
+            </div>
+
+            <!-- Actions -->
+            <div class="flex flex-wrap items-center gap-2">
+              <!-- Primary CTA -->
+              <UButton v-if="invoice.status === 'draft'" icon="i-lucide-file-check" color="primary" :loading="issuing" @click="issueModalOpen = true">
+                {{ $t('invoices.issue') }}
+              </UButton>
+              <UButton
+                v-else-if="isRoClient && invoice.status !== 'cancelled' && invoice.status !== 'sent_to_provider' && (!invoice.anafUploadId || invoice.status === 'rejected')"
+                icon="i-lucide-send"
+                color="primary"
+                :loading="submitting"
+                @click="submitModalOpen = true"
+              >
+                {{ $t('invoices.submitToAnaf') }}
+              </UButton>
+
+              <!-- Payment: the main action once the invoice is with ANAF, a quieter one before that -->
+              <UButton
+                v-if="canRecordPayment"
+                icon="i-lucide-banknote"
+                color="primary"
+                :variant="invoice.status === 'draft' || (isRoClient && invoice.status !== 'sent_to_provider' && (!invoice.anafUploadId || invoice.status === 'rejected')) ? 'soft' : 'solid'"
+                @click="paymentModalOpen = true"
+              >
+                {{ $t('invoices.recordPayment') }}
+              </UButton>
+              <UButton
+                v-else-if="invoice.status !== 'draft' && invoice.status !== 'cancelled' && invoice.paidAt && Number(invoice.total) >= 0"
+                icon="i-lucide-circle-check"
+                color="success"
+                variant="soft"
+                :loading="updatingPayment"
+                @click="markUnpaidModalOpen = true"
+              >
+                {{ $t('invoices.markUnpaid') }}
+              </UButton>
+
+              <!-- Documents dropdown -->
+              <UDropdownMenu :items="downloadMenuItems">
+                <UButton icon="i-lucide-file-down" variant="outline" color="neutral" :loading="viewingPdf || downloadingPdf">
+                  {{ $t('invoices.documents') }}
+                  <UIcon name="i-lucide-chevron-down" class="size-3.5" />
+                </UButton>
+              </UDropdownMenu>
+
+              <div class="hidden h-6 w-px bg-(--ui-border) sm:block" />
+
+              <!-- Share Link -->
+              <UTooltip v-if="canContactClient" :text="$t('invoices.copyShareLink')">
+                <UButton
+                  :icon="paymentLinkCopied ? 'i-lucide-check' : 'i-lucide-link'"
+                  :color="paymentLinkCopied ? 'success' : 'neutral'"
+                  variant="outline"
+                  :loading="creatingPaymentLink"
+                  :aria-label="$t('invoices.copyShareLink')"
+                  @click="copyPaymentLink"
+                />
+              </UTooltip>
+
+              <!-- Email (outgoing, not draft/cancelled) -->
+              <UTooltip v-if="canContactClient" :text="$t('invoices.sendEmail')">
+                <UButton icon="i-lucide-mail" variant="outline" color="neutral" :aria-label="$t('invoices.sendEmail')" @click="emailModalOpen = true" />
+              </UTooltip>
+
+              <!-- Message to the issuer through SPV (received e-Factura with an upload index) -->
+              <UTooltip v-if="invoice.direction === 'incoming' && invoice.anafUploadId" :text="$t('invoices.issuerMessage.button')">
+                <UButton icon="i-lucide-message-square-reply" variant="outline" color="neutral" :aria-label="$t('invoices.issuerMessage.button')" @click="openIssuerMessage" />
+              </UTooltip>
+
+              <!-- Verify signature -->
+              <UTooltip v-if="invoice.anafMessageId" :text="signatureLabel">
+                <UButton
+                  :icon="signatureIcon"
+                  :color="signatureColor"
+                  :variant="signatureResult ? 'subtle' : 'outline'"
+                  :loading="verifyingSignature"
+                  :aria-label="signatureLabel"
+                  @click="verifySignature"
+                />
+              </UTooltip>
+
+              <!-- More actions dropdown -->
+              <UDropdownMenu :items="moreActionsItems">
+                <UButton icon="i-lucide-ellipsis" variant="outline" color="neutral" :aria-label="$t('common.actions')" />
+              </UDropdownMenu>
             </div>
           </div>
 
-          <!-- Actions row -->
-          <div class="flex items-center gap-2 flex-wrap">
-            <!-- Primary CTA -->
-            <UButton v-if="invoice.status === 'draft'" icon="i-lucide-file-check" color="primary" :loading="issuing" @click="issueModalOpen = true">
-              {{ $t('invoices.issue') }}
-            </UButton>
-            <UButton
-              v-else-if="isRoClient && invoice.status !== 'cancelled' && invoice.status !== 'sent_to_provider' && (!invoice.anafUploadId || invoice.status === 'rejected')"
-              icon="i-lucide-send"
-              color="primary"
-              :loading="submitting"
-              @click="submitModalOpen = true"
-            >
-              {{ $t('invoices.submitToAnaf') }}
-            </UButton>
-
-            <!-- Payment -->
-            <UButton
-              v-if="invoice.status !== 'draft' && invoice.status !== 'cancelled' && !invoice.paidAt && Number(invoice.total) >= 0"
-              icon="i-lucide-banknote"
-              color="primary"
-              variant="soft"
-              @click="paymentModalOpen = true"
-            >
-              {{ $t('invoices.recordPayment') }}
-            </UButton>
-            <UButton
-              v-else-if="invoice.status !== 'draft' && invoice.status !== 'cancelled' && invoice.paidAt && Number(invoice.total) >= 0"
-              icon="i-lucide-circle-check"
-              color="success"
-              variant="soft"
-              :loading="updatingPayment"
-              @click="markUnpaidModalOpen = true"
-            >
-              {{ $t('invoices.markUnpaid') }}
-            </UButton>
-
-            <!-- Separator -->
-            <div class="w-px h-6 bg-(--ui-border) hidden sm:block" />
-
-            <!-- Documents dropdown -->
-            <UDropdownMenu :items="downloadMenuItems">
-              <UButton icon="i-lucide-file-down" variant="outline" :loading="viewingPdf || downloadingPdf">
-                {{ $t('invoices.documents') }}
-                <UIcon name="i-lucide-chevron-down" class="size-3.5" />
-              </UButton>
-            </UDropdownMenu>
-
-            <!-- Share Link -->
-            <UTooltip v-if="invoice.direction === 'outgoing' && !['draft', 'cancelled'].includes(invoice.status)" :text="$t('invoices.copyShareLink')">
-              <UButton
-                icon="i-lucide-link"
-                :color="paymentLinkCopied ? 'success' : 'neutral'"
-                variant="outline"
-                :loading="creatingPaymentLink"
-                @click="copyPaymentLink"
-              >
-                <UIcon v-if="paymentLinkCopied" name="i-lucide-check" class="size-4" />
-              </UButton>
-            </UTooltip>
-
-            <!-- Email (outgoing, not draft/cancelled) -->
-            <UTooltip v-if="invoice.direction === 'outgoing' && !['draft', 'cancelled'].includes(invoice.status)" :text="$t('invoices.sendEmail')">
-              <UButton icon="i-lucide-mail" variant="outline" @click="emailModalOpen = true" />
-            </UTooltip>
-
-            <!-- Message to the issuer through SPV (received e-Factura with an upload index) -->
-            <UTooltip v-if="invoice.direction === 'incoming' && invoice.anafUploadId" :text="$t('invoices.issuerMessage.button')">
-              <UButton icon="i-lucide-message-square-reply" variant="outline" @click="openIssuerMessage" />
-            </UTooltip>
-
-            <!-- Verify signature -->
-            <UTooltip v-if="invoice.anafMessageId" :text="signatureLabel">
-              <UButton
-                :icon="signatureIcon"
-                :color="signatureColor"
-                :variant="signatureResult ? 'subtle' : 'outline'"
-                :loading="verifyingSignature"
-                @click="verifySignature"
-              />
-            </UTooltip>
-
-            <!-- More actions dropdown -->
-            <UDropdownMenu :items="moreActionsItems">
-              <UButton icon="i-lucide-ellipsis" variant="outline" />
-            </UDropdownMenu>
-          </div>
+          <SharedStatStrip :items="summaryItems" />
         </div>
 
         <!-- Non-editable banner -->
@@ -281,266 +306,152 @@
           </div>
         </div>
 
-        <UTabs :items="tabs" v-model="activeTab">
+        <UTabs v-model="activeTab" :items="tabs" variant="link" :ui="{ list: 'overflow-x-auto' }">
           <template #details>
-            <div class="space-y-6 mt-4">
+            <div class="mt-4 grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
+              <div class="min-w-0 space-y-4">
 
-              <!-- Seller / Buyer -->
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <!-- Seller -->
-                <div class="rounded-lg border border-(--ui-border) p-4">
-                  <div class="flex items-center justify-between mb-3">
-                    <h3 class="text-sm font-semibold text-(--ui-text-muted) flex items-center gap-1.5"><UIcon name="i-lucide-building-2" class="size-3.5" />{{ $t('invoices.seller') }}</h3>
-                    <UButton v-if="invoice.supplier" variant="ghost" size="xs" :to="`/suppliers/${invoice.supplier.id}`">
-                      {{ $t('common.view') }}
-                    </UButton>
+                <!-- Seller / Buyer -->
+                <section class="grid grid-cols-1 overflow-hidden rounded-lg border border-default bg-default md:grid-cols-2 md:divide-x md:divide-(--ui-border) max-md:divide-y max-md:divide-(--ui-border)">
+                  <div class="p-4">
+                    <div class="mb-1.5 flex items-center justify-between gap-2">
+                      <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">{{ $t('invoices.seller') }}</h3>
+                      <UButton v-if="invoice.supplier" variant="link" size="xs" class="p-0" :to="`/suppliers/${invoice.supplier.id}`">
+                        {{ $t('common.view') }}
+                      </UButton>
+                    </div>
+                    <div class="mb-1.5 text-base font-bold text-highlighted">{{ invoice.senderName || '-' }}</div>
+                    <dl class="text-sm">
+                      <div v-for="row in sellerRows" :key="row.label" class="flex justify-between gap-4 py-1">
+                        <dt class="shrink-0 text-muted">{{ row.label }}</dt>
+                        <dd class="min-w-0 break-words text-right font-medium text-highlighted" :class="row.mono ? 'font-mono text-xs' : ''">{{ row.value }}</dd>
+                      </div>
+                    </dl>
                   </div>
-                  <dl class="space-y-2 text-sm">
-                    <div>
-                      <dt class="text-xs text-(--ui-text-muted)">{{ $t('common.name') }}</dt>
-                      <dd class="font-medium mt-0.5">{{ invoice.senderName || '-' }}</dd>
+                  <div class="p-4">
+                    <div class="mb-1.5 flex items-center justify-between gap-2">
+                      <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">{{ $t('invoices.buyer') }}</h3>
+                      <UButton v-if="invoice.client" variant="link" size="xs" class="p-0" :to="`/clients/${invoice.client.id}`">
+                        {{ $t('common.view') }}
+                      </UButton>
                     </div>
-                    <div>
-                      <dt class="text-xs text-(--ui-text-muted)">CIF</dt>
-                      <dd class="font-medium mt-0.5">{{ formatCif(invoice.senderCif || invoice.supplier?.cif || invoice.supplier?.registrationNumber, invoice.direction === 'outgoing' ? companyStore.currentCompany?.vatPayer : invoice.supplier?.isVatPayer) || '-' }}</dd>
+                    <div class="mb-1.5 text-base font-bold text-highlighted">{{ invoice.receiverName || '-' }}</div>
+                    <dl class="text-sm">
+                      <div v-for="row in buyerRows" :key="row.label" class="flex justify-between gap-4 py-1">
+                        <dt class="shrink-0 text-muted">{{ row.label }}</dt>
+                        <dd class="min-w-0 break-words text-right font-medium text-highlighted" :class="row.mono ? 'font-mono text-xs' : ''">{{ row.value }}</dd>
+                      </div>
+                    </dl>
+                  </div>
+                </section>
+
+                <!-- Cancellation info -->
+                <section v-if="invoice.cancelledAt" class="rounded-lg border border-error/25 bg-default p-4">
+                  <h3 class="mb-2 flex items-center gap-1.5 text-sm font-semibold text-error"><UIcon name="i-lucide-ban" class="size-3.5" />{{ $t('invoices.cancelledAt') }}</h3>
+                  <dl class="text-sm">
+                    <div class="flex justify-between gap-4 py-1">
+                      <dt class="text-muted">{{ $t('common.date') }}</dt>
+                      <dd class="font-medium text-highlighted">{{ formatDate(invoice.cancelledAt) }}</dd>
                     </div>
-                    <template v-if="invoice.supplier && invoice.direction === 'incoming'">
-                      <div v-if="invoice.supplier.registrationNumber">
-                        <dt class="text-xs text-(--ui-text-muted)">{{ $t('clients.registrationNumber') }}</dt>
-                        <dd class="font-medium mt-0.5">{{ invoice.supplier.registrationNumber }}</dd>
-                      </div>
-                      <div v-if="invoice.supplier.address">
-                        <dt class="text-xs text-(--ui-text-muted)">{{ $t('common.address') }}</dt>
-                        <dd class="font-medium mt-0.5">{{ invoice.supplier.address }}</dd>
-                      </div>
-                      <div v-if="invoice.supplier.city || invoice.supplier.county">
-                        <dt class="text-xs text-(--ui-text-muted)">{{ $t('common.city') }}</dt>
-                        <dd class="font-medium mt-0.5">{{ [invoice.supplier.city, invoice.supplier.county].filter(Boolean).join(', ') }}</dd>
-                      </div>
-                      <div v-if="invoice.supplier.email">
-                        <dt class="text-xs text-(--ui-text-muted)">{{ $t('common.email') }}</dt>
-                        <dd class="font-medium mt-0.5">{{ invoice.supplier.email }}</dd>
-                      </div>
-                      <div v-if="invoice.supplier.phone">
-                        <dt class="text-xs text-(--ui-text-muted)">{{ $t('common.phone') }}</dt>
-                        <dd class="font-medium mt-0.5">{{ invoice.supplier.phone }}</dd>
-                      </div>
-                      <div v-if="invoice.supplier.bankAccount">
-                        <dt class="text-xs text-(--ui-text-muted)">{{ $t('clients.bankAccount') }}</dt>
-                        <dd class="font-medium mt-0.5 font-mono text-xs">{{ invoice.supplier.bankAccount }}</dd>
-                      </div>
-                      <div v-if="invoice.supplier.bankName">
-                        <dt class="text-xs text-(--ui-text-muted)">{{ $t('clients.bankName') }}</dt>
-                        <dd class="font-medium mt-0.5">{{ invoice.supplier.bankName }}</dd>
-                      </div>
-                    </template>
+                    <div v-if="invoice.cancellationReason" class="flex justify-between gap-4 py-1">
+                      <dt class="shrink-0 text-muted">{{ $t('invoices.cancellationReason') }}</dt>
+                      <dd class="min-w-0 break-words text-right font-medium text-highlighted">{{ invoice.cancellationReason }}</dd>
+                    </div>
                   </dl>
-                </div>
+                </section>
 
-                <!-- Buyer -->
-                <div class="rounded-lg border border-(--ui-border) p-4">
-                  <div class="flex items-center justify-between mb-3">
-                    <h3 class="text-sm font-semibold text-(--ui-text-muted) flex items-center gap-1.5"><UIcon name="i-lucide-user" class="size-3.5" />{{ $t('invoices.buyer') }}</h3>
-                    <UButton v-if="invoice.client" variant="ghost" size="xs" :to="`/clients/${invoice.client.id}`">
-                      {{ $t('common.view') }}
-                    </UButton>
-                  </div>
-                  <dl class="space-y-2 text-sm">
-                    <div>
-                      <dt class="text-xs text-(--ui-text-muted)">{{ $t('common.name') }}</dt>
-                      <dd class="font-medium mt-0.5">{{ invoice.receiverName || '-' }}</dd>
-                    </div>
-                    <div>
-                      <dt class="text-xs text-(--ui-text-muted)">CIF</dt>
-                      <dd class="font-medium mt-0.5">{{ formatCif(invoice.receiverCif || invoice.buyerSnapshot?.cui || invoice.buyerSnapshot?.registrationNumber, invoice.buyerSnapshot ? invoice.buyerSnapshot.isVatPayer : (invoice.direction === 'outgoing' ? invoice.client?.isVatPayer : companyStore.currentCompany?.vatPayer)) || '-' }}</dd>
-                    </div>
-                    <template v-if="invoice.buyerSnapshot || (invoice.client && invoice.direction === 'outgoing')">
-                      <div v-if="invoice.buyerSnapshot ? invoice.buyerSnapshot.registrationNumber : invoice.client?.registrationNumber">
-                        <dt class="text-xs text-(--ui-text-muted)">{{ $t('clients.registrationNumber') }}</dt>
-                        <dd class="font-medium mt-0.5">{{ invoice.buyerSnapshot ? invoice.buyerSnapshot.registrationNumber : invoice.client?.registrationNumber }}</dd>
-                      </div>
-                      <div v-if="invoice.buyerSnapshot ? invoice.buyerSnapshot.address : invoice.client?.address">
-                        <dt class="text-xs text-(--ui-text-muted)">{{ $t('common.address') }}</dt>
-                        <dd class="font-medium mt-0.5">{{ invoice.buyerSnapshot ? invoice.buyerSnapshot.address : invoice.client?.address }}</dd>
-                      </div>
-                      <div v-if="(invoice.buyerSnapshot ? invoice.buyerSnapshot.city : invoice.client?.city) || (invoice.buyerSnapshot ? invoice.buyerSnapshot.county : invoice.client?.county)">
-                        <dt class="text-xs text-(--ui-text-muted)">{{ $t('common.city') }}</dt>
-                        <dd class="font-medium mt-0.5">{{ [invoice.buyerSnapshot ? invoice.buyerSnapshot.city : invoice.client?.city, invoice.buyerSnapshot ? invoice.buyerSnapshot.county : invoice.client?.county].filter(Boolean).join(', ') }}</dd>
-                      </div>
-                      <div v-if="invoice.buyerSnapshot ? invoice.buyerSnapshot.email : invoice.client?.email">
-                        <dt class="text-xs text-(--ui-text-muted)">{{ $t('common.email') }}</dt>
-                        <dd class="font-medium mt-0.5">{{ invoice.buyerSnapshot ? invoice.buyerSnapshot.email : invoice.client?.email }}</dd>
-                      </div>
-                      <div v-if="invoice.buyerSnapshot ? invoice.buyerSnapshot.phone : invoice.client?.phone">
-                        <dt class="text-xs text-(--ui-text-muted)">{{ $t('common.phone') }}</dt>
-                        <dd class="font-medium mt-0.5">{{ invoice.buyerSnapshot ? invoice.buyerSnapshot.phone : invoice.client?.phone }}</dd>
-                      </div>
-                      <div v-if="invoice.buyerSnapshot ? invoice.buyerSnapshot.bankAccount : invoice.client?.bankAccount">
-                        <dt class="text-xs text-(--ui-text-muted)">{{ $t('clients.bankAccount') }}</dt>
-                        <dd class="font-medium mt-0.5 font-mono text-xs">{{ invoice.buyerSnapshot ? invoice.buyerSnapshot.bankAccount : invoice.client?.bankAccount }}</dd>
-                      </div>
-                      <div v-if="invoice.buyerSnapshot ? invoice.buyerSnapshot.bankName : invoice.client?.bankName">
-                        <dt class="text-xs text-(--ui-text-muted)">{{ $t('clients.bankName') }}</dt>
-                        <dd class="font-medium mt-0.5">{{ invoice.buyerSnapshot ? invoice.buyerSnapshot.bankName : invoice.client?.bankName }}</dd>
-                      </div>
+                <!-- Invoice lines -->
+                <section class="overflow-hidden rounded-lg border border-default bg-default">
+                  <header class="flex items-center justify-between gap-3 border-b border-default px-4 py-3">
+                    <h3 class="text-sm font-semibold text-highlighted">{{ $t('invoices.lines') }}</h3>
+                    <span class="text-xs text-muted">{{ $t('invoices.detail.linesCount', { count: invoice.lines?.length || 0, currency: invoice.currency }) }}</span>
+                  </header>
+                  <UTable :data="invoice.lines || []" :columns="lineColumns">
+                    <template #unitOfMeasure-cell="{ row }">
+                      {{ unitLabel(String(row.original.unitOfMeasure ?? '')) }}
                     </template>
+                    <template #description-cell="{ row }">
+                      <NuxtLink v-if="row.original.productId" :to="`/products/${row.original.productId}`" class="font-medium text-(--ui-primary) hover:underline">
+                        {{ row.original.description }}
+                      </NuxtLink>
+                      <span v-else class="font-medium text-highlighted">{{ row.original.description }}</span>
+                    </template>
+                  </UTable>
+                  <div class="flex justify-end border-t border-default px-4 py-3">
+                    <dl class="min-w-56 space-y-1 text-sm">
+                      <div class="flex justify-between gap-8">
+                        <dt class="text-muted">{{ $t('invoices.subtotal') }}</dt>
+                        <dd class="tabular-nums font-semibold text-highlighted">{{ formatMoney(invoice.subtotal, invoice.currency) }}</dd>
+                      </div>
+                      <div class="flex justify-between gap-8">
+                        <dt class="text-muted">TVA</dt>
+                        <dd class="tabular-nums font-semibold text-highlighted">{{ formatMoney(invoice.vatTotal, invoice.currency) }}</dd>
+                      </div>
+                      <div class="mt-2 flex justify-between gap-8 border-t border-default pt-2 text-base font-bold text-highlighted">
+                        <dt>{{ $t('invoices.total') }}</dt>
+                        <dd class="tabular-nums">{{ formatMoney(invoice.total, invoice.currency) }}</dd>
+                      </div>
+                    </dl>
+                  </div>
+                </section>
+
+                <!-- Notes -->
+                <section v-if="invoice.notes" class="rounded-lg border border-default bg-default">
+                  <header class="border-b border-default px-4 py-3">
+                    <h3 class="text-sm font-semibold text-highlighted">{{ $t('common.notes') }}</h3>
+                  </header>
+                  <p class="whitespace-pre-line px-4 py-3 text-sm text-toned">{{ invoice.notes }}</p>
+                </section>
+
+                <div v-if="invoice?.id" class="empty:hidden">
+                  <InsightsInvoiceInsights :key="invoice.id" :invoice-id="invoice.id" />
+                </div>
+              </div>
+
+              <aside class="min-w-0 space-y-4">
+                <InvoicesDetailEfacturaCard
+                  v-if="showEfactura"
+                  :invoice="invoice"
+                  :events="events"
+                  :signature-result="signatureResult"
+                  :verifying="verifyingSignature"
+                  @verify="verifySignature"
+                />
+
+                <section class="rounded-lg border border-default bg-default">
+                  <header class="border-b border-default px-4 py-3">
+                    <h3 class="text-sm font-semibold text-highlighted">{{ $t('invoices.detail.documentDetails') }}</h3>
+                  </header>
+                  <dl class="px-4 py-2 text-sm">
+                    <div v-for="row in documentRows" :key="row.label" class="flex justify-between gap-4 py-1.5">
+                      <dt class="shrink-0 text-muted">{{ row.label }}</dt>
+                      <dd class="min-w-0 break-words text-right font-semibold" :class="row.tone || 'text-highlighted'">{{ row.value }}</dd>
+                    </div>
                   </dl>
-                </div>
-              </div>
+                </section>
 
-              <!-- Unified metadata grid -->
-              <dl class="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-4 text-sm">
-                <div>
-                  <dt class="text-xs text-(--ui-text-muted) flex items-center gap-1"><UIcon name="i-lucide-calendar" class="size-3" />{{ $t('invoices.issueDate') }}</dt>
-                  <dd class="font-medium mt-0.5">{{ formatDate(invoice.issueDate) }}</dd>
-                </div>
-                <div>
-                  <dt class="text-xs text-(--ui-text-muted) flex items-center gap-1"><UIcon name="i-lucide-calendar-clock" class="size-3" />{{ $t('invoices.dueDate') }}</dt>
-                  <dd class="font-medium mt-0.5">{{ formatDate(invoice.dueDate) || '-' }}</dd>
-                </div>
-                <div>
-                  <dt class="text-xs text-(--ui-text-muted) flex items-center gap-1"><UIcon name="i-lucide-coins" class="size-3" />{{ $t('invoices.currency') }}</dt>
-                  <dd class="font-medium mt-0.5">{{ invoice.currency }}</dd>
-                </div>
-                <div v-if="invoice.currency !== 'RON' && Number(invoice.exchangeRate) > 0">
-                  <dt class="text-xs text-(--ui-text-muted) flex items-center gap-1"><UIcon name="i-lucide-arrow-right-left" class="size-3" />{{ $t('invoices.exchangeRate') }}</dt>
-                  <dd class="font-medium mt-0.5">1 {{ invoice.currency }} = {{ invoice.exchangeRate }} RON</dd>
-                </div>
-                <div>
-                  <dt class="text-xs text-(--ui-text-muted) flex items-center gap-1"><UIcon name="i-lucide-wallet" class="size-3" />{{ $t('invoices.balance') }}</dt>
-                  <dd class="font-semibold mt-0.5 flex items-center gap-2" :class="Number(invoice.balance) > 0 ? 'text-amber-600' : 'text-green-600'">
-                    {{ formatMoney(invoice.balance, invoice.currency) }}
-                    <UButton
-                      v-if="Number(invoice.balance) > 0 && invoice.status !== 'draft' && invoice.status !== 'cancelled' && Number(invoice.total) >= 0"
-                      size="xs"
-                      variant="soft"
-                      color="success"
-                      icon="i-lucide-check"
-                      :loading="markingAsPaid"
-                      @click="quickMarkAsPaid"
-                    >
-                      {{ $t('invoices.markPaid') }}
-                    </UButton>
-                  </dd>
-                </div>
-                <div v-if="invoice.invoiceTypeCode">
-                  <dt class="text-xs text-(--ui-text-muted) flex items-center gap-1"><UIcon name="i-lucide-file-text" class="size-3" />{{ $t('invoices.invoiceTypeCode') }}</dt>
-                  <dd class="font-medium mt-0.5">{{ $t(`invoiceTypeCodes.${invoice.invoiceTypeCode}`) }}</dd>
-                </div>
-                <div v-if="Number(invoice.amountPaid) > 0">
-                  <dt class="text-xs text-(--ui-text-muted) flex items-center gap-1"><UIcon name="i-lucide-banknote" class="size-3" />{{ $t('invoices.amountPaid') }}</dt>
-                  <dd class="font-medium mt-0.5 text-green-600">{{ formatMoney(invoice.amountPaid, invoice.currency) }}</dd>
-                </div>
-                <div v-if="invoice.paidAt">
-                  <dt class="text-xs text-(--ui-text-muted) flex items-center gap-1"><UIcon name="i-lucide-calendar-check" class="size-3" />{{ $t('invoices.paidAt') }}</dt>
-                  <dd class="font-medium mt-0.5">{{ formatDate(invoice.paidAt) }}</dd>
-                </div>
-                <div v-if="invoice.paymentMethod">
-                  <dt class="text-xs text-(--ui-text-muted) flex items-center gap-1"><UIcon name="i-lucide-credit-card" class="size-3" />{{ $t('invoices.paymentMethod') }}</dt>
-                  <dd class="font-medium mt-0.5">{{ $t(`invoices.paymentMethods.${invoice.paymentMethod}`) }}</dd>
-                </div>
-                <div v-if="invoice.paymentTerms">
-                  <dt class="text-xs text-(--ui-text-muted) flex items-center gap-1"><UIcon name="i-lucide-clock" class="size-3" />{{ $t('invoices.paymentTerms') }}</dt>
-                  <dd class="font-medium mt-0.5">{{ invoice.paymentTerms }}</dd>
-                </div>
-                <div v-if="invoice.deliveryLocation">
-                  <dt class="text-xs text-(--ui-text-muted) flex items-center gap-1"><UIcon name="i-lucide-map-pin" class="size-3" />{{ $t('invoices.deliveryLocation') }}</dt>
-                  <dd class="font-medium mt-0.5">{{ invoice.deliveryLocation }}</dd>
-                </div>
-                <div v-if="invoice.projectReference">
-                  <dt class="text-xs text-(--ui-text-muted) flex items-center gap-1"><UIcon name="i-lucide-folder" class="size-3" />{{ $t('invoices.projectReference') }}</dt>
-                  <dd class="font-medium mt-0.5">{{ invoice.projectReference }}</dd>
-                </div>
-              </dl>
-
-              <!-- Cancellation info -->
-              <div v-if="invoice.cancelledAt" class="rounded-lg border border-red-200 dark:border-red-800 p-4">
-                <h3 class="text-sm font-semibold text-red-600 dark:text-red-400 mb-3 flex items-center gap-1.5"><UIcon name="i-lucide-ban" class="size-3.5" />{{ $t('invoices.cancelledAt') }}</h3>
-                <dl class="space-y-2 text-sm">
-                  <div>
-                    <dt class="text-xs text-(--ui-text-muted)">{{ $t('common.date') }}</dt>
-                    <dd class="font-medium mt-0.5">{{ formatDate(invoice.cancelledAt) }}</dd>
-                  </div>
-                  <div v-if="invoice.cancellationReason">
-                    <dt class="text-xs text-(--ui-text-muted)">{{ $t('invoices.cancellationReason') }}</dt>
-                    <dd class="font-medium mt-0.5">{{ invoice.cancellationReason }}</dd>
-                  </div>
-                </dl>
-              </div>
-
-              <USeparator />
-
-              <!-- Invoice lines -->
-              <div>
-                <h3 class="text-sm font-semibold text-(--ui-text-muted) mb-3 flex items-center gap-1.5"><UIcon name="i-lucide-list" class="size-3.5" />{{ $t('invoices.lines') }}</h3>
-                <UTable :data="invoice.lines || []" :columns="lineColumns">
-                  <template #unitOfMeasure-cell="{ row }">
-                    {{ unitLabel(String(row.original.unitOfMeasure ?? '')) }}
-                  </template>
-                  <template #description-cell="{ row }">
-                    <NuxtLink v-if="row.original.productId" :to="`/products/${row.original.productId}`" class="text-(--ui-primary) hover:underline">
-                      {{ row.original.description }}
-                    </NuxtLink>
-                    <span v-else>{{ row.original.description }}</span>
-                  </template>
-                </UTable>
-                <div class="flex justify-end mt-4 pt-4 border-t border-(--ui-border)">
-                  <div class="min-w-48 space-y-1">
-                    <div class="flex justify-between gap-8 text-sm text-(--ui-text-muted)">
-                      <span>{{ $t('invoices.subtotal') }}</span>
-                      <strong class="text-(--ui-text-highlighted)">{{ formatMoney(invoice.subtotal, invoice.currency) }}</strong>
-                    </div>
-                    <div class="flex justify-between gap-8 text-sm text-(--ui-text-muted)">
-                      <span>TVA</span>
-                      <strong class="text-(--ui-text-highlighted)">{{ formatMoney(invoice.vatTotal, invoice.currency) }}</strong>
-                    </div>
-                    <div class="flex justify-between gap-8 font-bold text-base pt-2 border-t border-(--ui-border) mt-2">
-                      <span>{{ $t('invoices.total') }}</span>
-                      <span>{{ formatMoney(invoice.total, invoice.currency) }}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Notes -->
-              <div v-if="invoice.notes">
-                <h3 class="text-sm font-semibold text-(--ui-text-muted) mb-2 flex items-center gap-1.5"><UIcon name="i-lucide-sticky-note" class="size-3.5" />{{ $t('common.notes') }}</h3>
-                <p class="text-sm bg-(--ui-bg-elevated) rounded-lg px-4 py-3 border border-(--ui-border)">{{ invoice.notes }}</p>
-              </div>
-
+                <SharedRelatedCard v-if="invoice" type="invoice" :id="invoice.id" />
+              </aside>
             </div>
-            <div v-if="invoice?.id" class="mt-4 empty:hidden">
-              <InsightsInvoiceInsights :key="invoice.id" :invoice-id="invoice.id" />
-            </div>
-            <SharedRelatedCard v-if="invoice" class="mt-4" type="invoice" :id="invoice.id" />
           </template>
 
           <template #xml>
-            <UCard class="mt-4">
-              <template #header>
-                <div class="flex items-center justify-between">
-                  <h3 class="font-semibold">XML</h3>
-                  <UButton
-                    v-if="xmlContent"
-                    :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'"
-                    variant="ghost"
-                    size="sm"
-                    @click="copyXml"
-                  >
-                    {{ copied ? $t('invoices.xmlCopied') : $t('invoices.xmlCopy') }}
-                  </UButton>
-                </div>
-              </template>
-              <pre
-                v-if="xmlContent"
-                class="text-xs overflow-auto max-h-[600px] bg-(--ui-bg-elevated) p-4 rounded font-mono leading-relaxed"
-                v-html="highlightedXml"
-              />
-              <div v-else-if="loadingXml" class="text-center py-8">
-                <UIcon name="i-lucide-loader-2" class="animate-spin h-6 w-6 mx-auto text-(--ui-text-muted)" />
-              </div>
-              <div v-else class="text-center py-8 text-(--ui-text-muted)">{{ $t('invoices.noXml') }}</div>
-            </UCard>
+            <InvoicesDetailXmlPanel
+              :xml="xmlContent"
+              :highlighted="highlightedXml"
+              :loading="loadingXml"
+              :copied="copied"
+              :validating="validating"
+              :validation-result="validationResult"
+              :has-signature="!!invoice.anafMessageId"
+              :can-download-signature="invoice.status === 'validated'"
+              :signature-result="signatureResult"
+              :verifying="verifyingSignature"
+              @copy="copyXml"
+              @download="downloadXml"
+              @download-signature="downloadSignature"
+              @verify="verifySignature"
+            />
           </template>
 
           <template #events>
@@ -615,84 +526,81 @@
           </template>
 
           <template #webhooks>
-            <UCard class="mt-4">
-              <div v-if="loadingWebhooks" class="text-center py-8">
-                <UIcon name="i-lucide-loader-2" class="animate-spin h-6 w-6 mx-auto text-(--ui-text-muted)" />
-              </div>
-              <div v-else-if="webhookDeliveries.length" class="space-y-2">
-                <div
-                  v-for="d in webhookDeliveries"
-                  :key="d.id"
-                  class="flex items-start gap-3 rounded-lg border border-(--ui-border) px-3 py-2.5"
-                >
-                  <div class="shrink-0 mt-1">
-                    <UIcon
-                      :name="d.status === 'success' ? 'i-lucide-check-circle' : d.status === 'failed' ? 'i-lucide-x-circle' : d.status === 'retrying' ? 'i-lucide-rotate-cw' : 'i-lucide-clock'"
-                      class="size-4"
-                      :class="{
-                        'text-green-500': d.status === 'success',
-                        'text-red-500': d.status === 'failed',
-                        'text-amber-500': d.status === 'retrying',
-                        'text-(--ui-text-muted)': d.status === 'pending',
-                      }"
-                    />
-                  </div>
-                  <div class="min-w-0 flex-1">
-                    <div class="flex items-center gap-2 flex-wrap">
-                      <span class="text-sm font-medium">{{ d.eventType }}</span>
-                      <UBadge
-                        :color="d.status === 'success' ? 'success' : d.status === 'failed' ? 'error' : d.status === 'retrying' ? 'warning' : 'neutral'"
-                        variant="subtle"
-                        size="xs"
-                      >
-                        {{ d.status }}
-                      </UBadge>
-                      <span v-if="d.responseStatusCode" class="text-xs text-(--ui-text-muted) font-mono">
-                        HTTP {{ d.responseStatusCode }}
-                      </span>
-                      <span v-if="d.durationMs != null" class="text-xs text-(--ui-text-muted)">
-                        {{ d.durationMs }}ms
-                      </span>
-                      <span v-if="d.attempt > 1" class="text-xs text-(--ui-text-muted)">
-                        · {{ $t('invoices.webhookAttempt', { n: d.attempt }) }}
-                      </span>
-                    </div>
-                    <p v-if="d.endpoint?.url" class="text-xs text-(--ui-text-muted) mt-0.5 truncate" :title="d.endpoint.url">
-                      {{ d.endpoint.description || d.endpoint.url }}
-                    </p>
-                    <p class="text-xs text-(--ui-text-muted) mt-0.5">{{ formatDateTime(d.triggeredAt) }}</p>
-                    <p v-if="d.errorMessage" class="text-xs text-red-600 dark:text-red-400 mt-1 break-words">
-                      {{ d.errorMessage }}
-                    </p>
-                  </div>
-                  <UButton
-                    v-if="d.endpoint?.id"
-                    icon="i-lucide-rotate-cw"
-                    size="xs"
-                    variant="ghost"
-                    :loading="retryingDeliveryId === d.id"
-                    :disabled="retryingDeliveryId !== null"
-                    :title="$t('invoices.webhookRetry')"
-                    @click="retryWebhookDelivery(d)"
-                  >
-                    {{ $t('invoices.webhookRetry') }}
-                  </UButton>
-                </div>
-              </div>
-              <UEmpty v-else icon="i-lucide-webhook" :title="$t('invoices.noWebhooks')" class="py-8" />
-            </UCard>
+            <InvoicesDetailWebhooksPanel
+              :deliveries="webhookDeliveries"
+              :loading="loadingWebhooks"
+              :retrying-id="retryingDeliveryId"
+              @retry="retryWebhookDelivery"
+            />
           </template>
 
           <template #payments>
-            <UCard class="mt-4">
+            <div class="mt-4 grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
               <InvoicesPaymentHistory
                 :payments="payments"
                 :invoice="invoice"
                 :can-delete="invoice.status !== 'cancelled'"
                 @deleted="refreshInvoiceData"
                 @receipt-issued="refreshInvoiceData"
-              />
-            </UCard>
+              >
+                <template #actions>
+                  <UButton v-if="canRecordPayment" icon="i-lucide-plus" size="sm" variant="outline" color="neutral" @click="paymentModalOpen = true">
+                    {{ $t('invoices.recordPayment') }}
+                  </UButton>
+                </template>
+              </InvoicesPaymentHistory>
+
+              <aside class="space-y-4">
+                <section class="space-y-3 rounded-lg border border-default bg-default p-4">
+                  <div>
+                    <div class="text-xs text-muted">{{ $t('invoices.balance') }}</div>
+                    <div class="text-3xl font-bold tabular-nums" :class="Number(invoice.balance) > 0 ? (isOverdue ? 'text-error' : 'text-warning') : 'text-success'">
+                      {{ formatMoney(invoice.balance, invoice.currency) }}
+                    </div>
+                    <div v-if="invoice.paidAt" class="text-sm text-muted">{{ $t('invoices.detail.paidOn', { date: formatDate(invoice.paidAt) }) }}</div>
+                    <div v-else-if="invoice.dueDate" class="text-sm text-muted">
+                      {{ $t('invoices.dueDate') }}: {{ formatDate(invoice.dueDate) }}<span v-if="isOverdue">, {{ $t('invoices.detail.overdueBy', { days: daysOverdue }, daysOverdue) }}</span>
+                    </div>
+                  </div>
+                  <template v-if="canRecordPayment">
+                    <UButton icon="i-lucide-banknote" block @click="paymentModalOpen = true">{{ $t('invoices.recordPayment') }}</UButton>
+                    <UButton v-if="Number(invoice.balance) > 0" icon="i-lucide-check" block variant="outline" color="neutral" @click="markPaidModalOpen = true">
+                      {{ $t('invoices.markPaid') }}
+                    </UButton>
+                    <p v-if="Number(invoice.balance) > 0" class="text-xs text-muted">{{ $t('invoices.detail.payments.markPaidHint') }}</p>
+                  </template>
+                  <UButton
+                    v-else-if="invoice.status !== 'draft' && invoice.status !== 'cancelled' && invoice.paidAt && Number(invoice.total) >= 0"
+                    icon="i-lucide-undo-2"
+                    block
+                    variant="outline"
+                    color="neutral"
+                    :loading="updatingPayment"
+                    @click="markUnpaidModalOpen = true"
+                  >
+                    {{ $t('invoices.markUnpaid') }}
+                  </UButton>
+                </section>
+
+                <section v-if="canContactClient" class="space-y-2.5 rounded-lg border border-default bg-default p-4">
+                  <h3 class="text-sm font-semibold text-highlighted">{{ $t('invoices.detail.payments.sendToClient') }}</h3>
+                  <UButton
+                    :icon="paymentLinkCopied ? 'i-lucide-check' : 'i-lucide-link'"
+                    block
+                    variant="outline"
+                    :color="paymentLinkCopied ? 'success' : 'neutral'"
+                    class="justify-start"
+                    :loading="creatingPaymentLink"
+                    @click="copyPaymentLink"
+                  >
+                    {{ $t('invoices.copyShareLink') }}
+                  </UButton>
+                  <UButton icon="i-lucide-mail" block variant="outline" color="neutral" class="justify-start" @click="emailModalOpen = true">
+                    {{ $t('invoices.sendEmail') }}
+                  </UButton>
+                </section>
+              </aside>
+            </div>
           </template>
 
           <template #emails>
@@ -747,87 +655,7 @@
               </div>
             </div>
 
-            <UCard class="mt-4">
-              <div v-if="emailLogs.length" class="space-y-4">
-                <div v-for="log in emailLogs" :key="log.id" class="border border-(--ui-border) rounded-lg overflow-hidden">
-                  <!-- Email log header (always visible) -->
-                  <button
-                    type="button"
-                    class="w-full flex items-center justify-between p-4 hover:bg-(--ui-bg-elevated)/50 transition-colors text-left"
-                    @click="toggleEmailExpanded(log.id)"
-                  >
-                    <div class="flex items-center gap-3 min-w-0 flex-1">
-                      <UIcon name="i-lucide-mail" class="size-5 shrink-0 text-(--ui-text-muted)" />
-                      <div class="min-w-0 flex-1">
-                        <div class="flex items-center gap-2 flex-wrap">
-                          <span class="text-sm font-medium truncate">{{ log.toEmail }}</span>
-                          <UBadge :color="emailStatusColor(log.status)" variant="subtle" size="sm">
-                            {{ $t(`emailStatus.${log.status}`) }}
-                          </UBadge>
-                        </div>
-                        <p class="text-xs text-(--ui-text-muted) mt-0.5 truncate">{{ log.subject }}</p>
-                      </div>
-                    </div>
-                    <div class="flex items-center gap-2 shrink-0 ml-3">
-                      <span class="text-xs text-(--ui-text-muted)">{{ formatDateTime(log.sentAt) }}</span>
-                      <UIcon
-                        :name="expandedEmails.has(log.id) ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
-                        class="size-4 text-(--ui-text-muted)"
-                      />
-                    </div>
-                  </button>
-
-                  <!-- Expanded: event timeline -->
-                  <div v-if="expandedEmails.has(log.id)" class="border-t border-(--ui-border) bg-(--ui-bg-elevated)/30 px-4 py-3">
-                    <!-- From/CC/BCC info -->
-                    <div v-if="log.fromEmail || log.ccEmails?.length || log.bccEmails?.length" class="mb-3 space-y-1 text-xs text-(--ui-text-muted)">
-                      <div v-if="log.fromEmail">
-                        <span class="font-medium">{{ $t('emailAudit.from') }}:</span> {{ log.fromName ? `${log.fromName} <${log.fromEmail}>` : log.fromEmail }}
-                      </div>
-                      <div v-if="log.ccEmails?.length">
-                        <span class="font-medium">CC:</span> {{ log.ccEmails.join(', ') }}
-                      </div>
-                      <div v-if="log.bccEmails?.length">
-                        <span class="font-medium">BCC:</span> {{ log.bccEmails.join(', ') }}
-                      </div>
-                    </div>
-
-                    <!-- Events timeline -->
-                    <div v-if="log.events?.length" class="space-y-0">
-                      <div v-for="(event, idx) in log.events" :key="event.id" class="flex gap-3">
-                        <!-- Timeline line + dot -->
-                        <div class="flex flex-col items-center">
-                          <div class="size-3 rounded-full shrink-0 mt-1" :class="emailEventDotClass(event.eventType)" />
-                          <div v-if="idx < log.events.length - 1" class="w-px flex-1 bg-(--ui-border) my-1" />
-                        </div>
-                        <!-- Content -->
-                        <div class="pb-4 min-w-0 flex-1">
-                          <div class="flex items-center gap-2">
-                            <UIcon :name="`i-lucide-${emailEventIcon(event.eventType)}`" class="size-3.5" :class="emailEventTextClass(event.eventType)" />
-                            <span class="text-sm font-medium">{{ $t(`emailEventType.${event.eventType}`) }}</span>
-                          </div>
-                          <p class="text-xs text-(--ui-text-muted) mt-0.5">
-                            {{ emailEventRelativeTime(log.sentAt, event.timestamp) }}
-                            <span v-if="event.eventDetail"> · {{ event.eventDetail }}</span>
-                          </p>
-                          <!-- Bounce details -->
-                          <div v-if="event.bounceType" class="mt-1.5 flex items-start gap-2 rounded bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 px-2.5 py-1.5">
-                            <UIcon name="i-lucide-alert-triangle" class="size-3.5 shrink-0 text-red-500 mt-0.5" />
-                            <span class="text-xs text-red-700 dark:text-red-300">{{ event.bounceType }}{{ event.bounceSubType ? ` / ${event.bounceSubType}` : '' }}</span>
-                          </div>
-                          <!-- Link clicked -->
-                          <div v-if="event.linkClicked" class="mt-1 text-xs text-(--ui-text-muted) truncate">
-                            <UIcon name="i-lucide-external-link" class="size-3 inline-block mr-1" />{{ event.linkClicked }}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                    <div v-else class="text-xs text-(--ui-text-muted) italic">{{ $t('emailAudit.noEvents') }}</div>
-                  </div>
-                </div>
-              </div>
-              <UEmpty v-else icon="i-lucide-mail" :title="$t('invoices.noEmails')" class="py-8" />
-            </UCard>
+            <InvoicesDetailEmailsPanel :logs="emailLogs" :can-send="canContactClient" @send="emailModalOpen = true" />
           </template>
 
           <template #attachments>
@@ -876,7 +704,9 @@
           :confirm-label="$t('invoices.issue')"
           :loading="issuing"
           @confirm="onIssue"
-        />
+        >
+          <InvoicesDetailContextBlock :invoice="invoice" />
+        </SharedConfirmModal>
 
         <!-- Credit limit confirmation (partner rule) -->
         <SharedConfirmModal
@@ -901,9 +731,17 @@
           :loading="submitting"
           @confirm="onSubmit"
         >
-          <div class="mt-3 flex items-start gap-2 rounded-md bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 p-3">
-            <UIcon name="i-lucide-alert-triangle" class="size-4 shrink-0 text-amber-500 mt-0.5" />
-            <p class="text-sm text-amber-700 dark:text-amber-300">{{ $t('invoices.submitConfirmWarning') }}</p>
+          <InvoicesDetailContextBlock :invoice="invoice" />
+          <div
+            v-if="validationResult && validationResult.valid && !validationResult.errors.length"
+            class="flex items-start gap-2.5 rounded-lg border border-success/25 bg-success/10 p-3 text-sm text-success"
+          >
+            <UIcon name="i-lucide-check" class="mt-0.5 size-4 shrink-0" />
+            <p>{{ $t('invoices.validationPassed') }}</p>
+          </div>
+          <div class="flex items-start gap-2.5 rounded-lg border border-warning/25 bg-warning/10 p-3 text-sm text-warning">
+            <UIcon name="i-lucide-alert-triangle" class="mt-0.5 size-4 shrink-0" />
+            <p>{{ $t('invoices.submitConfirmWarning') }}</p>
           </div>
         </SharedConfirmModal>
 
@@ -912,60 +750,93 @@
           v-model:open="markUnpaidModalOpen"
           :title="$t('invoices.markUnpaidConfirmTitle')"
           :description="$t('invoices.markUnpaidConfirmDescription')"
-          icon="i-lucide-banknote"
+          icon="i-lucide-undo-2"
           color="warning"
           :confirm-label="$t('invoices.markUnpaid')"
           :loading="updatingPayment"
           @confirm="togglePayment"
-        />
+        >
+          <InvoicesDetailContextBlock :invoice="invoice" />
+          <dl v-if="payments.length" class="rounded-lg border border-default px-3 py-1 text-sm">
+            <div v-for="payment in payments" :key="payment.id" class="flex justify-between gap-4 py-1.5">
+              <dt class="text-muted tabular-nums">{{ formatDate(payment.paymentDate) }} · {{ $t(`invoices.paymentMethods.${payment.paymentMethod}`) }}</dt>
+              <dd class="tabular-nums text-muted line-through">{{ formatMoney(payment.amount, payment.currency) }}</dd>
+            </div>
+            <div class="mt-1 flex justify-between gap-4 border-t border-default py-2">
+              <dt class="text-muted">{{ $t('invoices.detail.payments.balanceAfterReset') }}</dt>
+              <dd class="tabular-nums font-semibold text-highlighted">{{ formatMoney(invoice.total, invoice.currency) }}</dd>
+            </div>
+          </dl>
+        </SharedConfirmModal>
+
+        <!-- Mark Paid Modal -->
+        <SharedConfirmModal
+          v-model:open="markPaidModalOpen"
+          :title="$t('invoices.markPaid')"
+          :description="$t('invoices.detail.payments.markPaidDescription')"
+          icon="i-lucide-check"
+          color="success"
+          :confirm-label="$t('invoices.markPaid')"
+          :loading="markingAsPaid"
+          @confirm="quickMarkAsPaid"
+        >
+          <InvoicesDetailContextBlock :invoice="invoice" />
+          <dl class="rounded-lg border border-default px-3 py-1 text-sm">
+            <div class="flex justify-between gap-4 py-1.5">
+              <dt class="text-muted">{{ $t('invoices.detail.payments.willRecord') }}</dt>
+              <dd class="tabular-nums font-semibold text-highlighted">{{ formatMoney(invoice.balance, invoice.currency) }}</dd>
+            </div>
+            <div class="flex justify-between gap-4 py-1.5">
+              <dt class="text-muted">{{ $t('invoices.paymentMethod') }}</dt>
+              <dd class="font-semibold text-highlighted">{{ $t('invoices.paymentMethods.bank_transfer') }}</dd>
+            </div>
+            <div class="flex justify-between gap-4 py-1.5">
+              <dt class="text-muted">{{ $t('invoices.paymentDate') }}</dt>
+              <dd class="tabular-nums font-semibold text-highlighted">{{ formatDate(new Date().toISOString()) }}</dd>
+            </div>
+          </dl>
+          <p class="text-sm text-muted">
+            {{ $t('invoices.detail.payments.otherPayment') }}
+            <UButton variant="link" class="p-0 align-baseline" @click="openPaymentFromMarkPaid">{{ $t('invoices.recordPayment') }}</UButton>
+          </p>
+        </SharedConfirmModal>
 
         <!-- Cancel Modal -->
-        <UModal v-model:open="cancelModalOpen">
+        <UModal v-model:open="cancelModalOpen" :ui="{ footer: 'bg-muted/60' }">
           <template #header>
-            <div class="flex items-center gap-2">
-              <UIcon name="i-lucide-ban" class="size-5 shrink-0 text-amber-500" />
-              <h3 class="font-semibold">{{ $t('invoices.cancelInvoice') }}</h3>
+            <div class="flex items-center gap-3 min-w-0">
+              <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-warning/10 text-warning">
+                <UIcon name="i-lucide-ban" class="size-5" />
+              </span>
+              <h3 class="font-semibold text-highlighted">{{ $t('invoices.cancelInvoice') }}</h3>
             </div>
           </template>
           <template #body>
             <div class="space-y-4">
-              <!-- Invoice summary -->
-              <div class="rounded-lg bg-(--ui-bg-elevated) p-4 space-y-2">
-                <div class="flex items-center justify-between">
-                  <span class="font-semibold text-lg"><span v-if="invoice.invoiceTypeCode" class="text-xs font-bold text-primary tabular-nums mr-1">{{ invoiceTypeCodeShort[invoice.invoiceTypeCode] || '' }}</span>{{ invoice.number }}</span>
-                  <span class="font-semibold text-lg">{{ formatMoney(invoice.total, invoice.currency as any) }}</span>
-                </div>
-                <div class="flex items-center justify-between text-sm text-(--ui-text-muted)">
-                  <span>{{ invoice.clientName || invoice.receiverName }}</span>
-                  <span>{{ formatDate(invoice.issueDate) }}</span>
-                </div>
-                <div v-if="Number(invoice.amountPaid) > 0" class="flex items-center justify-between text-sm">
-                  <span class="text-(--ui-text-muted)">{{ $t('invoices.amountPaid') }}</span>
-                  <span class="text-green-600 dark:text-green-400 font-medium">{{ formatMoney(invoice.amountPaid, invoice.currency as any) }}</span>
-                </div>
-                <div v-if="invoice.anafUploadId" class="flex items-center gap-1.5 text-sm text-blue-600 dark:text-blue-400 pt-1">
-                  <UIcon name="i-lucide-cloud" class="size-3.5" />
-                  <span>{{ $t('invoices.sentToAnaf') }}</span>
-                </div>
+              <InvoicesDetailContextBlock :invoice="invoice" />
+
+              <div v-if="Number(invoice.amountPaid) > 0 || invoice.anafUploadId" class="flex flex-wrap gap-1.5">
+                <UBadge v-if="Number(invoice.amountPaid) > 0" color="success" variant="subtle">
+                  {{ $t('invoices.amountPaid') }} {{ formatMoney(invoice.amountPaid, invoice.currency as any) }}
+                </UBadge>
+                <UBadge v-if="invoice.anafUploadId" color="info" variant="subtle" icon="i-lucide-cloud">
+                  {{ $t('invoices.sentToAnaf') }}
+                </UBadge>
               </div>
 
-              <!-- Warning -->
-              <div class="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 p-3 flex gap-2.5">
-                <UIcon name="i-lucide-triangle-alert" class="size-4 shrink-0 text-amber-500 mt-0.5" />
-                <p class="text-sm text-amber-800 dark:text-amber-200">
-                  {{ $t('invoices.cancelWarning') }}
-                </p>
+              <div class="flex gap-2.5 rounded-lg border border-warning/25 bg-warning/10 p-3 text-sm text-warning">
+                <UIcon name="i-lucide-triangle-alert" class="mt-0.5 size-4 shrink-0" />
+                <p>{{ $t('invoices.cancelWarning') }}</p>
               </div>
 
-              <!-- Reason -->
               <UFormField :label="$t('invoices.cancelReason')">
-                <UTextarea v-model="cancelReason" :rows="3" :placeholder="$t('invoices.cancelReasonPlaceholder')" />
+                <UTextarea v-model="cancelReason" :rows="3" class="w-full" :placeholder="$t('invoices.cancelReasonPlaceholder')" />
               </UFormField>
             </div>
           </template>
           <template #footer>
-            <div class="flex justify-end gap-2">
-              <UButton variant="ghost" @click="cancelModalOpen = false">{{ $t('common.cancel') }}</UButton>
+            <div class="flex w-full justify-end gap-2">
+              <UButton variant="ghost" color="neutral" @click="cancelModalOpen = false">{{ $t('common.cancel') }}</UButton>
               <UButton color="warning" :loading="cancelling" @click="onCancel">
                 {{ $t('invoices.cancelInvoice') }}
               </UButton>
@@ -983,7 +854,9 @@
           :confirm-label="$t('common.delete')"
           :loading="deleting"
           @confirm="onDelete"
-        />
+        >
+          <InvoicesDetailContextBlock :invoice="invoice" />
+        </SharedConfirmModal>
 
         <!-- PDF Preview Modal -->
         <UModal
@@ -1237,6 +1110,7 @@ const validating = ref(false)
 const validationResult = ref<any>(null)
 const autoValidated = ref(false)
 const markingAsPaid = ref(false)
+const markPaidModalOpen = ref(false)
 
 // Adjacent invoices for prev/next navigation
 const adjacentInvoices = computed(() => {
@@ -1349,68 +1223,7 @@ const moreActionsItems = computed(() => {
   return items
 })
 
-const expandedEmails = ref<Set<string>>(new Set())
 
-function toggleEmailExpanded(id: string) {
-  const s = new Set(expandedEmails.value)
-  if (s.has(id)) s.delete(id)
-  else s.add(id)
-  expandedEmails.value = s
-}
-
-function emailStatusColor(status: string): 'info' | 'success' | 'warning' | 'error' | 'neutral' {
-  const map: Record<string, 'info' | 'success' | 'warning' | 'error' | 'neutral'> = { sent: 'info', delivered: 'success', bounced: 'warning', failed: 'error' }
-  return map[status] || 'neutral'
-}
-
-function emailEventDotClass(eventType: string) {
-  const map: Record<string, string> = {
-    send: 'bg-blue-500', delivery: 'bg-green-500', bounce: 'bg-orange-500',
-    complaint: 'bg-red-500', reject: 'bg-red-500', open: 'bg-sky-500', click: 'bg-sky-500',
-  }
-  return map[eventType] || 'bg-(--ui-text-muted)'
-}
-
-function emailEventTextClass(eventType: string) {
-  const map: Record<string, string> = {
-    send: 'text-blue-500', delivery: 'text-green-500', bounce: 'text-orange-500',
-    complaint: 'text-red-500', reject: 'text-red-500', open: 'text-sky-500', click: 'text-sky-500',
-  }
-  return map[eventType] || 'text-(--ui-text-muted)'
-}
-
-function emailEventIcon(eventType: string) {
-  const map: Record<string, string> = {
-    send: 'send', delivery: 'check-circle', bounce: 'alert-triangle',
-    complaint: 'flag', reject: 'x-circle', open: 'eye', click: 'mouse-pointer-click',
-  }
-  return map[eventType] || 'circle'
-}
-
-function emailEventRelativeTime(sentAt: string, eventTimestamp: string) {
-  const sent = new Date(sentAt).getTime()
-  const event = new Date(eventTimestamp).getTime()
-  const diffMs = event - sent
-
-  if (diffMs < 1000) return formatDateTime(eventTimestamp)
-
-  const diffMin = Math.floor(diffMs / 60000)
-  const diffHours = Math.floor(diffMs / 3600000)
-  const diffDays = Math.floor(diffMs / 86400000)
-
-  let relative = ''
-  if (diffDays > 0) {
-    const remainHours = Math.floor((diffMs % 86400000) / 3600000)
-    relative = `+${diffDays}z${remainHours > 0 ? ` ${remainHours}h` : ''}`
-  } else if (diffHours > 0) {
-    const remainMin = Math.floor((diffMs % 3600000) / 60000)
-    relative = `+${diffHours}h${remainMin > 0 ? ` ${remainMin}min` : ''}`
-  } else {
-    relative = `+${diffMin}min`
-  }
-
-  return `${formatDateTime(eventTimestamp)} (${relative})`
-}
 
 const companyStore = useCompanyStore()
 
@@ -1438,35 +1251,166 @@ const issueModalDescription = computed(() => {
 })
 
 const tabs = computed(() => {
-  const t = [
+  const t: { label: string, slot: string, badge?: number }[] = [
     { label: $t('invoices.details'), slot: 'details' },
-    { label: `${$t('invoices.payments')} (${payments.value.length})`, slot: 'payments' },
-    { label: `${$t('invoices.emails')} (${emailLogs.value.length})`, slot: 'emails' },
+    { label: $t('invoices.payments'), slot: 'payments', badge: payments.value.length || undefined },
+    { label: $t('invoices.emails'), slot: 'emails', badge: emailLogs.value.length || undefined },
     { label: 'XML', slot: 'xml' },
     { label: $t('invoices.events'), slot: 'events' },
-    {
-      label: webhooksLoaded.value
-        ? `${$t('invoices.webhooks')} (${webhookDeliveries.value.length})`
-        : $t('invoices.webhooks'),
-      slot: 'webhooks',
-    },
+    { label: $t('invoices.webhooks'), slot: 'webhooks', badge: webhooksLoaded.value ? (webhookDeliveries.value.length || undefined) : undefined },
   ]
   if (invoice.value?.attachments?.length) {
-    t.push({ label: `${$t('invoices.attachments')} (${invoice.value.attachments.length})`, slot: 'attachments' })
+    t.push({ label: $t('invoices.attachments'), slot: 'attachments', badge: invoice.value.attachments.length })
   }
   return t
 })
 
+// ── Header figures ──────────────────────────────────────────────────
+const daysOverdue = computed(() => {
+  if (!isOverdue.value) return 0
+  return Math.max(1, Math.floor((Date.now() - new Date(invoice.value.dueDate).getTime()) / 86400000))
+})
+
+const canRecordPayment = computed(() => {
+  const inv = invoice.value
+  return !!inv && inv.status !== 'draft' && inv.status !== 'cancelled' && !inv.paidAt && Number(inv.total) >= 0
+})
+
+const canContactClient = computed(() => {
+  const inv = invoice.value
+  return !!inv && inv.direction === 'outgoing' && !['draft', 'cancelled'].includes(inv.status)
+})
+
+const showEfactura = computed(() => !!invoice.value && (isRoClient.value || !!invoice.value.anafUploadId))
+
+const summaryItems = computed(() => {
+  const inv = invoice.value
+  if (!inv) return []
+  const cur = inv.currency
+  const total = Number(inv.total)
+  const paid = Number(inv.amountPaid)
+  const balance = Number(inv.balance)
+  const percent = total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 0
+
+  type Tone = 'default' | 'primary' | 'success' | 'warning' | 'error'
+  const items: { label: string, value: string, tone?: Tone, hint?: string, progress?: number }[] = [
+    {
+      label: $t('invoices.total'),
+      value: formatMoney(inv.total, cur),
+      hint: $t('invoices.detail.vatBreakdown', { net: formatMoney(inv.subtotal, cur), vat: formatMoney(inv.vatTotal, cur) }),
+    },
+    {
+      label: $t('invoices.amountPaid'),
+      value: formatMoney(inv.amountPaid, cur),
+      tone: paid > 0 ? 'success' : 'default',
+      hint: $t('invoices.detail.paidHint', { count: payments.value.length, percent }),
+      progress: percent,
+    },
+    {
+      label: $t('invoices.balance'),
+      value: formatMoney(inv.balance, cur),
+      tone: balance > 0 ? (isOverdue.value ? 'error' : 'warning') : 'success',
+      hint: balance > 0
+        ? (inv.direction === 'incoming' ? $t('invoices.detail.balanceHintIncoming') : $t('invoices.detail.balanceHintOutgoing'))
+        : $t('documentStatus.paid'),
+    },
+    {
+      label: $t('invoices.dueDate'),
+      value: formatDate(inv.dueDate) || '-',
+      tone: isOverdue.value ? 'error' : 'default',
+      hint: inv.paidAt
+        ? $t('invoices.detail.paidOn', { date: formatDate(inv.paidAt) })
+        : (isOverdue.value ? $t('invoices.detail.overdueBy', { days: daysOverdue.value }, daysOverdue.value) : undefined),
+    },
+  ]
+
+  if (showEfactura.value) {
+    const known = ['validated', 'rejected', 'sent_to_provider', 'synced'].includes(inv.status)
+    const tone: Tone = inv.status === 'validated' ? 'success' : inv.status === 'rejected' ? 'error' : inv.status === 'sent_to_provider' ? 'warning' : 'default'
+    items.push({
+      label: 'e-Factura',
+      value: known ? $t(`documentStatus.${inv.status}`) : $t('invoices.detail.efacturaNotSent'),
+      tone,
+      hint: inv.anafUploadId
+        ? $t('invoices.detail.uploadIndexHint', { index: inv.anafUploadId })
+        : (inv.scheduledSendAt ? $t('invoices.detail.stepScheduled', { date: formatDateTime(inv.scheduledSendAt) }) : undefined),
+    })
+  }
+  return items
+})
+
+// ── Seller and buyer rows ───────────────────────────────────────────
+interface PartyRow { label: string, value: string, mono?: boolean }
+
+function partyRows(cif: string, src: any | null): PartyRow[] {
+  const rows: PartyRow[] = [{ label: 'CIF', value: cif || '-' }]
+  if (!src) return rows
+  const place = [src.city, src.county].filter(Boolean).join(', ')
+  const extra: PartyRow[] = [
+    { label: $t('clients.registrationNumber'), value: src.registrationNumber },
+    { label: $t('common.address'), value: src.address },
+    { label: $t('common.city'), value: place },
+    { label: $t('common.email'), value: src.email },
+    { label: $t('common.phone'), value: src.phone },
+    { label: $t('clients.bankAccount'), value: src.bankAccount, mono: true },
+    { label: $t('clients.bankName'), value: src.bankName },
+  ]
+  return rows.concat(extra.filter(r => !!r.value))
+}
+
+const sellerRows = computed<PartyRow[]>(() => {
+  const inv = invoice.value
+  if (!inv) return []
+  const cif = formatCif(
+    inv.senderCif || inv.supplier?.cif || inv.supplier?.registrationNumber,
+    inv.direction === 'outgoing' ? companyStore.currentCompany?.vatPayer : inv.supplier?.isVatPayer,
+  )
+  return partyRows(cif, inv.supplier && inv.direction === 'incoming' ? inv.supplier : null)
+})
+
+const buyerRows = computed<PartyRow[]>(() => {
+  const inv = invoice.value
+  if (!inv) return []
+  const snap = inv.buyerSnapshot
+  const cif = formatCif(
+    inv.receiverCif || snap?.cui || snap?.registrationNumber,
+    snap ? snap.isVatPayer : (inv.direction === 'outgoing' ? inv.client?.isVatPayer : companyStore.currentCompany?.vatPayer),
+  )
+  // The snapshot taken at issue wins over the client record, which may have changed since.
+  return partyRows(cif, snap || (inv.client && inv.direction === 'outgoing' ? inv.client : null))
+})
+
+// ── Document details (side column) ──────────────────────────────────
+const documentRows = computed(() => {
+  const inv = invoice.value
+  if (!inv) return []
+  const rows: { label: string, value: string, tone?: string }[] = [
+    { label: $t('invoices.issueDate'), value: formatDate(inv.issueDate) },
+    { label: $t('invoices.dueDate'), value: formatDate(inv.dueDate) || '-', tone: isOverdue.value ? 'text-error' : undefined },
+    { label: $t('invoices.currency'), value: inv.currency },
+  ]
+  if (inv.currency !== 'RON' && Number(inv.exchangeRate) > 0) rows.push({ label: $t('invoices.exchangeRate'), value: `1 ${inv.currency} = ${inv.exchangeRate} RON` })
+  if (inv.invoiceTypeCode) rows.push({ label: $t('invoices.invoiceTypeCode'), value: $t(`invoiceTypeCodes.${inv.invoiceTypeCode}`) })
+  if (inv.paidAt) rows.push({ label: $t('invoices.paidAt'), value: formatDate(inv.paidAt) })
+  if (inv.paymentMethod) rows.push({ label: $t('invoices.paymentMethod'), value: $t(`invoices.paymentMethods.${inv.paymentMethod}`) })
+  if (inv.paymentTerms) rows.push({ label: $t('invoices.paymentTerms'), value: inv.paymentTerms })
+  if (inv.deliveryLocation) rows.push({ label: $t('invoices.deliveryLocation'), value: inv.deliveryLocation })
+  if (inv.projectReference) rows.push({ label: $t('invoices.projectReference'), value: inv.projectReference })
+  return rows
+})
+
 const { unitLabel } = useUnitLabel()
 
+// Figures sit on the right so the decimals line up down the column.
+const numericColumn = { meta: { class: { th: 'text-right', td: 'text-right tabular-nums' } } }
 const lineColumns = [
   { accessorKey: 'description', header: $t('invoices.lineDescription') },
-  { accessorKey: 'quantity', header: $t('invoices.quantity') },
+  { accessorKey: 'quantity', header: $t('invoices.quantity'), ...numericColumn },
   { accessorKey: 'unitOfMeasure', header: $t('invoices.unit') },
-  { accessorKey: 'unitPrice', header: $t('invoices.unitPrice') },
-  { accessorKey: 'vatRate', header: 'TVA %' },
-  { accessorKey: 'vatAmount', header: $t('invoices.vatTotal') },
-  { accessorKey: 'lineTotal', header: $t('invoices.total') },
+  { accessorKey: 'unitPrice', header: $t('invoices.unitPrice'), ...numericColumn },
+  { accessorKey: 'vatRate', header: 'TVA %', ...numericColumn },
+  { accessorKey: 'vatAmount', header: $t('invoices.vatTotal'), ...numericColumn },
+  { accessorKey: 'lineTotal', header: $t('invoices.total'), meta: { class: { th: 'text-right', td: 'text-right tabular-nums font-semibold text-highlighted' } } },
 ]
 
 
@@ -1694,12 +1638,18 @@ async function quickMarkAsPaid() {
     paymentMethod: 'bank_transfer',
   })
   if (result) {
+    markPaidModalOpen.value = false
     await refreshInvoiceData()
     useToast().add({ title: $t('invoices.paymentUpdated'), color: 'success', icon: 'i-lucide-check' })
   } else {
     useToast().add({ title: invoiceStore.error || $t('invoices.paymentError'), color: 'error' })
   }
   markingAsPaid.value = false
+}
+
+function openPaymentFromMarkPaid() {
+  markPaidModalOpen.value = false
+  paymentModalOpen.value = true
 }
 
 async function autoValidate() {

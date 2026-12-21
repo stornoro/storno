@@ -1,24 +1,33 @@
 <template>
-  <UModal v-model:open="open">
+  <UModal v-model:open="open" :ui="{ footer: 'bg-muted/60' }">
     <template #header>
-      <h3 class="font-semibold">{{ $t('invoices.recordPayment') }}</h3>
+      <div class="flex items-center gap-3 min-w-0">
+        <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <UIcon name="i-lucide-banknote" class="size-5" />
+        </span>
+        <div class="min-w-0">
+          <h3 class="font-semibold text-highlighted">{{ $t('invoices.recordPayment') }}</h3>
+          <p class="truncate text-sm text-muted">{{ invoice.number }}<span v-if="partnerName"> · {{ partnerName }}</span></p>
+        </div>
+      </div>
     </template>
     <template #body>
-      <div class="space-y-5">
+      <div class="space-y-4">
         <!-- Balance summary -->
-        <div class="rounded-lg bg-(--ui-bg-elevated) p-4">
-          <div class="flex items-center justify-between text-sm text-(--ui-text-muted) mb-1">
-            <span>{{ $t('invoices.total') }}</span>
-            <span>{{ formatMoney(invoice.total, invoice.currency as any) }}</span>
+        <div class="overflow-hidden rounded-lg border border-default text-sm">
+          <div class="space-y-1 px-3.5 py-2.5">
+            <div class="flex items-center justify-between text-muted">
+              <span>{{ $t('invoices.total') }}</span>
+              <span class="tabular-nums font-medium text-highlighted">{{ formatMoney(invoice.total, invoice.currency as any) }}</span>
+            </div>
+            <div v-if="Number(invoice.amountPaid) > 0" class="flex items-center justify-between text-muted">
+              <span>{{ $t('invoices.amountPaid') }}</span>
+              <span class="tabular-nums font-medium text-success">-{{ formatMoney(invoice.amountPaid, invoice.currency as any) }}</span>
+            </div>
           </div>
-          <div v-if="Number(invoice.amountPaid) > 0" class="flex items-center justify-between text-sm text-(--ui-text-muted) mb-1">
-            <span>{{ $t('invoices.amountPaid') }}</span>
-            <span class="text-green-600 dark:text-green-400">-{{ formatMoney(invoice.amountPaid, invoice.currency as any) }}</span>
-          </div>
-          <div class="border-t border-(--ui-border) my-2" />
-          <div class="flex items-center justify-between font-semibold text-lg">
-            <span>{{ $t('invoices.balance') }}</span>
-            <span>{{ formatMoney(invoice.balance, invoice.currency as any) }}</span>
+          <div class="flex items-center justify-between border-t border-default bg-muted px-3.5 py-2.5">
+            <span class="font-semibold text-highlighted">{{ $t('invoices.balance') }}</span>
+            <span class="text-xl font-bold tabular-nums text-highlighted">{{ formatMoney(invoice.balance, invoice.currency as any) }}</span>
           </div>
         </div>
 
@@ -31,15 +40,21 @@
             min="0.01"
             :max="invoice.balance"
             placeholder="0.00"
-            class="text-lg"
-          />
+            size="xl"
+            class="w-full"
+            :ui="{ base: 'text-xl font-bold tabular-nums', trailing: 'pe-3' }"
+          >
+            <template #trailing>
+              <span class="text-sm font-semibold text-muted">{{ invoice.currency }}</span>
+            </template>
+          </UInput>
           <template #hint>
             <div class="flex items-center gap-1.5 mt-2">
               <UButton
                 v-for="shortcut in amountShortcuts"
                 :key="shortcut.pct"
                 size="xs"
-                :variant="isActiveShortcut(shortcut.value) ? 'solid' : 'soft'"
+                :variant="isActiveShortcut(shortcut.value) ? 'solid' : 'outline'"
                 :color="isActiveShortcut(shortcut.value) ? 'primary' : 'neutral'"
                 @click="form.amount = shortcut.value"
               >
@@ -52,27 +67,38 @@
         <!-- Payment method + date side by side -->
         <div class="grid grid-cols-2 gap-3">
           <UFormField :label="$t('invoices.paymentMethod')">
-            <USelectMenu v-model="form.paymentMethod" :items="paymentMethodOptions" value-key="value" />
+            <USelectMenu v-model="form.paymentMethod" :items="paymentMethodOptions" value-key="value" class="w-full" />
           </UFormField>
           <UFormField :label="$t('invoices.paymentDate')">
-            <UInput v-model="form.paymentDate" type="date" />
+            <UInput v-model="form.paymentDate" type="date" class="w-full" />
           </UFormField>
         </div>
 
         <!-- Reference -->
         <UFormField :label="$t('invoices.paymentReference')">
-          <UInput v-model="form.reference" :placeholder="'OP-001'" />
+          <UInput v-model="form.reference" :placeholder="'OP-001'" class="w-full" />
         </UFormField>
 
         <!-- Notes -->
         <UFormField :label="$t('common.notes')">
-          <UTextarea v-model="form.notes" :rows="2" />
+          <UTextarea v-model="form.notes" :rows="2" class="w-full" />
         </UFormField>
+
+        <!-- What the invoice looks like after this payment -->
+        <div
+          v-if="isValid"
+          class="flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-sm"
+          :class="remainingAfter <= 0 ? 'border-success/25 bg-success/10 text-success' : 'border-default bg-muted text-toned'"
+        >
+          <UIcon :name="remainingAfter <= 0 ? 'i-lucide-check' : 'i-lucide-info'" class="mt-0.5 size-4 shrink-0" />
+          <span v-if="remainingAfter <= 0">{{ $t('invoices.detail.payments.afterPaid') }}</span>
+          <span v-else>{{ $t('invoices.detail.payments.afterPartial', { amount: formatMoney(remainingAfter, invoice.currency as any) }) }}</span>
+        </div>
       </div>
     </template>
     <template #footer>
-      <div class="flex justify-end gap-2">
-        <UButton variant="ghost" @click="open = false">{{ $t('common.cancel') }}</UButton>
+      <div class="flex w-full justify-end gap-2">
+        <UButton variant="ghost" color="neutral" @click="open = false">{{ $t('common.cancel') }}</UButton>
         <UButton :loading="saving" :disabled="!isValid" @click="onSave">
           {{ $t('invoices.recordPayment') }}
         </UButton>
@@ -123,6 +149,15 @@ const amountShortcuts = computed(() => {
 function isActiveShortcut(value: string): boolean {
   return Number(form.value.amount).toFixed(2) === value
 }
+
+const partnerName = computed(() => props.invoice.direction === 'incoming'
+  ? props.invoice.senderName
+  : (props.invoice.clientName || props.invoice.receiverName))
+
+/** The balance left once this payment is saved, rounded to cents so 0.1 + 0.2 cannot leave a stray cent. */
+const remainingAfter = computed(() =>
+  Math.round((Number(props.invoice.balance) - Number(form.value.amount || 0)) * 100) / 100,
+)
 
 const isValid = computed(() => {
   const amount = Number(form.value.amount)
