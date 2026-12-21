@@ -19,6 +19,7 @@ const saving = ref(false)
 const testing = ref(false)
 const testResult = ref<{ success: boolean, error?: string } | null>(null)
 const deleteConfirmOpen = ref(false)
+const deleting = ref(false)
 
 const form = ref({
   provider: null as string | null,
@@ -154,11 +155,13 @@ async function onSave() {
 }
 
 async function onDelete() {
+  deleting.value = true
   const ok = await store.deleteConfig()
   if (ok) {
     toast.add({ title: $t('storageConfig.deleteSuccess'), color: 'success' })
     deleteConfirmOpen.value = false
   }
+  deleting.value = false
 }
 
 function formatDate(dateStr: string | null): string {
@@ -183,225 +186,181 @@ onMounted(() => {
 
 <template>
   <div>
-    <UPageCard
-      :title="$t('storageConfig.title')"
-      :description="$t('storageConfig.description')"
-      variant="naked"
-      orientation="horizontal"
-      class="mb-4"
+    <SettingsPageHeader :description="$t('storageConfig.description')" />
+
+    <div
+      v-if="config"
+      class="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-success/30 bg-success/5 px-4 py-3.5"
     >
-      <UButton
-        v-if="!editing"
-        :label="config ? $t('common.edit') : $t('storageConfig.configure')"
-        color="neutral"
-        :icon="config ? 'i-lucide-pencil' : 'i-lucide-plus'"
-        class="w-fit lg:ms-auto"
-        @click="startEdit"
-      />
-    </UPageCard>
-
-    <!-- Status card (when config exists and not editing) -->
-    <UPageCard v-if="config && !editing" variant="subtle">
-      <div class="space-y-4">
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <span class="text-sm text-(--ui-text-muted)">{{ $t('storageConfig.provider') }}</span>
-            <p class="font-medium">{{ providerName }}</p>
-          </div>
-          <div>
-            <span class="text-sm text-(--ui-text-muted)">{{ $t('storageConfig.bucket') }}</span>
-            <p class="font-mono font-medium">{{ config.bucket }}</p>
-          </div>
-          <div v-if="config.region">
-            <span class="text-sm text-(--ui-text-muted)">{{ $t('storageConfig.region') }}</span>
-            <p class="font-mono">{{ config.region }}</p>
-          </div>
-          <div v-if="config.endpoint">
-            <span class="text-sm text-(--ui-text-muted)">{{ $t('storageConfig.endpoint') }}</span>
-            <p class="font-mono text-sm break-all">{{ config.endpoint }}</p>
-          </div>
-          <div>
-            <span class="text-sm text-(--ui-text-muted)">{{ $t('storageConfig.prefix') }}</span>
-            <p class="font-mono">{{ config.prefix || '-' }}</p>
-          </div>
-          <div>
-            <span class="text-sm text-(--ui-text-muted)">{{ $t('storageConfig.lastTested') }}</span>
-            <p>{{ formatDate(config.lastTestedAt) }}</p>
-          </div>
-        </div>
-
-        <div class="flex items-center justify-between pt-2 border-t border-default">
-          <div class="flex items-center gap-2">
+      <div class="flex min-w-0 items-center gap-3">
+        <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-success/10 text-success">
+          <UIcon name="i-lucide-hard-drive" class="size-5" />
+        </span>
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2 text-sm font-semibold text-highlighted">
+            {{ providerName }}
             <UBadge :color="config.isActive ? 'success' : 'neutral'" variant="subtle" size="sm">
               {{ config.isActive ? $t('storageConfig.active') : $t('storageConfig.inactive') }}
             </UBadge>
           </div>
-          <div class="flex gap-2">
-            <UButton
-              :label="$t('common.edit')"
-              variant="outline"
-              size="sm"
-              icon="i-lucide-pencil"
-              @click="startEdit"
-            />
-            <UButton
-              :label="$t('common.delete')"
-              variant="outline"
-              size="sm"
-              color="error"
-              icon="i-lucide-trash-2"
-              @click="deleteConfirmOpen = true"
-            />
-          </div>
+          <p class="truncate text-[13px] text-muted">
+            <span class="font-mono">{{ config.bucket }}</span>
+            <span aria-hidden="true"> · </span>{{ $t('storageConfig.lastTested') }}: {{ formatDate(config.lastTestedAt) }}
+          </p>
         </div>
       </div>
-    </UPageCard>
+      <div class="flex gap-2">
+        <UButton :label="$t('common.edit')" color="neutral" variant="outline" icon="i-lucide-pencil" @click="startEdit" />
+        <UButton :label="$t('common.delete')" color="error" variant="outline" icon="i-lucide-trash-2" @click="deleteConfirmOpen = true" />
+      </div>
+    </div>
 
-    <!-- Empty state -->
-    <UPageCard v-else-if="!config && !editing && !loading" variant="subtle">
-      <UEmpty
-        icon="i-lucide-hard-drive"
-        :title="$t('storageConfig.noConfig')"
-        :description="$t('storageConfig.noConfigDescription')"
-        class="py-12"
-      >
-        <template #actions>
-          <UButton
-            :label="$t('storageConfig.configure')"
-            icon="i-lucide-plus"
-            @click="startEdit"
-          />
-        </template>
-      </UEmpty>
-    </UPageCard>
+    <UEmpty v-else-if="!loading"
+      icon="i-lucide-hard-drive"
+      :title="$t('storageConfig.noConfig')"
+      :description="$t('storageConfig.noConfigDescription')"
+      class="py-12"
+    >
+      <template #actions>
+        <UButton :label="$t('storageConfig.configure')" icon="i-lucide-plus" @click="startEdit" />
+      </template>
+    </UEmpty>
 
-    <!-- Configuration form -->
-    <UPageCard v-if="editing" variant="subtle">
-      <div class="space-y-5">
-        <!-- Provider -->
-        <UFormField :label="$t('storageConfig.provider')">
-          <USelectMenu
-            v-model="form.provider"
-            :items="providerOptions"
-            value-key="value"
-            :placeholder="$t('storageConfig.selectProvider')"
-            class="w-full"
-          />
+    <SettingsSection
+      v-if="config"
+      class="mt-7 border-t-0"
+      :title="$t('storageConfig.sectionDetails')"
+      :description="$t('storageConfig.sectionDetailsHint')"
+    >
+      <SettingsCard rows>
+        <SettingsRow :title="$t('storageConfig.provider')">
+          <span class="text-sm text-default">{{ providerName }}</span>
+        </SettingsRow>
+        <SettingsRow :title="$t('storageConfig.bucket')">
+          <span class="font-mono text-sm text-default">{{ config.bucket }}</span>
+        </SettingsRow>
+        <SettingsRow v-if="config.region" :title="$t('storageConfig.region')">
+          <span class="font-mono text-sm text-default">{{ config.region }}</span>
+        </SettingsRow>
+        <SettingsRow v-if="config.endpoint" :title="$t('storageConfig.endpoint')">
+          <span class="break-all font-mono text-sm text-default">{{ config.endpoint }}</span>
+        </SettingsRow>
+        <SettingsRow :title="$t('storageConfig.prefix')">
+          <span class="font-mono text-sm text-default">{{ config.prefix || '-' }}</span>
+        </SettingsRow>
+      </SettingsCard>
+    </SettingsSection>
+
+    <SettingsFormSlideover
+      v-model:open="editing"
+      :title="config ? $t('storageConfig.editTitle') : $t('storageConfig.configure')"
+      :loading="saving"
+      :disabled="!canSave"
+      @submit="onSave"
+    >
+      <UFormField :label="$t('storageConfig.provider')">
+        <USelectMenu
+          v-model="form.provider"
+          :items="providerOptions"
+          value-key="value"
+          :placeholder="$t('storageConfig.selectProvider')"
+          size="xl"
+          class="w-full"
+        />
+      </UFormField>
+
+      <template v-if="form.provider">
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <UFormField :label="$t('storageConfig.accessKeyId')">
+            <UInput
+              v-model="form.accessKeyId"
+              size="xl"
+              class="w-full"
+              :placeholder="config ? $t('storageConfig.credentialsUnchanged') : ''"
+            />
+          </UFormField>
+          <UFormField :label="$t('storageConfig.secretAccessKey')">
+            <UInput
+              v-model="form.secretAccessKey"
+              type="password"
+              size="xl"
+              class="w-full"
+              :placeholder="config ? $t('storageConfig.credentialsUnchanged') : ''"
+            />
+          </UFormField>
+        </div>
+
+        <UFormField v-if="needsAccountId" :label="$t('storageConfig.accountId')">
+          <UInput v-model="form.accountId" size="xl" class="w-full" />
         </UFormField>
 
-        <template v-if="form.provider">
-          <!-- Credentials -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <UFormField :label="$t('storageConfig.accessKeyId')">
-              <UInput
-                v-model="form.accessKeyId"
-                :placeholder="config ? $t('storageConfig.credentialsUnchanged') : ''"
-              />
-            </UFormField>
-            <UFormField :label="$t('storageConfig.secretAccessKey')">
-              <UInput
-                v-model="form.secretAccessKey"
-                type="password"
-                :placeholder="config ? $t('storageConfig.credentialsUnchanged') : ''"
-              />
-            </UFormField>
-          </div>
-
-          <!-- Account ID (Cloudflare R2) -->
-          <UFormField v-if="needsAccountId" :label="$t('storageConfig.accountId')">
-            <UInput v-model="form.accountId" />
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <UFormField :label="$t('storageConfig.bucket')">
+            <UInput v-model="form.bucket" size="xl" class="w-full" />
           </UFormField>
-
-          <!-- Bucket + Region -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <UFormField :label="$t('storageConfig.bucket')">
-              <UInput v-model="form.bucket" />
-            </UFormField>
-            <UFormField v-if="showRegion" :label="$t('storageConfig.region')">
-              <UInput v-model="form.region" placeholder="us-east-1" />
-            </UFormField>
-          </div>
-
-          <!-- Endpoint (MinIO) -->
-          <UFormField v-if="showEndpoint" :label="$t('storageConfig.endpoint')">
-            <UInput v-model="form.endpoint" placeholder="https://minio.example.com" />
+          <UFormField v-if="showRegion" :label="$t('storageConfig.region')">
+            <UInput v-model="form.region" placeholder="us-east-1" size="xl" class="w-full" />
           </UFormField>
+        </div>
 
-          <!-- Prefix -->
-          <UFormField :label="$t('storageConfig.prefix')">
-            <UInput v-model="form.prefix" placeholder="documents" />
-          </UFormField>
+        <UFormField v-if="showEndpoint" :label="$t('storageConfig.endpoint')">
+          <UInput v-model="form.endpoint" placeholder="https://minio.example.com" size="xl" class="w-full" />
+        </UFormField>
 
-          <!-- Force path style -->
-          <div class="flex items-center gap-2">
+        <UFormField :label="$t('storageConfig.prefix')">
+          <UInput v-model="form.prefix" placeholder="documents" size="xl" class="w-full" />
+        </UFormField>
+
+        <SettingsCard rows>
+          <SettingsRow :title="$t('storageConfig.forcePathStyle')">
             <USwitch v-model="form.forcePathStyle" size="sm" />
-            <span class="text-sm">{{ $t('storageConfig.forcePathStyle') }}</span>
-          </div>
-
-          <!-- Active toggle -->
-          <div class="flex items-center gap-2">
+          </SettingsRow>
+          <SettingsRow :title="$t('storageConfig.activeToggle')">
             <USwitch v-model="form.isActive" size="sm" />
-            <span class="text-sm">{{ $t('storageConfig.activeToggle') }}</span>
-          </div>
+          </SettingsRow>
+        </SettingsCard>
 
-          <!-- Test result banner -->
-          <div v-if="testResult" :class="[
-            'rounded-lg p-3 text-sm',
-            testResult.success ? 'bg-success-50 text-success-700 dark:bg-success-950 dark:text-success-300' : 'bg-error-50 text-error-700 dark:bg-error-950 dark:text-error-300',
-          ]">
-            <div class="flex items-center gap-2">
-              <UIcon :name="testResult.success ? 'i-lucide-check-circle' : 'i-lucide-x-circle'" class="size-4 shrink-0" />
-              <span>{{ testResult.success ? $t('storageConfig.testSuccess') : (testResult.error || $t('storageConfig.testError')) }}</span>
-            </div>
+        <div
+          v-if="testResult"
+          class="rounded-lg p-3 text-sm"
+          :class="testResult.success ? 'bg-success/10 text-success' : 'bg-error/10 text-error'"
+        >
+          <div class="flex items-center gap-2">
+            <UIcon :name="testResult.success ? 'i-lucide-check-circle' : 'i-lucide-x-circle'" class="size-4 shrink-0" />
+            <span>{{ testResult.success ? $t('storageConfig.testSuccess') : (testResult.error || $t('storageConfig.testError')) }}</span>
           </div>
-
-          <!-- Warning -->
-          <div class="rounded-lg p-3 text-sm bg-warning-50 text-warning-700 dark:bg-warning-950 dark:text-warning-300">
-            <div class="flex items-start gap-2">
-              <UIcon name="i-lucide-info" class="size-4 shrink-0 mt-0.5" />
-              <span>{{ $t('storageConfig.migrationWarning') }}</span>
-            </div>
-          </div>
-        </template>
-
-        <!-- Actions -->
-        <div class="flex justify-end gap-2 pt-2 border-t border-default">
-          <UButton variant="ghost" @click="cancelEdit" type="button">{{ $t('common.cancel') }}</UButton>
-          <UButton
-            :label="$t('storageConfig.testConnection')"
-            variant="outline"
-            :loading="testing"
-            :disabled="!canSave"
-            icon="i-lucide-plug"
-            type="button"
-            @click="onTest"
-          />
-          <UButton
-            :loading="saving"
-            :disabled="!canSave"
-            type="button"
-            @click="onSave"
-          >
-            {{ $t('common.save') }}
-          </UButton>
         </div>
-      </div>
-    </UPageCard>
 
-    <!-- Delete confirmation modal -->
-    <UModal v-model:open="deleteConfirmOpen">
-      <template #header>
-        <h3 class="text-lg font-semibold">{{ $t('storageConfig.deleteConfirmTitle') }}</h3>
-      </template>
-      <template #body>
-        <p>{{ $t('storageConfig.deleteConfirm') }}</p>
-      </template>
-      <template #footer>
-        <div class="flex justify-end gap-2">
-          <UButton variant="ghost" @click="deleteConfirmOpen = false" type="button">{{ $t('common.cancel') }}</UButton>
-          <UButton color="error" @click="onDelete" type="button">{{ $t('common.delete') }}</UButton>
+        <div class="rounded-lg bg-warning/10 p-3 text-sm text-warning">
+          <div class="flex items-start gap-2">
+            <UIcon name="i-lucide-info" class="mt-0.5 size-4 shrink-0" />
+            <span>{{ $t('storageConfig.migrationWarning') }}</span>
+          </div>
         </div>
       </template>
-    </UModal>
+
+      <template #footer-start>
+        <UButton
+          :label="$t('storageConfig.testConnection')"
+          color="neutral"
+          variant="outline"
+          :loading="testing"
+          :disabled="!canSave"
+          icon="i-lucide-plug"
+          @click="onTest"
+        />
+      </template>
+    </SettingsFormSlideover>
+
+    <SharedConfirmModal
+      v-model:open="deleteConfirmOpen"
+      :title="$t('storageConfig.deleteConfirmTitle')"
+      :description="$t('storageConfig.deleteConfirm')"
+      icon="i-lucide-trash-2"
+      color="error"
+      :confirm-label="$t('common.delete')"
+      :loading="deleting"
+      @confirm="onDelete"
+    />
   </div>
 </template>

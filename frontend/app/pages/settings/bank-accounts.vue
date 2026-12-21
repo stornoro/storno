@@ -186,22 +186,31 @@ function buildPayload() {
   }
 }
 
+const resetModalOpen = ref(false)
+const pendingReset = ref<{ id: string, payload: Record<string, unknown> } | null>(null)
+
+async function onConfirmReset() {
+  if (!pendingReset.value) return
+  saving.value = true
+  const retry = await runUpdate(pendingReset.value.id, { ...pendingReset.value.payload, confirmReset: true })
+  saving.value = false
+  if (retry === true) {
+    toast.add({ title: $t('bankAccounts.updateSuccess'), color: 'success' })
+    resetModalOpen.value = false
+    modalOpen.value = false
+  }
+}
+
 async function onSave() {
   saving.value = true
   let payload = buildPayload() as Record<string, unknown>
   if (editingAccount.value) {
     const ok = await runUpdate(editingAccount.value.id, payload)
     if (ok === 'locked') {
-      // Backend says the opening balance is locked because cash transactions exist.
-      // Confirm with the user, then retry with the override flag.
-      if (window.confirm($t('bankAccounts.openingBalanceResetConfirm'))) {
-        payload = { ...payload, confirmReset: true }
-        const retry = await runUpdate(editingAccount.value.id, payload)
-        if (retry === true) {
-          toast.add({ title: $t('bankAccounts.updateSuccess'), color: 'success' })
-          modalOpen.value = false
-        }
-      }
+      // The opening balance is locked because cash transactions exist. Ask, then the
+      // confirmation retries with the override flag.
+      pendingReset.value = { id: editingAccount.value.id, payload }
+      resetModalOpen.value = true
     }
     else if (ok === true) {
       toast.add({ title: $t('bankAccounts.updateSuccess'), color: 'success' })
@@ -272,46 +281,25 @@ onMounted(() => {
 
 <template>
   <div>
-    <UPageCard
-      :title="$t('bankAccounts.title')"
-      :description="$t('settings.bankAccountsDescription')"
-      variant="naked"
-      orientation="horizontal"
-      class="mb-4"
-    >
-      <div class="flex flex-wrap gap-2 lg:ms-auto">
-        <UButton
-          v-if="cashRegisterEnabled && !cashAccountExists"
-          :label="$t('bankAccounts.addCashAccount')"
-          color="neutral"
-          variant="outline"
-          icon="i-lucide-coins"
-          @click="openCreate('cash')"
-        />
-        <UButton
-          :label="$t('bankAccounts.addAccount')"
-          color="neutral"
-          icon="i-lucide-plus"
-          @click="openCreate('bank')"
-        />
-      </div>
-    </UPageCard>
+    <SettingsPageHeader :description="$t('settings.bankAccountsDescription')">
+      <UButton
+        v-if="cashRegisterEnabled && !cashAccountExists"
+        :label="$t('bankAccounts.addCashAccount')"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-coins"
+        @click="openCreate('cash')"
+      />
+      <UButton :label="$t('bankAccounts.addAccount')" icon="i-lucide-plus" @click="openCreate('bank')" />
+    </SettingsPageHeader>
 
-    <UPageCard
-      variant="subtle"
-      :ui="{ container: 'p-0 sm:p-0 gap-y-0', wrapper: 'items-stretch' }"
-    >
+    <SettingsTableCard>
       <UTable
+        v-if="!(!loading && accounts.length === 0)"
         :data="accounts"
         :columns="columns"
         :loading="loading"
-        :ui="{
-          base: 'table-fixed',
-          thead: '[&>tr]:bg-elevated/50 [&>tr]:after:content-none',
-          tbody: '[&>tr]:last:[&>td]:border-b-0',
-          th: 'px-4',
-          td: 'px-4 border-b border-default',
-        }"
+        :ui="settingsTableUi"
       >
         <template #iban-cell="{ row }">
           <span v-if="row.original.type === 'cash'" class="inline-flex items-center gap-1.5 text-sm">
@@ -322,10 +310,10 @@ onMounted(() => {
             {{ row.original.iban }}
             <UButton icon="i-lucide-copy" variant="ghost" size="xs" @click="copy(row.original.iban)" />
           </span>
-          <span v-else class="text-sm text-(--ui-text-muted)">-</span>
+          <span v-else class="text-sm text-muted">-</span>
         </template>
         <template #isDefault-cell="{ row }">
-          <UBadge v-if="row.original.isDefault" color="success" variant="subtle" size="sm">
+          <UBadge v-if="row.original.isDefault" color="primary" variant="subtle" size="sm" icon="i-lucide-star">
             {{ $t('bankAccounts.isDefault') }}
           </UBadge>
         </template>
@@ -336,18 +324,18 @@ onMounted(() => {
             size="sm"
             @update:model-value="(val: boolean) => store.updateBankAccount(row.original.id, { showOnInvoice: val })"
           />
-          <span v-else class="text-(--ui-text-muted) text-xs">—</span>
+          <span v-else class="text-muted text-xs">—</span>
         </template>
         <template #actions-cell="{ row }">
-          <div class="flex gap-1">
-            <UButton icon="i-lucide-pencil" variant="ghost" size="xs" @click="openEdit(row.original)" />
-            <UButton icon="i-lucide-trash-2" variant="ghost" size="xs" color="error" @click="openDelete(row.original)" />
+          <div class="flex justify-end gap-1">
+            <UButton icon="i-lucide-pencil" variant="ghost" color="neutral" size="xs" :aria-label="$t('common.edit')" @click="openEdit(row.original)" />
+            <UButton icon="i-lucide-trash-2" variant="ghost" color="error" size="xs" :aria-label="$t('common.delete')" @click="openDelete(row.original)" />
           </div>
         </template>
       </UTable>
 
       <UEmpty v-if="!loading && accounts.length === 0" icon="i-lucide-landmark" :title="$t('bankAccounts.noAccounts')" class="py-12" />
-    </UPageCard>
+    </SettingsTableCard>
 
     <SharedConfirmModal
       v-model:open="deleteModalOpen"
@@ -360,18 +348,24 @@ onMounted(() => {
       @confirm="onDelete"
     />
 
-    <!-- Create/Edit Slideover -->
-    <USlideover v-model:open="modalOpen">
-      <template #header>
-        <div class="flex items-center justify-between w-full">
-          <h3 class="text-lg font-semibold">{{ editingAccount ? $t('bankAccounts.editAccount') : (isCashForm ? $t('bankAccounts.addCashAccount') : $t('bankAccounts.addAccount')) }}</h3>
-          <div v-if="!isCashForm" class="flex items-center gap-2">
-            <USwitch v-model="form.isDefault" size="sm" />
-            <span class="text-sm text-(--ui-text-muted)">{{ $t('bankAccounts.isDefault') }}</span>
-          </div>
-        </div>
-      </template>
-      <template #body>
+    <SharedConfirmModal
+      v-model:open="resetModalOpen"
+      :title="$t('bankAccounts.openingBalance')"
+      :description="$t('bankAccounts.openingBalanceResetConfirm')"
+      color="warning"
+      :confirm-label="$t('common.confirm')"
+      :loading="saving"
+      @confirm="onConfirmReset"
+    />
+
+    <SettingsFormSlideover
+      v-model:open="modalOpen"
+      :title="editingAccount ? $t('bankAccounts.editAccount') : (isCashForm ? $t('bankAccounts.addCashAccount') : $t('bankAccounts.addAccount'))"
+      :description="companyStore.currentCompany?.name"
+      :loading="saving"
+      :disabled="!canSave"
+      @submit="onSave"
+    >
         <div class="space-y-4">
           <UFormField v-if="!editingAccount" :label="$t('bankAccounts.type')">
             <USelectMenu v-model="form.type" :items="typeOptions" value-key="value" size="xl" class="w-full" />
@@ -413,16 +407,15 @@ onMounted(() => {
                 <UInput v-model="form.openingBalanceDate" type="date" size="xl" class="w-full" />
               </UFormField>
             </div>
-            <p class="text-xs text-(--ui-text-muted)">{{ $t('bankAccounts.openingBalanceHint') }}</p>
+            <p class="text-xs text-muted">{{ $t('bankAccounts.openingBalanceHint') }}</p>
           </template>
+
+          <SettingsCard v-if="!isCashForm" rows>
+            <SettingsRow :title="$t('bankAccounts.isDefault')">
+              <USwitch v-model="form.isDefault" />
+            </SettingsRow>
+          </SettingsCard>
         </div>
-      </template>
-      <template #footer>
-        <div class="flex justify-end gap-2">
-          <UButton variant="ghost" @click="modalOpen = false">{{ $t('common.cancel') }}</UButton>
-          <UButton :loading="saving" :disabled="!canSave" @click="onSave">{{ $t('common.save') }}</UButton>
-        </div>
-      </template>
-    </USlideover>
+    </SettingsFormSlideover>
   </div>
 </template>

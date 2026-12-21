@@ -18,6 +18,14 @@ const inviteModalOpen = ref(false)
 const editModalOpen = ref(false)
 const editingMember = ref<TeamMember | null>(null)
 
+const activeTab = ref('members')
+const tabItems = computed(() => [
+  { label: $t('settings.teamManagement.membersTab'), value: 'members', badge: members.value.length },
+  ...(meta.value.canManage
+    ? [{ label: $t('settings.invitations.tab'), value: 'invitations', badge: invitations.value.length }]
+    : []),
+])
+
 const memberColumns = [
   { id: 'user', header: $t('settings.teamManagement.user') },
   { accessorKey: 'role', header: $t('settings.role') },
@@ -176,45 +184,40 @@ onMounted(async () => {
 
 <template>
   <div>
-    <UPageCard
-      :title="$t('settings.team')"
-      :description="$t('settings.teamDescription')"
-      variant="naked"
-      orientation="horizontal"
-      class="mb-4"
-    >
+    <SettingsPageHeader :description="$t('settings.teamDescription')">
       <UButton
         v-if="meta.canManage"
         :label="$t('settings.inviteMember')"
-        color="neutral"
         icon="i-lucide-user-plus"
-        class="w-fit lg:ms-auto"
         @click="inviteModalOpen = true"
       />
-    </UPageCard>
+    </SettingsPageHeader>
 
-    <UPageCard
-      variant="subtle"
-      :ui="{ container: 'p-0 sm:p-0 gap-y-0', wrapper: 'items-stretch' }"
-    >
+    <UTabs
+      v-model="activeTab"
+      :items="tabItems"
+      variant="link"
+      :content="false"
+      class="mb-4"
+    />
+
+    <SettingsTableCard v-if="activeTab === 'members'">
       <UTable
+        v-if="!(!loading && members.length === 0)"
         :data="members"
         :columns="memberColumns"
         :loading="loading"
-        :ui="{
-          base: 'table-fixed',
-          thead: '[&>tr]:bg-elevated/50 [&>tr]:after:content-none',
-          tbody: '[&>tr]:last:[&>td]:border-b-0',
-          th: 'px-4',
-          td: 'px-4 border-b border-default',
-        }"
+        :ui="settingsTableUi"
       >
         <template #user-cell="{ row }">
           <div class="flex items-center gap-3">
             <UAvatar :text="getInitials(row.original)" size="sm" />
-            <div>
-              <div class="font-medium">{{ getFullName(row.original) }}</div>
-              <div class="text-sm text-muted">{{ row.original.user.email }}</div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 font-medium text-highlighted">
+                <span class="truncate">{{ getFullName(row.original) }}</span>
+                <span v-if="row.original.isCurrentUser" class="shrink-0 text-xs font-normal text-muted">{{ $t('settings.teamManagement.you') }}</span>
+              </div>
+              <div class="truncate text-sm text-muted">{{ row.original.user.email }}</div>
             </div>
           </div>
         </template>
@@ -226,7 +229,7 @@ onMounted(async () => {
             <UIcon
               v-if="row.original.hasCustomPermissions"
               name="i-lucide-shield-check"
-              class="size-4 text-(--ui-text-muted)"
+              class="size-4 text-muted"
               :title="$t('settings.teamManagement.customPermissionsActive')"
             />
           </div>
@@ -248,15 +251,14 @@ onMounted(async () => {
           </span>
         </template>
         <template #actions-cell="{ row }">
-          <UDropdownMenu
-            v-if="meta.canManage && !row.original.isCurrentUser && !row.original.isSuperAdmin"
-            :items="getMemberActions(row.original)"
-          >
-            <UButton icon="i-lucide-ellipsis-vertical" variant="ghost" size="xs" />
-          </UDropdownMenu>
-          <span v-else-if="row.original.isCurrentUser" class="text-xs text-muted italic">
-            (tu)
-          </span>
+          <div class="flex justify-end">
+            <UDropdownMenu
+              v-if="meta.canManage && !row.original.isCurrentUser && !row.original.isSuperAdmin"
+              :items="getMemberActions(row.original)"
+            >
+              <UButton icon="i-lucide-ellipsis-vertical" variant="ghost" color="neutral" size="xs" :aria-label="$t('common.actions')" />
+            </UDropdownMenu>
+          </div>
         </template>
       </UTable>
 
@@ -266,72 +268,63 @@ onMounted(async () => {
         :title="$t('settings.noTeamMembers')"
         class="py-12"
       />
-    </UPageCard>
+    </SettingsTableCard>
 
-    <!-- Pending Invitations -->
-    <div v-if="meta.canManage && invitations.length > 0" class="mt-8">
-      <UPageCard
-        :title="$t('settings.invitations.title')"
-        variant="naked"
-        class="mb-4"
-      />
-
-      <UPageCard
-        variant="subtle"
-        :ui="{ container: 'p-0 sm:p-0 gap-y-0', wrapper: 'items-stretch' }"
+    <SettingsTableCard v-else-if="meta.canManage">
+      <UTable
+        v-if="invitations.length > 0"
+        :data="invitations"
+        :columns="invitationColumns"
+        :ui="settingsTableUi"
       >
-        <UTable
-          :data="invitations"
-          :columns="invitationColumns"
-          :ui="{
-            base: 'table-fixed',
-            thead: '[&>tr]:bg-elevated/50 [&>tr]:after:content-none',
-            tbody: '[&>tr]:last:[&>td]:border-b-0',
-            th: 'px-4',
-            td: 'px-4 border-b border-default',
-          }"
-        >
-          <template #invRole-cell="{ row }">
-            <UBadge :color="getRoleColor(row.original.role)" variant="subtle" size="sm">
-              {{ $t(`settings.roles.${row.original.role}`) }}
-            </UBadge>
-          </template>
-          <template #invCompanies-cell="{ row }">
-            <span v-if="row.original.role === 'admin'" class="text-sm text-muted">
-              {{ $t('settings.teamManagement.allCompanies') }}
-            </span>
-            <span v-else-if="!row.original.allowedCompanies?.length" class="text-sm text-muted">
-              {{ $t('settings.teamManagement.allCompanies') }}
-            </span>
-            <span v-else class="text-sm">
-              {{ row.original.allowedCompanies.map((c: any) => c.name).join(', ') }}
-            </span>
-          </template>
-          <template #invExpires-cell="{ row }">
-            <span class="text-sm">{{ formatDate(row.original.expiresAt) }}</span>
-          </template>
-          <template #invActions-cell="{ row }">
-            <div class="flex gap-1">
-              <UButton
-                icon="i-lucide-send"
-                variant="ghost"
-                size="xs"
-                :title="$t('settings.invitations.resend')"
-                @click="onResendInvitation(row.original)"
-              />
-              <UButton
-                icon="i-lucide-x"
-                variant="ghost"
-                size="xs"
-                color="error"
-                :title="$t('settings.invitations.cancel')"
-                @click="openCancelInvitation(row.original)"
-              />
-            </div>
-          </template>
-        </UTable>
-      </UPageCard>
-    </div>
+        <template #invRole-cell="{ row }">
+          <UBadge :color="getRoleColor(row.original.role)" variant="subtle" size="sm">
+            {{ $t(`settings.roles.${row.original.role}`) }}
+          </UBadge>
+        </template>
+        <template #invCompanies-cell="{ row }">
+          <span v-if="row.original.role === 'admin'" class="text-sm text-muted">
+            {{ $t('settings.teamManagement.allCompanies') }}
+          </span>
+          <span v-else-if="!row.original.allowedCompanies?.length" class="text-sm text-muted">
+            {{ $t('settings.teamManagement.allCompanies') }}
+          </span>
+          <span v-else class="text-sm">
+            {{ row.original.allowedCompanies.map((c: any) => c.name).join(', ') }}
+          </span>
+        </template>
+        <template #invExpires-cell="{ row }">
+          <span class="text-sm">{{ formatDate(row.original.expiresAt) }}</span>
+        </template>
+        <template #invActions-cell="{ row }">
+          <div class="flex justify-end gap-1">
+            <UButton
+              icon="i-lucide-send"
+              variant="ghost"
+              color="neutral"
+              size="xs"
+              :aria-label="$t('settings.invitations.resend')"
+              @click="onResendInvitation(row.original)"
+            />
+            <UButton
+              icon="i-lucide-x"
+              variant="ghost"
+              size="xs"
+              color="error"
+              :aria-label="$t('settings.invitations.cancel')"
+              @click="openCancelInvitation(row.original)"
+            />
+          </div>
+        </template>
+      </UTable>
+
+      <UEmpty
+        v-else
+        icon="i-lucide-mail"
+        :title="$t('settings.invitations.noInvitations')"
+        class="py-12"
+      />
+    </SettingsTableCard>
 
     <SharedConfirmModal
       v-model:open="removeModalOpen"
@@ -355,13 +348,11 @@ onMounted(async () => {
       @confirm="onCancelInvitation"
     />
 
-    <!-- Invite Modal -->
     <TeamInviteMemberModal
       v-model:open="inviteModalOpen"
       @created="onInvitationCreated"
     />
 
-    <!-- Edit Member Modal -->
     <TeamEditMemberModal
       v-model:open="editModalOpen"
       :member="editingMember"

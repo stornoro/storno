@@ -15,8 +15,8 @@ const progressColor = computed(() => {
 <template>
   <div class="space-y-2">
     <div class="flex items-center justify-between text-sm">
-      <span class="text-(--ui-text-muted)">{{ step || $t('backup.processing') }}</span>
-      <span class="font-medium">{{ progress }}%</span>
+      <span class="text-muted">{{ step || $t('backup.processing') }}</span>
+      <span class="font-medium text-highlighted">{{ progress }}%</span>
     </div>
     <UProgress :model-value="progress" :color="progressColor" size="md" />
   </div>

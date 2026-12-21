@@ -135,37 +135,17 @@ onMounted(() => {
 
 <template>
   <div>
-    <UPageCard
-      :title="$t('vatRates.title')"
-      :description="$t('vatRates.description')"
-      variant="naked"
-      orientation="horizontal"
-      class="mb-4"
-    >
-      <UButton
-        :label="$t('vatRates.addRate')"
-        color="neutral"
-        icon="i-lucide-plus"
-        class="w-fit lg:ms-auto"
-        @click="openCreate"
-      />
-    </UPageCard>
+    <SettingsPageHeader :description="$t('vatRates.description')">
+      <UButton :label="$t('vatRates.addRate')" icon="i-lucide-plus" @click="openCreate" />
+    </SettingsPageHeader>
 
-    <UPageCard
-      variant="subtle"
-      :ui="{ container: 'p-0 sm:p-0 gap-y-0', wrapper: 'items-stretch' }"
-    >
+    <SettingsTableCard>
       <UTable
+        v-if="!(!loading && rates.length === 0)"
         :data="rates"
         :columns="columns"
         :loading="loading"
-        :ui="{
-          base: 'table-fixed',
-          thead: '[&>tr]:bg-elevated/50 [&>tr]:after:content-none',
-          tbody: '[&>tr]:last:[&>td]:border-b-0',
-          th: 'px-4',
-          td: 'px-4 border-b border-default',
-        }"
+        :ui="settingsTableUi"
       >
         <template #rate-cell="{ row }">
           <span class="font-mono font-semibold">{{ row.original.rate }}%</span>
@@ -181,60 +161,50 @@ onMounted(() => {
           </UBadge>
         </template>
         <template #actions-cell="{ row }">
-          <div class="flex gap-1">
-            <UButton icon="i-lucide-pencil" variant="ghost" size="xs" @click="openEdit(row.original)" />
-            <UButton icon="i-lucide-trash-2" variant="ghost" size="xs" color="error" @click="openDelete(row.original)" />
+          <div class="flex justify-end gap-1">
+            <UButton icon="i-lucide-pencil" variant="ghost" color="neutral" size="xs" :aria-label="$t('common.edit')" @click="openEdit(row.original)" />
+            <UButton icon="i-lucide-trash-2" variant="ghost" color="error" size="xs" :aria-label="$t('common.delete')" @click="openDelete(row.original)" />
           </div>
         </template>
       </UTable>
 
       <UEmpty v-if="!loading && rates.length === 0" icon="i-lucide-percent" :title="$t('vatRates.noRates')" class="py-12" />
-    </UPageCard>
+    </SettingsTableCard>
 
-    <!-- Create/Edit Slideover -->
-    <USlideover v-model:open="modalOpen">
-      <template #header>
-        <div class="flex items-center justify-between w-full">
-          <h3 class="text-lg font-semibold">{{ editingRate ? $t('vatRates.editRate') : $t('vatRates.addRate') }}</h3>
-          <div class="flex items-center gap-2">
-            <USwitch v-model="form.isDefault" size="sm" />
-            <span class="text-sm text-(--ui-text-muted)">{{ $t('vatRates.isDefault') }}</span>
-          </div>
+    <SettingsFormSlideover
+      v-model:open="modalOpen"
+      :title="editingRate ? $t('vatRates.editRate') : $t('vatRates.addRate')"
+      :loading="saving"
+      @submit="onSave"
+    >
+      <div class="space-y-4">
+        <div class="grid grid-cols-2 gap-3">
+          <UFormField :label="$t('vatRates.rate')">
+            <UInput v-model="form.rate" type="number" step="0.01" min="0" max="100" placeholder="21" size="xl" class="w-full" />
+          </UFormField>
+          <UFormField :label="$t('vatRates.label')">
+            <UInput v-model="form.label" placeholder="Standard" size="xl" class="w-full" />
+          </UFormField>
         </div>
-      </template>
-      <template #body>
-        <div class="space-y-4">
-          <div class="grid grid-cols-2 gap-3">
-            <UFormField :label="$t('vatRates.rate')">
-              <UInput v-model="form.rate" type="number" step="0.01" min="0" max="100" placeholder="21" />
-            </UFormField>
-            <UFormField :label="$t('vatRates.label')">
-              <UInput v-model="form.label" placeholder="Standard" />
-            </UFormField>
-          </div>
-          <div class="grid grid-cols-2 gap-3">
-            <UFormField :label="$t('vatRates.categoryCode')">
-              <USelectMenu v-model="form.categoryCode" :items="categoryCodeOptions" value-key="value" />
-            </UFormField>
-            <UFormField :label="$t('vatRates.position')">
-              <UInput v-model.number="form.position" type="number" min="0" />
-            </UFormField>
-          </div>
-          <div class="flex items-center gap-2">
-            <USwitch v-model="form.isActive" size="sm" />
-            <span class="text-sm">{{ $t('vatRates.isActive') }}</span>
-          </div>
+        <div class="grid grid-cols-2 gap-3">
+          <UFormField :label="$t('vatRates.categoryCode')">
+            <USelectMenu v-model="form.categoryCode" :items="categoryCodeOptions" value-key="value" size="xl" class="w-full" />
+          </UFormField>
+          <UFormField :label="$t('vatRates.position')">
+            <UInput v-model.number="form.position" type="number" min="0" size="xl" class="w-full" />
+          </UFormField>
         </div>
-      </template>
-      <template #footer>
-        <div class="flex justify-end gap-2">
-          <UButton variant="ghost" @click="modalOpen = false">{{ $t('common.cancel') }}</UButton>
-          <UButton :loading="saving" @click="onSave">{{ $t('common.save') }}</UButton>
-        </div>
-      </template>
-    </USlideover>
+        <SettingsCard rows>
+          <SettingsRow :title="$t('vatRates.isDefault')">
+            <USwitch v-model="form.isDefault" />
+          </SettingsRow>
+          <SettingsRow :title="$t('vatRates.isActive')">
+            <USwitch v-model="form.isActive" />
+          </SettingsRow>
+        </SettingsCard>
+      </div>
+    </SettingsFormSlideover>
 
-    <!-- Delete confirmation -->
     <SharedConfirmModal
       v-model:open="deleteModalOpen"
       :title="$t('vatRates.deleteRate')"

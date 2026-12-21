@@ -148,51 +148,30 @@ onMounted(() => {
 
 <template>
   <div>
-    <UPageCard
-      :title="$t('emailTemplates.title')"
-      :description="$t('settings.emailTemplatesDescription')"
-      variant="naked"
-      orientation="horizontal"
-      class="mb-4"
-    >
+    <SettingsPageHeader :description="$t('settings.emailTemplatesDescription')">
       <UButton
         v-if="can(P.EMAIL_TEMPLATE_MANAGE)"
         :label="$t('emailTemplates.addTemplate')"
-        color="neutral"
         icon="i-lucide-plus"
-        class="w-fit lg:ms-auto"
         @click="openCreate"
       />
-    </UPageCard>
+    </SettingsPageHeader>
 
-    <!-- Category tabs -->
-    <div class="mb-4 flex gap-1">
-      <UButton
-        v-for="tab in categoryTabs"
-        :key="tab.value"
-        :label="tab.label"
-        :variant="activeCategory === tab.value ? 'solid' : 'ghost'"
-        :color="activeCategory === tab.value ? 'primary' : 'neutral'"
-        size="sm"
-        @click="activeCategory = tab.value"
-      />
-    </div>
+    <UTabs
+      v-model="activeCategory"
+      :items="categoryTabs"
+      :content="false"
+      variant="link"
+      class="mb-4"
+    />
 
-    <UPageCard
-      variant="subtle"
-      :ui="{ container: 'p-0 sm:p-0 gap-y-0', wrapper: 'items-stretch' }"
-    >
+    <SettingsTableCard>
       <UTable
+        v-if="!(!loading && templates.length === 0)"
         :data="templates"
         :columns="columns"
         :loading="loading"
-        :ui="{
-          base: 'table-fixed',
-          thead: '[&>tr]:bg-elevated/50 [&>tr]:after:content-none',
-          tbody: '[&>tr]:last:[&>td]:border-b-0',
-          th: 'px-4',
-          td: 'px-4 border-b border-default',
-        }"
+        :ui="settingsTableUi"
       >
         <template #isDefault-cell="{ row }">
           <UBadge v-if="row.original.isDefault" color="success" variant="subtle" size="sm">
@@ -200,15 +179,15 @@ onMounted(() => {
           </UBadge>
         </template>
         <template #actions-cell="{ row }">
-          <div class="flex gap-1">
-            <UButton v-if="can(P.EMAIL_TEMPLATE_MANAGE)" icon="i-lucide-pencil" variant="ghost" size="xs" @click="openEdit(row.original)" />
-            <UButton v-if="can(P.EMAIL_TEMPLATE_MANAGE)" icon="i-lucide-trash-2" variant="ghost" size="xs" color="error" @click="openDelete(row.original)" />
+          <div v-if="can(P.EMAIL_TEMPLATE_MANAGE)" class="flex justify-end gap-1">
+            <UButton icon="i-lucide-pencil" variant="ghost" color="neutral" size="xs" :aria-label="$t('common.edit')" @click="openEdit(row.original)" />
+            <UButton icon="i-lucide-trash-2" variant="ghost" color="error" size="xs" :aria-label="$t('common.delete')" @click="openDelete(row.original)" />
           </div>
         </template>
       </UTable>
 
       <UEmpty v-if="!loading && templates.length === 0" icon="i-lucide-mail" :title="$t('emailTemplates.noTemplates')" class="py-12" />
-    </UPageCard>
+    </SettingsTableCard>
 
     <SharedConfirmModal
       v-model:open="deleteModalOpen"
@@ -221,75 +200,63 @@ onMounted(() => {
       @confirm="onDelete"
     />
 
-    <!-- Create/Edit Slideover -->
-    <USlideover v-model:open="modalOpen" :ui="{ content: 'sm:max-w-2xl' }">
-      <template #header>
-        <div class="flex items-center justify-between w-full">
-          <h3 class="text-lg font-semibold">{{ editingTemplate ? $t('emailTemplates.editTemplate') : $t('emailTemplates.addTemplate') }}</h3>
+    <SettingsFormSlideover
+      v-model:open="modalOpen"
+      wide
+      :title="editingTemplate ? $t('emailTemplates.editTemplate') : $t('emailTemplates.addTemplate')"
+      :loading="saving"
+      @submit="onSave"
+    >
+      <div class="flex flex-col gap-5">
+        <UFormField :label="$t('emailTemplates.name')">
+          <UInput v-model="form.name" :placeholder="$t('emailTemplates.namePlaceholder')" size="xl" class="w-full" />
+        </UFormField>
+
+        <UFormField :label="$t('emailTemplates.subject')">
+          <UInput
+            ref="subjectInputRef"
+            v-model="form.subject"
+            size="xl"
+            class="w-full"
+            :placeholder="$t('emailTemplates.subjectPlaceholder')"
+            @focus="activeField = 'subject'"
+          />
+        </UFormField>
+
+        <UFormField :label="$t('emailTemplates.body')" class="flex-1">
+          <SharedMarkdownEditor
+            ref="bodyEditorRef"
+            v-model="form.body"
+            :rows="14"
+            @focus="activeField = 'body'"
+          />
+        </UFormField>
+
+        <div v-if="store.availableVariables.length > 0" class="space-y-2">
           <div class="flex items-center gap-2">
-            <USwitch v-model="form.isDefault" size="sm" />
-            <span class="text-sm text-(--ui-text-muted)">{{ $t('emailTemplates.isDefault') }}</span>
+            <UIcon name="i-lucide-braces" class="size-4 text-muted" />
+            <span class="text-xs font-medium text-muted uppercase tracking-wide">{{ $t('emailTemplates.variables') }}</span>
+            <span class="text-xs text-dimmed">&mdash; {{ $t('emailTemplates.variablesClickHint') }}</span>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              v-for="v in store.availableVariables"
+              :key="v"
+              type="button"
+              class="inline-flex cursor-pointer items-center gap-1 rounded-md border border-default bg-elevated px-2 py-1 font-mono text-xs text-muted transition-colors hover:text-default hover:bg-elevated/80"
+              @click="insertVariable(v)"
+            >
+              {{ v }}
+            </button>
           </div>
         </div>
-      </template>
 
-      <template #body>
-        <div class="flex flex-col gap-5">
-          <!-- Template name -->
-          <UFormField :label="$t('emailTemplates.name')">
-            <UInput v-model="form.name" :placeholder="$t('emailTemplates.namePlaceholder')" />
-          </UFormField>
-
-          <!-- Subject — full width -->
-          <UFormField :label="$t('emailTemplates.subject')">
-            <UInput
-              ref="subjectInputRef"
-              v-model="form.subject"
-              size="xl"
-              class="w-full"
-              :placeholder="$t('emailTemplates.subjectPlaceholder')"
-              @focus="activeField = 'subject'"
-            />
-          </UFormField>
-
-          <!-- Body editor -->
-          <UFormField :label="$t('emailTemplates.body')" class="flex-1">
-            <SharedMarkdownEditor
-              ref="bodyEditorRef"
-              v-model="form.body"
-              :rows="14"
-              @focus="activeField = 'body'"
-            />
-          </UFormField>
-
-          <!-- Variables chips — always visible -->
-          <div v-if="store.availableVariables.length > 0" class="space-y-2">
-            <div class="flex items-center gap-2">
-              <UIcon name="i-lucide-braces" class="size-4 text-(--ui-text-muted)" />
-              <span class="text-xs font-medium text-(--ui-text-muted) uppercase tracking-wide">{{ $t('emailTemplates.variables') }}</span>
-              <span class="text-xs text-(--ui-text-dimmed)">&mdash; {{ $t('emailTemplates.variablesClickHint') }}</span>
-            </div>
-            <div class="flex flex-wrap gap-1.5">
-              <button
-                v-for="v in store.availableVariables"
-                :key="v"
-                type="button"
-                class="inline-flex items-center gap-1 px-2 py-1 text-xs font-mono rounded-md bg-(--ui-bg-elevated) border border-(--ui-border) text-(--ui-text-muted) hover:text-(--ui-text) hover:border-(--ui-border-hover) hover:bg-(--ui-bg-elevated)/80 transition-colors cursor-pointer"
-                @click="insertVariable(v)"
-              >
-                {{ v }}
-              </button>
-            </div>
-          </div>
-        </div>
-      </template>
-
-      <template #footer>
-        <div class="flex justify-end gap-2">
-          <UButton variant="ghost" @click="modalOpen = false">{{ $t('common.cancel') }}</UButton>
-          <UButton :loading="saving" @click="onSave">{{ $t('common.save') }}</UButton>
-        </div>
-      </template>
-    </USlideover>
+        <SettingsCard rows>
+          <SettingsRow :title="$t('emailTemplates.isDefault')">
+            <USwitch v-model="form.isDefault" />
+          </SettingsRow>
+        </SettingsCard>
+      </div>
+    </SettingsFormSlideover>
   </div>
 </template>

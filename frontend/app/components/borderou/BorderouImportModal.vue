@@ -262,7 +262,7 @@ onMounted(() => {
         <!-- Bank account (bank_statement only) -->
         <div v-if="isBankStatement">
           <label class="block text-sm font-medium mb-1.5">
-            <span class="text-red-500">*</span> {{ $t('bankStatement.ibanLabel') }}
+            <span class="text-error">*</span> {{ $t('bankStatement.ibanLabel') }}
           </label>
           <USelectMenu
             v-model="bankAccountId"
@@ -275,7 +275,7 @@ onMounted(() => {
         <!-- Provider (borderou + marketplace) -->
         <div v-if="!isBankStatement">
           <label class="block text-sm font-medium mb-1.5">
-            <span class="text-red-500">*</span> {{ isMarketplace ? $t('marketplace.providerLabel') : $t('borderou.providerLabel') }}
+            <span class="text-error">*</span> {{ isMarketplace ? $t('marketplace.providerLabel') : $t('borderou.providerLabel') }}
           </label>
           <USelectMenu
             v-model="provider"
@@ -309,11 +309,11 @@ onMounted(() => {
         <!-- File upload (drag & drop) -->
         <div>
           <label class="block text-sm font-medium mb-1.5">
-            <span class="text-red-500">*</span> {{ $t('borderou.fileLabel') }}
+            <span class="text-error">*</span> {{ $t('borderou.fileLabel') }}
           </label>
           <div
             class="border-2 border-dashed rounded-lg p-6 text-center transition-colors cursor-pointer"
-            :class="dragOver ? 'border-primary bg-primary/5' : 'border-(--ui-border)'"
+            :class="dragOver ? 'border-primary bg-primary/5' : 'border-default'"
             @dragover.prevent="dragOver = true"
             @dragleave="dragOver = false"
             @drop.prevent="onDrop"
@@ -330,21 +330,21 @@ onMounted(() => {
             <template v-if="file">
               <UIcon name="i-lucide-file-check" class="w-8 h-8 mx-auto text-primary mb-2" />
               <p class="text-sm font-medium">{{ file.name }}</p>
-              <p v-if="queue.length" class="text-xs text-(--ui-text-muted) mt-0.5">{{ $t('borderou.queueRemaining', { count: queue.length }) }}</p>
+              <p v-if="queue.length" class="text-xs text-muted mt-0.5">{{ $t('borderou.queueRemaining', { count: queue.length }) }}</p>
               <button
                 type="button"
-                class="text-xs text-(--ui-text-muted) hover:text-primary mt-1 underline"
+                class="text-xs text-muted hover:text-primary mt-1 underline"
                 @click.stop="clearFile"
               >
                 {{ $t('common.change') }}
               </button>
             </template>
             <template v-else>
-              <UIcon name="i-lucide-upload" class="w-8 h-8 mx-auto text-(--ui-text-muted) mb-2" />
-              <p class="text-sm text-(--ui-text-muted)">
+              <UIcon name="i-lucide-upload" class="w-8 h-8 mx-auto text-muted mb-2" />
+              <p class="text-sm text-muted">
                 {{ $t('borderou.fileDragHint') }}
               </p>
-              <p v-if="isBankStatement" class="text-xs text-(--ui-text-muted) mt-1">
+              <p v-if="isBankStatement" class="text-xs text-muted mt-1">
                 {{ $t('borderou.pdfHint') }}
               </p>
             </template>

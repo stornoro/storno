@@ -22,12 +22,15 @@ const allModules = [
 ]
 
 const toggles = ref<Record<string, boolean>>({})
+const snapshot = ref('')
+const dirty = computed(() => JSON.stringify(toggles.value) !== snapshot.value)
 
 function loadToggles() {
   const enabled = companyStore.currentCompany?.enabledModules
   for (const mod of allModules) {
     toggles.value[mod.key] = isModuleEnabledIn(enabled, mod.key)
   }
+  snapshot.value = JSON.stringify(toggles.value)
 }
 
 loadToggles()
@@ -48,6 +51,7 @@ async function onSave() {
 
   const result = await companyStore.updateCompany(companyId, { enabledModules } as any)
   if (result) {
+    snapshot.value = JSON.stringify(toggles.value)
     toast.add({ title: $t('common.saved'), color: 'success' })
   }
   else {
@@ -60,39 +64,20 @@ async function onSave() {
 
 <template>
   <div>
-    <UPageCard
-      :title="$t('settings.modules.title')"
-      :description="$t('settings.modules.description')"
-      variant="naked"
-      orientation="horizontal"
-      class="mb-4"
-    />
+    <SettingsPageHeader :description="$t('settings.modules.description')" />
 
-    <UPageCard variant="subtle">
-      <div class="space-y-1">
-        <div
-          v-for="mod in allModules"
-          :key="mod.key"
-          class="flex items-center justify-between py-3 px-1"
-        >
-          <div class="flex items-center gap-3">
-            <UIcon :name="mod.icon" class="size-5 text-(--ui-text-muted)" />
-            <div>
-              <span class="text-sm font-medium">{{ mod.label }}</span>
-              <p v-if="mod.description" class="text-xs text-(--ui-text-muted)">
-                {{ mod.description }}
-              </p>
-            </div>
-          </div>
-          <USwitch v-model="toggles[mod.key]" size="sm" />
-        </div>
-      </div>
+    <SettingsCard rows>
+      <SettingsRow
+        v-for="mod in allModules"
+        :key="mod.key"
+        :title="mod.label"
+        :description="mod.description"
+        :icon="mod.icon"
+      >
+        <USwitch v-model="toggles[mod.key]" size="sm" />
+      </SettingsRow>
+    </SettingsCard>
 
-      <div class="flex justify-end pt-4 mt-4 border-t border-default">
-        <UButton :loading="saving" @click="onSave">
-          {{ $t('common.save') }}
-        </UButton>
-      </div>
-    </UPageCard>
+    <SettingsSaveBar :dirty="dirty" :loading="saving" @save="onSave" @discard="loadToggles" />
   </div>
 </template>

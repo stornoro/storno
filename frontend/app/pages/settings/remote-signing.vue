@@ -286,6 +286,41 @@ watch(signOpen, (isOpen) => {
   if (!isOpen) store.fetchRequests()
 })
 
+// The status band of this computer: one tone, icon and text per state of the state machine.
+type Tone = 'neutral' | 'success' | 'warning' | 'error'
+const band = computed<{ tone: Tone, icon: string, title: string, hint: string, spin?: boolean }>(() => {
+  const t = (k: string) => $t(`remoteSigning.thisComputer.${k}`)
+  if (!store.available) return { tone: 'warning', icon: 'i-lucide-power', title: t('onTitle'), hint: t('planEndedHint') }
+  switch (localState.value) {
+    case 'unknown': return { tone: 'neutral', icon: 'i-lucide-monitor', title: t('title'), hint: t('notCheckedHint') }
+    case 'checking': return { tone: 'neutral', icon: 'i-lucide-loader-circle', title: t('title'), hint: t('checking'), spin: true }
+    case 'absent': return { tone: 'neutral', icon: 'i-lucide-monitor-off', title: t('absentTitle'), hint: t('absentHint') }
+    case 'outdated': return { tone: 'warning', icon: 'i-lucide-circle-arrow-up', title: t('outdatedTitle'), hint: t('outdatedHint') }
+  }
+  if (!remote.value?.enabled) return { tone: 'neutral', icon: 'i-lucide-power-off', title: t('offTitle'), hint: t('description') }
+  if (remote.value.locked) return { tone: 'error', icon: 'i-lucide-lock', title: t('lockedTitle'), hint: t('lockedHint') }
+  return { tone: 'success', icon: 'i-lucide-shield-check', title: t('onTitle'), hint: t('onHint') }
+})
+
+const bandClass: Record<Tone, string> = {
+  neutral: 'border-default bg-elevated/50',
+  success: 'border-success/30 bg-success/5',
+  warning: 'border-warning/30 bg-warning/5',
+  error: 'border-error/30 bg-error/5',
+}
+const bandTile: Record<Tone, string> = {
+  neutral: 'bg-elevated text-muted',
+  success: 'bg-success/10 text-success',
+  warning: 'bg-warning/10 text-warning',
+  error: 'bg-error/10 text-error',
+}
+
+const requestColumns = [
+  { accessorKey: 'state', header: $t('remoteSigning.requests.colStatus') },
+  { id: 'documents', header: $t('remoteSigning.requests.colDocuments') },
+  { accessorKey: 'createdAt', header: $t('remoteSigning.requests.colDate') },
+]
+
 // ── Loading ────────────────────────────────────────────────────────
 
 let refreshTimer: ReturnType<typeof setInterval> | null = null
@@ -311,156 +346,105 @@ onUnmounted(() => {
 
 <template>
   <div>
-    <UPageCard
-      :title="$t('remoteSigning.title')"
-      :description="$t('remoteSigning.description')"
-      variant="naked"
-      orientation="horizontal"
-      class="mb-4"
-    >
-      <div v-if="store.available" class="flex flex-col gap-1 lg:ms-auto lg:items-end">
+    <SettingsPageHeader :description="$t('remoteSigning.description')">
+      <div v-if="store.available" class="flex flex-col items-start gap-1">
         <UButton
           :label="$t('remoteSigning.sign.open')"
           icon="i-lucide-signature"
-          color="neutral"
-          class="w-fit"
           :disabled="store.agents.length === 0"
           @click="signOpen = true"
         />
-        <p v-if="store.agents.length === 0" class="text-xs text-muted lg:text-right">{{ $t('remoteSigning.sign.needAgent') }}</p>
+        <p v-if="store.agents.length === 0" class="text-xs text-muted">{{ $t('remoteSigning.sign.needAgent') }}</p>
       </div>
-    </UPageCard>
+    </SettingsPageHeader>
 
     <div v-if="!store.loaded" class="space-y-4">
       <USkeleton class="h-40 w-full rounded-lg" />
       <USkeleton class="h-32 w-full rounded-lg" />
     </div>
 
-    <UPageCard v-else-if="store.loadFailed && !store.available" variant="subtle">
+    <SettingsCard v-else-if="store.loadFailed && !store.available">
       <div class="flex items-center gap-3">
         <UIcon name="i-lucide-circle-x" class="size-5 shrink-0 text-error" />
         <p class="flex-1 text-sm">{{ $t('remoteSigning.loadFailed') }}</p>
         <UButton size="sm" color="neutral" variant="outline" :label="$t('remoteSigning.retry')" @click="store.fetchAgents()" />
       </div>
-    </UPageCard>
+    </SettingsCard>
 
-    <div v-else class="space-y-6">
+    <template v-else>
       <!-- Free plan: the upgrade prompt; below it only what lets a downgraded user switch off and disconnect -->
-      <UPageCard v-if="!store.available" variant="subtle">
+      <SettingsCard v-if="!store.available" class="mb-4">
         <div class="flex items-start gap-3">
-          <UIcon name="i-lucide-lock" class="size-5 text-(--ui-text-muted) mt-0.5" />
+          <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-elevated text-muted">
+            <UIcon name="i-lucide-lock" class="size-5" />
+          </span>
           <div>
-            <p class="font-medium">{{ $t('remoteSigning.plan.title') }}</p>
-            <p class="text-sm text-(--ui-text-muted)">{{ $t('remoteSigning.plan.hint') }}</p>
-            <UButton class="mt-3" to="/settings/billing" :label="$t('remoteSigning.plan.cta')" color="primary" />
+            <p class="text-sm font-semibold text-highlighted">{{ $t('remoteSigning.plan.title') }}</p>
+            <p class="text-sm text-muted">{{ $t('remoteSigning.plan.hint') }}</p>
+            <UButton class="mt-3" to="/settings/billing" :label="$t('remoteSigning.plan.cta')" />
           </div>
         </div>
-      </UPageCard>
+      </SettingsCard>
 
-      <!-- This computer -->
-      <UPageCard v-if="store.available || remote?.enabled" :title="$t('remoteSigning.thisComputer.title')" :description="$t('remoteSigning.thisComputer.description')" variant="subtle">
-        <!-- Free plan with remote signing still on here: switching off is the only action -->
-        <div v-if="!store.available" class="space-y-4">
-          <div class="flex items-start gap-3">
-            <span class="mt-1.5 size-2 shrink-0 rounded-full bg-warning" aria-hidden="true" />
-            <div class="space-y-1">
-              <p class="font-medium">{{ $t('remoteSigning.thisComputer.onTitle') }}</p>
-              <p class="text-sm text-muted">{{ $t('remoteSigning.thisComputer.planEndedHint') }}</p>
+      <div v-if="store.available || remote?.enabled" class="mb-7 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-4 rounded-lg border px-4 py-3.5" :class="bandClass[band.tone]">
+          <div class="flex min-w-0 max-w-xl items-start gap-3">
+            <span class="flex size-9 shrink-0 items-center justify-center rounded-lg" :class="bandTile[band.tone]">
+              <UIcon :name="band.icon" class="size-5" :class="{ 'animate-spin': band.spin }" />
+            </span>
+            <div class="min-w-0">
+              <p class="text-sm font-semibold text-highlighted">{{ band.title }}</p>
+              <p class="text-[13px] text-muted">{{ band.hint }}</p>
+              <p v-if="store.available && localState === 'ready' && remote?.enabled && !remote.locked && remote.lastSignedAt" class="mt-0.5 text-xs text-muted">
+                {{ $t('remoteSigning.thisComputer.lastSigned', { date: formatDateTime(remote.lastSignedAt) }) }}
+              </p>
             </div>
           </div>
-          <UButton color="error" variant="outline" class="w-fit" :label="$t('remoteSigning.thisComputer.disable')" @click="disableOpen = true" />
-        </div>
 
-        <div v-else-if="localState === 'unknown'" class="flex flex-wrap items-center gap-3">
-          <p class="flex-1 text-sm text-muted">{{ $t('remoteSigning.thisComputer.notCheckedHint') }}</p>
-          <UButton icon="i-lucide-search" color="neutral" variant="outline" :label="$t('remoteSigning.thisComputer.check')" @click="checkLocal" />
-        </div>
-
-        <div v-else-if="localState === 'checking'" class="flex items-center gap-2 text-sm text-muted">
-          <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />
-          {{ $t('remoteSigning.thisComputer.checking') }}
-        </div>
-
-        <div v-else-if="localState === 'absent'" class="space-y-3">
-          <div class="flex items-start gap-3">
-            <UIcon name="i-lucide-monitor-off" class="size-5 shrink-0 text-muted mt-0.5" />
-            <div class="space-y-1">
-              <p class="font-medium">{{ $t('remoteSigning.thisComputer.absentTitle') }}</p>
-              <p class="text-sm text-muted">{{ $t('remoteSigning.thisComputer.absentHint') }}</p>
-            </div>
-          </div>
           <div class="flex flex-wrap gap-2">
-            <UButton :to="DOWNLOAD_URL" target="_blank" icon="i-lucide-download" color="neutral" variant="outline" :label="$t('remoteSigning.thisComputer.download')" />
-            <UButton icon="i-lucide-refresh-cw" color="neutral" variant="ghost" :label="$t('remoteSigning.thisComputer.check')" @click="checkLocal" />
+            <template v-if="!store.available">
+              <UButton color="error" variant="outline" :label="$t('remoteSigning.thisComputer.disable')" @click="disableOpen = true" />
+            </template>
+            <template v-else-if="localState === 'unknown'">
+              <UButton icon="i-lucide-search" color="neutral" variant="outline" :label="$t('remoteSigning.thisComputer.check')" @click="checkLocal" />
+            </template>
+            <template v-else-if="localState === 'absent'">
+              <UButton :to="DOWNLOAD_URL" target="_blank" icon="i-lucide-download" color="neutral" variant="outline" :label="$t('remoteSigning.thisComputer.download')" />
+              <UButton icon="i-lucide-refresh-cw" color="neutral" variant="ghost" :label="$t('remoteSigning.thisComputer.check')" @click="checkLocal" />
+            </template>
+            <template v-else-if="localState === 'outdated'">
+              <UButton icon="i-lucide-download" :loading="updating" :label="$t('remoteSigning.thisComputer.update')" @click="updateAgent" />
+              <UButton :to="DOWNLOAD_URL" target="_blank" color="neutral" variant="ghost" trailing-icon="i-lucide-arrow-up-right" :label="$t('remoteSigning.thisComputer.download')" />
+            </template>
+            <template v-else-if="remote">
+              <UButton v-if="!remote.enabled" icon="i-lucide-power" :loading="enabling" :label="$t('remoteSigning.thisComputer.enable')" @click="enable()" />
+              <template v-else-if="remote.locked">
+                <UButton icon="i-lucide-lock-open" :loading="unlocking" :label="$t('remoteSigning.thisComputer.unlock')" @click="unlock" />
+                <UButton color="error" variant="ghost" :label="$t('remoteSigning.thisComputer.disable')" @click="disableOpen = true" />
+              </template>
+              <UButton v-else color="error" variant="outline" :label="$t('remoteSigning.thisComputer.disable')" @click="disableOpen = true" />
+            </template>
           </div>
         </div>
 
-        <div v-else-if="localState === 'outdated'" class="space-y-3">
-          <div class="flex items-start gap-3">
-            <UIcon name="i-lucide-circle-arrow-up" class="size-5 shrink-0 text-warning mt-0.5" />
-            <div class="space-y-1">
-              <p class="font-medium">{{ $t('remoteSigning.thisComputer.outdatedTitle') }}</p>
-              <p class="text-sm text-muted">{{ $t('remoteSigning.thisComputer.outdatedHint') }}</p>
-            </div>
-          </div>
-          <div class="flex flex-wrap gap-2">
-            <UButton icon="i-lucide-download" :loading="updating" :label="$t('remoteSigning.thisComputer.update')" @click="updateAgent" />
-            <UButton :to="DOWNLOAD_URL" target="_blank" color="neutral" variant="ghost" trailing-icon="i-lucide-arrow-up-right" :label="$t('remoteSigning.thisComputer.download')" />
-          </div>
-        </div>
-
-        <div v-else-if="remote" class="space-y-4">
+        <template v-if="store.available && localState === 'ready' && remote">
           <!-- Off: say what switching on means before offering it -->
-          <template v-if="!remote.enabled">
-            <div class="flex items-center gap-2">
-              <span class="size-2 rounded-full bg-(--ui-text-dimmed)" aria-hidden="true" />
-              <p class="font-medium">{{ $t('remoteSigning.thisComputer.offTitle') }}</p>
-            </div>
-            <div class="space-y-2">
-              <p class="text-sm font-medium">{{ $t('remoteSigning.thisComputer.meansTitle') }}</p>
-              <ul class="list-disc space-y-1 ps-5 text-sm text-muted">
-                <li>{{ $t('remoteSigning.thisComputer.means.plugged') }}</li>
-                <li>{{ $t('remoteSigning.thisComputer.means.pin') }}</li>
-                <li>{{ $t('remoteSigning.thisComputer.means.wrongPin') }}</li>
-                <li>{{ $t('remoteSigning.thisComputer.means.audit') }}</li>
-                <li>{{ $t('remoteSigning.thisComputer.means.off') }}</li>
-              </ul>
-            </div>
-            <UButton icon="i-lucide-power" :loading="enabling" :label="$t('remoteSigning.thisComputer.enable')" @click="enable()" />
-          </template>
+          <div v-if="!remote.enabled" class="space-y-2">
+            <p class="text-sm font-medium text-highlighted">{{ $t('remoteSigning.thisComputer.meansTitle') }}</p>
+            <ul class="list-disc space-y-1 ps-5 text-sm text-muted">
+              <li>{{ $t('remoteSigning.thisComputer.means.plugged') }}</li>
+              <li>{{ $t('remoteSigning.thisComputer.means.pin') }}</li>
+              <li>{{ $t('remoteSigning.thisComputer.means.wrongPin') }}</li>
+              <li>{{ $t('remoteSigning.thisComputer.means.audit') }}</li>
+              <li>{{ $t('remoteSigning.thisComputer.means.off') }}</li>
+            </ul>
+          </div>
 
-          <!-- Locked after wrong PINs -->
-          <template v-else-if="remote.locked">
-            <div class="flex items-start gap-3">
-              <UIcon name="i-lucide-lock" class="size-5 shrink-0 text-error mt-0.5" />
-              <div class="space-y-1">
-                <p class="font-medium">{{ $t('remoteSigning.thisComputer.lockedTitle') }}</p>
-                <p class="text-sm text-muted">{{ $t('remoteSigning.thisComputer.lockedHint') }}</p>
-              </div>
-            </div>
-            <div class="flex flex-wrap gap-2">
-              <UButton icon="i-lucide-lock-open" :loading="unlocking" :label="$t('remoteSigning.thisComputer.unlock')" @click="unlock" />
-              <UButton color="error" variant="ghost" :label="$t('remoteSigning.thisComputer.disable')" @click="disableOpen = true" />
-            </div>
-          </template>
-
-          <!-- On -->
-          <template v-else>
-            <div class="flex items-start gap-3">
-              <span class="mt-1.5 size-2 shrink-0 rounded-full bg-success" aria-hidden="true" />
-              <div class="space-y-1">
-                <p class="font-medium">{{ $t('remoteSigning.thisComputer.onTitle') }}</p>
-                <p class="text-sm text-muted">{{ $t('remoteSigning.thisComputer.onHint') }}</p>
-                <p v-if="remote.lastSignedAt" class="text-xs text-muted">{{ $t('remoteSigning.thisComputer.lastSigned', { date: formatDateTime(remote.lastSignedAt) }) }}</p>
-              </div>
-            </div>
-            <UAlert v-if="enabledForOtherAccount" color="neutral" variant="subtle" icon="i-lucide-info" :description="$t('remoteSigning.thisComputer.otherAccount')" />
-            <UButton color="error" variant="outline" class="w-fit" :label="$t('remoteSigning.thisComputer.disable')" @click="disableOpen = true" />
-          </template>
+          <UAlert v-if="remote.enabled && !remote.locked && enabledForOtherAccount" color="neutral" variant="subtle" icon="i-lucide-info" :description="$t('remoteSigning.thisComputer.otherAccount')" />
 
           <div v-if="remote.enabled && localFingerprint" class="space-y-1">
-            <p class="text-sm font-medium">{{ $t('remoteSigning.thisComputer.fingerprint') }}</p>
-            <p class="w-fit rounded-md border border-default bg-elevated px-3 py-1.5 font-mono text-base tracking-wider text-highlighted select-all">{{ localFingerprint }}</p>
+            <p class="text-sm font-medium text-highlighted">{{ $t('remoteSigning.thisComputer.fingerprint') }}</p>
+            <p class="w-fit select-all rounded-md border border-default bg-elevated px-3 py-1.5 font-mono text-base tracking-wider text-highlighted">{{ localFingerprint }}</p>
             <p class="text-xs text-muted">{{ $t('remoteSigning.thisComputer.fingerprintHint') }}</p>
           </div>
 
@@ -472,22 +456,25 @@ onUnmounted(() => {
             :title="$t('remoteSigning.thisComputer.lastError')"
             :description="remote.lastError"
           />
-        </div>
-      </UPageCard>
+        </template>
+      </div>
 
-      <!-- My computers -->
-      <UPageCard v-if="store.available || store.agents.length > 0" :title="$t('remoteSigning.agents.title')" :description="$t('remoteSigning.agents.description')" variant="subtle">
-        <p v-if="store.agents.length === 0" class="text-sm text-muted">{{ $t('remoteSigning.agents.empty') }}</p>
-        <ul v-else class="divide-y divide-default">
-          <li v-for="agent in store.agents" :key="agent.id" class="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-start">
-            <div class="min-w-0 flex-1 space-y-1.5">
-              <div class="flex flex-wrap items-center gap-2">
-                <UIcon name="i-lucide-monitor" class="size-4 shrink-0 text-muted" />
-                <span class="font-medium text-highlighted">{{ agent.name }}</span>
-                <span class="text-xs text-muted">{{ platformLabel(agent.platform) }}<template v-if="agent.version"> · {{ $t('remoteSigning.agents.version', { version: agent.version }) }}</template></span>
-                <UBadge v-if="remote?.agentId === agent.id" color="primary" variant="subtle" size="sm">{{ $t('remoteSigning.agents.thisComputer') }}</UBadge>
-              </div>
-              <div class="flex flex-wrap items-center gap-1.5">
+      <SettingsSection
+        v-if="store.available || store.agents.length > 0"
+        :title="$t('remoteSigning.agents.title')"
+        :description="$t('remoteSigning.agents.description')"
+      >
+        <SettingsCard v-if="store.agents.length === 0">
+          <p class="text-sm text-muted">{{ $t('remoteSigning.agents.empty') }}</p>
+        </SettingsCard>
+        <SettingsCard v-else rows>
+          <SettingsRow v-for="agent in store.agents" :key="agent.id" :title="agent.name" icon="i-lucide-monitor">
+            <template #badge>
+              <span class="text-xs font-normal text-muted">{{ platformLabel(agent.platform) }}<template v-if="agent.version"> · {{ $t('remoteSigning.agents.version', { version: agent.version }) }}</template></span>
+              <UBadge v-if="remote?.agentId === agent.id" color="primary" variant="subtle" size="sm">{{ $t('remoteSigning.agents.thisComputer') }}</UBadge>
+            </template>
+            <template #description>
+              <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
                 <UBadge :color="agent.online ? 'success' : 'neutral'" variant="subtle" size="sm">
                   {{ agent.online ? $t('remoteSigning.agents.online') : $t('remoteSigning.agents.offline') }}
                 </UBadge>
@@ -499,71 +486,86 @@ onUnmounted(() => {
                   {{ agent.lastSeenAt ? $t('remoteSigning.agents.lastSeen', { date: formatDateTime(agent.lastSeenAt) }) : $t('remoteSigning.agents.neverSeen') }}
                 </span>
               </div>
-              <ul v-if="agent.certificates.length" class="space-y-0.5 text-sm text-muted">
+              <ul v-if="agent.certificates.length" class="mt-1.5 space-y-0.5 text-[13px] text-muted">
                 <li v-for="cert in agent.certificates" :key="cert.id" class="flex items-center gap-1.5">
                   <UIcon name="i-lucide-badge-check" class="size-3.5 shrink-0" />
                   <span class="truncate">{{ certName(cert) }}</span>
                   <span v-if="cert.notAfter" class="shrink-0 text-xs">· {{ $t('remoteSigning.agents.expires', { date: formatDate(cert.notAfter) }) }}</span>
                 </li>
               </ul>
-              <p v-else class="text-sm text-muted">{{ $t('remoteSigning.agents.noCertificates') }}</p>
-            </div>
+              <p v-else class="mt-1.5 text-[13px] text-muted">{{ $t('remoteSigning.agents.noCertificates') }}</p>
+            </template>
             <UButton
               icon="i-lucide-unplug"
               color="error"
               variant="ghost"
-              size="sm"
-              class="w-fit shrink-0"
+              size="xs"
               :label="$t('remoteSigning.agents.disconnect')"
               @click="askDisconnect(agent)"
             />
-          </li>
-        </ul>
-      </UPageCard>
+          </SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
 
-      <!-- Recent requests -->
-      <UPageCard v-if="store.available" :title="$t('remoteSigning.requests.title')" :description="$t('remoteSigning.requests.description')" variant="subtle">
-        <div class="flex items-center justify-between gap-3">
-          <p v-if="store.requests.length === 0" class="text-sm text-muted">{{ $t('remoteSigning.requests.empty') }}</p>
+      <SettingsSection
+        v-if="store.available"
+        :title="$t('remoteSigning.requests.title')"
+        :description="$t('remoteSigning.requests.description')"
+      >
+        <template #aside>
           <UButton
+            class="mt-3"
             icon="i-lucide-refresh-cw"
             color="neutral"
-            variant="ghost"
+            variant="outline"
             size="sm"
-            class="ms-auto"
             :loading="store.requestsLoading"
             :label="$t('remoteSigning.refresh')"
             @click="store.fetchRequests()"
           />
-        </div>
-        <ul v-if="store.requests.length" class="divide-y divide-default">
-          <li v-for="r in store.requests" :key="r.id" class="space-y-1.5 py-3 first:pt-0 last:pb-0">
-            <div class="flex flex-wrap items-center gap-2">
-              <UBadge :color="stateColor(r.state)" variant="subtle" size="sm">{{ $t(`remoteSigning.requests.state.${r.state}`) }}</UBadge>
-              <span class="text-sm text-highlighted">{{ $t('remoteSigning.requests.documents', { count: r.documents.length }, r.documents.length) }}</span>
-              <span class="text-xs text-muted">{{ formatDateTime(r.createdAt) }}<template v-if="agentName(r.agentId)"> · {{ agentName(r.agentId) }}</template></span>
-            </div>
-            <p v-if="failureText(r)" class="text-sm text-error">{{ failureText(r) }}</p>
-            <ul class="space-y-1">
-              <li v-for="doc in r.documents" :key="doc.id" class="flex items-center gap-2 text-sm">
-                <UIcon name="i-lucide-file-text" class="size-4 shrink-0 text-muted" />
-                <span class="min-w-0 flex-1 truncate">{{ doc.signedName || doc.name }}</span>
-                <UButton
-                  v-if="r.state === 'signed' && doc.signed"
-                  icon="i-lucide-download"
-                  size="xs"
-                  color="neutral"
-                  variant="ghost"
-                  :label="$t('remoteSigning.requests.download')"
-                  :loading="downloadingId === doc.id"
-                  @click="download(r, doc)"
-                />
-              </li>
-            </ul>
-          </li>
-        </ul>
-      </UPageCard>
-    </div>
+        </template>
+
+        <SettingsTableCard>
+          <UTable
+            v-if="store.requests.length"
+            :data="store.requests"
+            :columns="requestColumns"
+            :ui="settingsTableUi"
+          >
+            <template #state-cell="{ row }">
+              <UBadge :color="stateColor(row.original.state)" variant="subtle" size="sm">
+                {{ $t(`remoteSigning.requests.state.${row.original.state}`) }}
+              </UBadge>
+              <p v-if="failureText(row.original)" class="mt-1 whitespace-normal text-xs text-error">{{ failureText(row.original) }}</p>
+            </template>
+            <template #documents-cell="{ row }">
+              <p class="mb-1 text-sm text-highlighted">{{ $t('remoteSigning.requests.documents', { count: row.original.documents.length }, row.original.documents.length) }}</p>
+              <ul class="space-y-1">
+                <li v-for="doc in row.original.documents" :key="doc.id" class="flex items-center gap-2 text-sm">
+                  <UIcon name="i-lucide-file-text" class="size-4 shrink-0 text-muted" />
+                  <span class="min-w-0 flex-1 truncate">{{ doc.signedName || doc.name }}</span>
+                  <UButton
+                    v-if="row.original.state === 'signed' && doc.signed"
+                    icon="i-lucide-download"
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    :aria-label="$t('remoteSigning.requests.download')"
+                    :loading="downloadingId === doc.id"
+                    @click="download(row.original, doc)"
+                  />
+                </li>
+              </ul>
+            </template>
+            <template #createdAt-cell="{ row }">
+              <span class="text-sm text-default">{{ formatDateTime(row.original.createdAt) }}</span>
+              <p v-if="agentName(row.original.agentId)" class="text-xs text-muted">{{ agentName(row.original.agentId) }}</p>
+            </template>
+          </UTable>
+          <UEmpty v-else variant="naked" icon="i-lucide-signature" :title="$t('remoteSigning.requests.empty')" class="py-10" />
+        </SettingsTableCard>
+      </SettingsSection>
+    </template>
 
     <RemoteSigningSignSlideover v-if="store.available" v-model:open="signOpen" :local-remote="remote" />
 

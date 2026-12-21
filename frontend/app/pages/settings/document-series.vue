@@ -27,16 +27,22 @@ const typeOptions = computed(() => documentSeriesTypeOptions.value)
 
 const seriesTypes = ['invoice', 'proforma', 'credit_note', 'delivery_note', 'receipt', 'voucher']
 
-const groupedSeries = computed(() => {
-  const groups: Record<string, DocumentSeries[]> = {}
-  for (const type of seriesTypes) {
-    const items = series.value.filter(s => s.type === type)
-    if (items.length > 0) {
-      groups[type] = items
-    }
-  }
-  return groups
-})
+// Every type is listed, so a type without a series shows the warning instead of vanishing.
+const groupedSeries = computed(() => seriesTypes.map(type => ({
+  type,
+  items: series.value.filter(s => s.type === type),
+})))
+
+const columns = [
+  { accessorKey: 'prefix', header: $t('documentSeries.prefix') },
+  { accessorKey: 'nextNumber', header: $t('documentSeries.nextNumber') },
+  {
+    accessorKey: 'currentNumber',
+    header: $t('documentSeries.currentNumber'),
+    meta: { class: { th: 'text-right', td: 'text-right' } },
+  },
+  { id: 'actions', header: '', meta: { class: { th: 'w-32', td: 'w-32' } } },
+]
 
 const hasAnySeries = computed(() => series.value.length > 0)
 
@@ -185,172 +191,163 @@ onMounted(() => {
 
 <template>
   <div>
-    <UPageCard
-      :title="$t('documentSeries.title')"
-      :description="$t('settings.documentSeriesDescription')"
-      variant="naked"
-      orientation="horizontal"
-      class="mb-4"
-    >
-      <div class="flex flex-wrap gap-2 w-fit lg:ms-auto">
-        <UButton
-          v-if="can(P.SERIES_VIEW) && hasAnySeries"
-          :label="$t('documentSeries.decision.button')"
-          color="neutral"
-          variant="outline"
-          icon="i-lucide-file-signature"
-          @click="openDecision()"
-        />
-        <UButton
-          v-if="can(P.SERIES_MANAGE)"
-          :label="$t('documentSeries.addSeries')"
-          color="neutral"
-          icon="i-lucide-plus"
-          @click="openCreate()"
-        />
-      </div>
-    </UPageCard>
+    <SettingsPageHeader :description="$t('settings.documentSeriesDescription')">
+      <UButton
+        v-if="can(P.SERIES_VIEW) && hasAnySeries"
+        :label="$t('documentSeries.decision.button')"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-file-signature"
+        @click="openDecision()"
+      />
+      <UButton
+        v-if="can(P.SERIES_MANAGE)"
+        :label="$t('documentSeries.addSeries')"
+        icon="i-lucide-plus"
+        @click="openCreate()"
+      />
+    </SettingsPageHeader>
 
-    <div v-if="loading" class="flex justify-center py-12">
-      <UIcon name="i-lucide-loader-2" class="size-6 animate-spin text-(--ui-text-muted)" />
+    <div v-if="loading && !hasAnySeries" class="flex justify-center py-12">
+      <UIcon name="i-lucide-loader-2" class="size-6 animate-spin text-muted" />
     </div>
 
-    <div v-else-if="!hasAnySeries">
-      <UPageCard variant="subtle">
-        <UEmpty icon="i-lucide-hash" :title="$t('documentSeries.noSeries')" class="py-12" />
-      </UPageCard>
-    </div>
+    <div v-else class="space-y-6">
+      <section v-for="group in groupedSeries" :key="group.type">
+        <div class="mb-2 flex items-center justify-between gap-2">
+          <h2 class="text-sm font-semibold text-highlighted">{{ $t(`documentSeries.types.${group.type}`) }}</h2>
+          <UButton
+            v-if="can(P.SERIES_MANAGE) && group.items.length > 0"
+            :label="$t('documentSeries.addSeries')"
+            icon="i-lucide-plus"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            @click="openCreate(group.type)"
+          />
+        </div>
 
-    <div v-else class="space-y-4">
-      <UPageCard
-        v-for="(items, type) in groupedSeries"
-        :key="type"
-        variant="subtle"
-      >
-        <template #header>
-          <div class="flex items-center justify-between">
-            <h3 class="text-sm font-semibold">{{ $t(`documentSeries.types.${type}`) }}</h3>
-            <UButton
-              v-if="can(P.SERIES_MANAGE)"
-              icon="i-lucide-plus"
-              size="xs"
-              variant="ghost"
-              @click="openCreate(type as string)"
-            />
-          </div>
-        </template>
-
-        <div class="divide-y divide-(--ui-border)">
-          <div
-            v-for="item in items"
-            :key="item.id"
-            class="flex items-center gap-3 py-3 first:pt-0 last:pb-0"
-          >
-            <!-- Prefix & next number -->
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2">
-                <span class="font-mono text-sm font-medium">{{ item.prefix }}</span>
-                <UBadge v-if="item.isDefault" color="primary" variant="subtle" size="xs">
+        <SettingsTableCard v-if="group.items.length > 0">
+          <UTable :data="group.items" :columns="columns" :ui="settingsTableUi">
+            <template #prefix-cell="{ row }">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-mono text-sm font-semibold text-highlighted">{{ row.original.prefix }}</span>
+                <UBadge v-if="row.original.isDefault" color="primary" variant="subtle" size="sm" icon="i-lucide-star">
                   {{ $t('documentSeries.isDefault') }}
                 </UBadge>
-                <UBadge v-if="!item.active" color="neutral" variant="subtle" size="xs">
+                <UBadge v-if="!row.original.active" color="neutral" variant="subtle" size="sm">
                   {{ $t('common.inactive') }}
                 </UBadge>
               </div>
-              <p class="text-xs text-(--ui-text-muted) mt-0.5">
-                {{ $t('documentSeries.nextNumber') }}: <span class="font-mono">{{ item.nextNumber }}</span>
-                <span class="mx-1.5">&middot;</span>
-                {{ $t('documentSeries.currentNumber') }}: {{ item.currentNumber }}
-              </p>
-            </div>
+            </template>
+            <template #nextNumber-cell="{ row }">
+              <span class="font-mono text-xs">{{ row.original.nextNumber }}</span>
+            </template>
+            <template #actions-cell="{ row }">
+              <div v-if="can(P.SERIES_MANAGE)" class="flex justify-end gap-1">
+                <UTooltip v-if="!row.original.isDefault && row.original.active" :text="$t('documentSeries.setDefault')">
+                  <UButton
+                    icon="i-lucide-star"
+                    variant="ghost"
+                    color="neutral"
+                    size="xs"
+                    :aria-label="$t('documentSeries.setDefault')"
+                    @click="onSetDefault(row.original)"
+                  />
+                </UTooltip>
+                <UButton icon="i-lucide-pencil" variant="ghost" color="neutral" size="xs" :aria-label="$t('common.edit')" @click="openEdit(row.original)" />
+                <UButton icon="i-lucide-trash-2" variant="ghost" color="error" size="xs" :aria-label="$t('common.delete')" @click="openDelete(row.original)" />
+              </div>
+            </template>
+          </UTable>
+        </SettingsTableCard>
 
-            <!-- Actions -->
-            <div v-if="can(P.SERIES_MANAGE)" class="flex items-center gap-1">
-              <UTooltip v-if="!item.isDefault && item.active" :text="$t('documentSeries.setDefault')">
-                <UButton
-                  icon="i-lucide-star"
-                  variant="ghost"
-                  size="xs"
-                  @click="onSetDefault(item)"
-                />
-              </UTooltip>
-              <UButton icon="i-lucide-pencil" variant="ghost" size="xs" @click="openEdit(item)" />
-              <UButton icon="i-lucide-trash-2" variant="ghost" size="xs" color="error" @click="openDelete(item)" />
-            </div>
-          </div>
+        <div
+          v-else
+          class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-warning/50 bg-warning/10 px-4 py-3"
+        >
+          <p class="text-sm text-warning">{{ $t('documentSeries.noSeriesWarning') }}</p>
+          <UButton
+            v-if="can(P.SERIES_MANAGE)"
+            :label="$t('documentSeries.addSeries')"
+            icon="i-lucide-plus"
+            size="sm"
+            color="neutral"
+            variant="outline"
+            @click="openCreate(group.type)"
+          />
         </div>
-      </UPageCard>
+      </section>
     </div>
 
-    <!-- Create/Edit Slideover -->
-    <USlideover v-model:open="modalOpen">
-      <template #header>
-        <h3 class="font-semibold">{{ editingSeries ? $t('documentSeries.editSeries') : $t('documentSeries.addSeries') }}</h3>
-      </template>
-      <template #body>
-        <div class="space-y-5">
-          <!-- Prefix + Type side by side -->
-          <div class="grid grid-cols-2 gap-3">
-            <UFormField :label="$t('documentSeries.prefix')" required>
-              <UInput v-model="form.prefix" placeholder="ex: FACT" :disabled="!!editingSeries" />
-            </UFormField>
-            <UFormField :label="$t('documentSeries.type')" required>
-              <USelectMenu v-model="form.type" :items="typeOptions" value-key="value" :disabled="!!editingSeries" />
-            </UFormField>
-          </div>
-
-          <!-- Current number -->
-          <UFormField :label="$t('documentSeries.currentNumber')">
-            <UInput v-model.number="form.currentNumber" type="number" :min="0" />
+    <SettingsFormSlideover
+      v-model:open="modalOpen"
+      :title="editingSeries ? $t('documentSeries.editSeries') : $t('documentSeries.addSeries')"
+      :loading="saving"
+      :disabled="!form.prefix"
+      @submit="onSave"
+    >
+      <div class="space-y-5">
+        <div class="grid grid-cols-2 gap-3">
+          <UFormField :label="$t('documentSeries.prefix')" required>
+            <UInput v-model="form.prefix" placeholder="ex: FACT" size="xl" class="w-full" :disabled="!!editingSeries" />
           </UFormField>
+          <UFormField :label="$t('documentSeries.type')" required>
+            <USelectMenu v-model="form.type" :items="typeOptions" value-key="value" size="xl" class="w-full" :disabled="!!editingSeries" />
+          </UFormField>
+        </div>
 
-          <!-- Preview -->
-          <div v-if="form.prefix" class="rounded-lg bg-(--ui-bg-elevated) p-3">
-            <p class="text-xs text-(--ui-text-muted) mb-1">{{ $t('documentSeries.nextNumberPreview') }}</p>
-            <p class="font-mono text-lg font-semibold text-(--ui-text)">{{ nextNumberPreview }}</p>
-          </div>
+        <UFormField :label="$t('documentSeries.currentNumber')">
+          <UInput v-model.number="form.currentNumber" type="number" :min="0" size="xl" class="w-full" />
+        </UFormField>
 
-          <!-- Active toggle -->
-          <div class="flex items-center justify-between pt-1">
-            <span class="text-sm font-medium text-(--ui-text)">{{ $t('documentSeries.active') }}</span>
-            <USwitch v-model="form.active" size="sm" />
-          </div>
+        <div v-if="form.prefix" class="rounded-lg bg-elevated p-3">
+          <p class="mb-1 text-xs text-muted">{{ $t('documentSeries.nextNumberPreview') }}</p>
+          <p class="font-mono text-lg font-semibold text-highlighted">{{ nextNumberPreview }}</p>
+        </div>
+
+        <SettingsCard rows>
+          <SettingsRow :title="$t('documentSeries.active')">
+            <USwitch v-model="form.active" />
+          </SettingsRow>
+        </SettingsCard>
+      </div>
+    </SettingsFormSlideover>
+
+    <UModal v-model:open="decisionModalOpen" :ui="{ footer: 'bg-muted/60' }">
+      <template #header>
+        <div class="flex min-w-0 items-center gap-3">
+          <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <UIcon name="i-lucide-file-signature" class="size-5" />
+          </span>
+          <h3 class="truncate font-semibold text-highlighted">{{ $t('documentSeries.decision.title') }}</h3>
         </div>
       </template>
-      <template #footer>
-        <div class="flex justify-end gap-2">
-          <UButton variant="ghost" @click="modalOpen = false">{{ $t('common.cancel') }}</UButton>
-          <UButton :loading="saving" :disabled="!form.prefix" @click="onSave">{{ $t('common.save') }}</UButton>
-        </div>
-      </template>
-    </USlideover>
-
-    <!-- Decizia de numerotare -->
-    <UModal v-model:open="decisionModalOpen" :title="$t('documentSeries.decision.title')" :description="$t('documentSeries.decision.description')">
       <template #body>
         <div class="space-y-4">
+          <p class="text-sm text-muted">{{ $t('documentSeries.decision.description') }}</p>
           <div class="grid grid-cols-2 gap-3">
             <UFormField :label="$t('documentSeries.decision.year')" required>
-              <UInput v-model.number="decisionForm.year" type="number" :min="2000" :max="2100" />
+              <UInput v-model.number="decisionForm.year" type="number" :min="2000" :max="2100" class="w-full" />
             </UFormField>
             <UFormField :label="$t('documentSeries.decision.number')" required>
-              <UInput v-model.number="decisionForm.decisionNumber" type="number" :min="1" />
+              <UInput v-model.number="decisionForm.decisionNumber" type="number" :min="1" class="w-full" />
             </UFormField>
           </div>
           <UFormField :label="$t('documentSeries.decision.date')" required>
-            <UInput v-model="decisionForm.decisionDate" type="date" />
+            <UInput v-model="decisionForm.decisionDate" type="date" class="w-full" />
           </UFormField>
           <UFormField :label="$t('documentSeries.decision.responsible')" :help="$t('documentSeries.decision.responsibleHelp')">
-            <UInput v-model="decisionForm.responsible" :placeholder="companyStore.currentCompany?.representative || ''" />
+            <UInput v-model="decisionForm.responsible" :placeholder="companyStore.currentCompany?.representative || ''" class="w-full" />
           </UFormField>
           <UFormField :label="$t('documentSeries.decision.rangeSize')" :help="$t('documentSeries.decision.rangeSizeHelp')">
-            <UInput v-model.number="decisionForm.rangeSize" type="number" :min="1" :max="9999999" />
+            <UInput v-model.number="decisionForm.rangeSize" type="number" :min="1" :max="9999999" class="w-full" />
           </UFormField>
         </div>
       </template>
       <template #footer>
-        <div class="flex justify-end gap-2 w-full">
-          <UButton variant="ghost" @click="decisionModalOpen = false">{{ $t('common.cancel') }}</UButton>
+        <div class="flex w-full justify-end gap-2">
+          <UButton variant="ghost" color="neutral" @click="decisionModalOpen = false">{{ $t('common.cancel') }}</UButton>
           <UButton
             icon="i-lucide-download"
             :loading="decisionDownloading"
@@ -363,7 +360,6 @@ onMounted(() => {
       </template>
     </UModal>
 
-    <!-- Delete confirmation -->
     <SharedConfirmModal
       v-model:open="deleteModalOpen"
       :title="$t('documentSeries.deleteSeries')"

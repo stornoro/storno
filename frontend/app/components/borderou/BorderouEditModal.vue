@@ -187,15 +187,15 @@ async function handleSave() {
     <template #body>
       <div v-if="transaction" class="space-y-5">
         <!-- Transaction summary card (read-only) -->
-        <div class="p-4 rounded-lg bg-(--ui-bg-elevated) border border-(--ui-border)">
+        <div class="p-4 rounded-lg bg-elevated border border-default">
           <div class="flex items-center justify-between gap-4">
             <div class="min-w-0">
               <p class="text-sm font-medium truncate">
                 {{ formatDate(transaction.transactionDate) }}
-                <span class="mx-1.5 text-(--ui-text-muted)">|</span>
+                <span class="mx-1.5 text-muted">|</span>
                 {{ transaction.clientName || '-' }}
               </p>
-              <p class="text-xs text-(--ui-text-muted) truncate mt-0.5">
+              <p class="text-xs text-muted truncate mt-0.5">
                 <template v-if="transaction.bankReference">
                   {{ $t('borderou.editExplanation') }}: {{ transaction.bankReference }}
                 </template>
@@ -238,7 +238,7 @@ async function handleSave() {
                 size="sm"
               />
               <span class="text-sm font-medium truncate">{{ selectedDocument.number }}</span>
-              <span class="text-sm tabular-nums text-(--ui-text-muted)">{{ formatAmount(selectedDocument.balance, selectedDocument.currency) }}</span>
+              <span class="text-sm tabular-nums text-muted">{{ formatAmount(selectedDocument.balance, selectedDocument.currency) }}</span>
             </div>
             <UButton
               icon="i-lucide-x"
@@ -269,7 +269,7 @@ async function handleSave() {
 
         <!-- Available documents table -->
         <div v-if="loadingInvoices" class="flex items-center justify-center py-6">
-          <UIcon name="i-lucide-loader-2" class="w-5 h-5 animate-spin text-(--ui-text-muted)" />
+          <UIcon name="i-lucide-loader-2" class="w-5 h-5 animate-spin text-muted" />
         </div>
         <template v-else-if="store.availableInvoices.length > 0">
           <UTable
@@ -327,26 +327,26 @@ async function handleSave() {
           </UTable>
         </template>
         <div v-else class="py-6 text-center">
-          <UIcon name="i-lucide-inbox" class="w-8 h-8 mx-auto text-(--ui-text-muted) mb-2" />
-          <p class="text-sm text-(--ui-text-muted)">{{ $t('borderou.noUnpaidInvoices') }}</p>
+          <UIcon name="i-lucide-inbox" class="w-8 h-8 mx-auto text-muted mb-2" />
+          <p class="text-sm text-muted">{{ $t('borderou.noUnpaidInvoices') }}</p>
         </div>
 
         <!-- Allocation summary bar -->
-        <div v-if="selectedDocument" class="flex items-center gap-4 p-3 rounded-lg bg-(--ui-bg-elevated) border border-(--ui-border) text-sm tabular-nums">
+        <div v-if="selectedDocument" class="flex items-center gap-4 p-3 rounded-lg bg-elevated border border-default text-sm tabular-nums">
           <div>
-            <span class="text-(--ui-text-muted)">{{ $t('borderou.allocationTransaction') }}:</span>
+            <span class="text-muted">{{ $t('borderou.allocationTransaction') }}:</span>
             <span class="ml-1 font-medium">{{ formatAmount(allocationSummary.transaction, transaction?.currency) }}</span>
           </div>
-          <span class="text-(--ui-text-muted)">|</span>
+          <span class="text-muted">|</span>
           <div>
-            <span class="text-(--ui-text-muted)">{{ $t('borderou.allocationAllocated') }}:</span>
+            <span class="text-muted">{{ $t('borderou.allocationAllocated') }}:</span>
             <span class="ml-1 font-medium">{{ formatAmount(allocationSummary.allocated, transaction?.currency) }}</span>
           </div>
           <template v-if="allocationSummary.difference > 0">
-            <span class="text-(--ui-text-muted)">|</span>
+            <span class="text-muted">|</span>
             <div>
-              <span class="text-(--ui-text-muted)">{{ $t('borderou.allocationDifference') }}:</span>
-              <span class="ml-1 font-medium text-orange-500">+{{ formatAmount(allocationSummary.difference, transaction?.currency) }}</span>
+              <span class="text-muted">{{ $t('borderou.allocationDifference') }}:</span>
+              <span class="ml-1 font-medium text-warning">+{{ formatAmount(allocationSummary.difference, transaction?.currency) }}</span>
             </div>
           </template>
         </div>

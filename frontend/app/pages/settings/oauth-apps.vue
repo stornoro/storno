@@ -15,10 +15,16 @@ const loading = computed(() => store.loading)
 const clients = computed(() => store.items)
 
 const modalOpen = ref(false)
+const secretOpen = ref(false)
 const saving = ref(false)
 const editingClient = ref<OAuth2Client | null>(null)
 const createdSecret = ref<string | null>(null)
 const createdClientId = ref<string | null>(null)
+
+const secretRows = computed(() => [
+  ...(createdClientId.value ? [{ label: $t('oauth2.clientId'), value: createdClientId.value }] : []),
+  ...(createdSecret.value ? [{ label: $t('oauth2.clientSecret'), value: createdSecret.value }] : []),
+])
 
 const form = ref({
   name: '',
@@ -30,13 +36,17 @@ const form = ref({
   logoUrl: '',
 })
 
-const scopesByCategory = computed(() => {
+const scopeCategories = computed(() => {
   const grouped: Record<string, ApiKeyScope[]> = {}
   for (const scope of store.availableScopes) {
     const list = grouped[scope.category] ?? (grouped[scope.category] = [])
     list.push(scope)
   }
-  return grouped
+  return Object.entries(grouped).map(([key, scopes]) => ({
+    key,
+    label: getCategoryLabel(key),
+    items: scopes.map(s => ({ value: s.value })),
+  }))
 })
 
 function getCategoryLabel(category: string): string {
@@ -120,55 +130,6 @@ function removeRedirectUri(index: number) {
   }
 }
 
-function toggleScope(scopeValue: string) {
-  const idx = form.value.scopes.indexOf(scopeValue)
-  if (idx >= 0) {
-    form.value.scopes.splice(idx, 1)
-  }
-  else {
-    form.value.scopes.push(scopeValue)
-  }
-}
-
-const allScopesSelected = computed(() =>
-  store.availableScopes.length > 0 && store.availableScopes.every(s => form.value.scopes.includes(s.value)),
-)
-
-function toggleAllScopes() {
-  if (allScopesSelected.value) {
-    form.value.scopes = []
-  }
-  else {
-    form.value.scopes = store.availableScopes.map(s => s.value)
-  }
-}
-
-function toggleCategory(category: string) {
-  const categoryScopes = scopesByCategory.value[category] ?? []
-  const allSelected = categoryScopes.every(s => form.value.scopes.includes(s.value))
-  if (allSelected) {
-    form.value.scopes = form.value.scopes.filter(s => !categoryScopes.some(cs => cs.value === s))
-  }
-  else {
-    for (const s of categoryScopes) {
-      if (!form.value.scopes.includes(s.value)) {
-        form.value.scopes.push(s.value)
-      }
-    }
-  }
-}
-
-function isCategoryFullySelected(category: string): boolean {
-  const categoryScopes = scopesByCategory.value[category] ?? []
-  return categoryScopes.length > 0 && categoryScopes.every(s => form.value.scopes.includes(s.value))
-}
-
-function isCategoryPartiallySelected(category: string): boolean {
-  const categoryScopes = scopesByCategory.value[category] ?? []
-  const selectedCount = categoryScopes.filter(s => form.value.scopes.includes(s.value)).length
-  return selectedCount > 0 && selectedCount < categoryScopes.length
-}
-
 async function onSave() {
   saving.value = true
   const redirectUris = form.value.redirectUris.filter(u => u.trim())
@@ -203,9 +164,12 @@ async function onSave() {
     if (result) {
       createdSecret.value = (result as OAuth2ClientWithSecret).clientSecret ?? null
       createdClientId.value = result.clientId
-      if (!createdSecret.value) {
+      modalOpen.value = false
+      if (createdSecret.value) {
+        secretOpen.value = true
+      }
+      else {
         toast.add({ title: $t('oauth2.createSuccess'), color: 'success' })
-        modalOpen.value = false
       }
     }
     else if (store.error) {
@@ -257,27 +221,12 @@ async function onRotate() {
     createdClientId.value = null
     rotateModalOpen.value = false
     if (createdSecret.value) {
-      editingClient.value = null
-      modalOpen.value = true
+      secretOpen.value = true
     }
     toast.add({ title: $t('oauth2.rotateSuccess'), color: 'success' })
   }
   else if (store.error) {
     toast.add({ title: store.error, color: 'error' })
-  }
-}
-
-function copySecret() {
-  if (createdSecret.value) {
-    copy(createdSecret.value)
-    toast.add({ title: $t('oauth2.secretCopied'), color: 'success' })
-  }
-}
-
-function copyClientId() {
-  if (createdClientId.value) {
-    copy(createdClientId.value)
-    toast.add({ title: $t('oauth2.clientIdCopied'), color: 'success' })
   }
 }
 
@@ -289,38 +238,22 @@ onMounted(() => {
 
 <template>
   <div>
-    <UPageCard
-      :title="$t('oauth2.title')"
-      :description="$t('oauth2.description')"
-      variant="naked"
-      orientation="horizontal"
-      class="mb-4"
-    >
+    <SettingsPageHeader :description="$t('oauth2.description')">
       <UButton
         v-if="can(P.OAUTH2_APP_MANAGE)"
         :label="$t('oauth2.createApp')"
-        color="neutral"
         icon="i-lucide-plus"
-        class="w-fit lg:ms-auto"
         @click="openCreate"
       />
-    </UPageCard>
+    </SettingsPageHeader>
 
-    <UPageCard
-      variant="subtle"
-      :ui="{ container: 'p-0 sm:p-0 gap-y-0', wrapper: 'items-stretch' }"
-    >
+    <SettingsTableCard>
       <UTable
+        v-if="!(!loading && clients.length === 0)"
         :data="clients"
         :columns="columns"
         :loading="loading"
-        :ui="{
-          base: 'table-fixed',
-          thead: '[&>tr]:bg-elevated/50 [&>tr]:after:content-none',
-          tbody: '[&>tr]:last:[&>td]:border-b-0',
-          th: 'px-4',
-          td: 'px-4 border-b border-default',
-        }"
+        :ui="settingsTableUi"
       >
         <template #clientId-cell="{ row }">
           <div class="flex items-center gap-1">
@@ -328,7 +261,9 @@ onMounted(() => {
             <UButton
               icon="i-lucide-copy"
               variant="ghost"
+              color="neutral"
               size="xs"
+              :aria-label="$t('common.copy')"
               @click="copy(row.original.clientId); toast.add({ title: $t('oauth2.clientIdCopied'), color: 'success' })"
             />
           </div>
@@ -364,19 +299,23 @@ onMounted(() => {
           </UBadge>
         </template>
         <template #actions-cell="{ row }">
-          <div v-if="can(P.OAUTH2_APP_MANAGE)" class="flex gap-1">
+          <div v-if="can(P.OAUTH2_APP_MANAGE)" class="flex justify-end gap-1">
             <UButton
               v-if="!row.original.revokedAt"
               icon="i-lucide-pencil"
               variant="ghost"
+              color="neutral"
               size="xs"
+              :aria-label="$t('common.edit')"
               @click="openEdit(row.original)"
             />
             <UButton
               v-if="!row.original.revokedAt && row.original.clientType === 'confidential'"
               icon="i-lucide-refresh-cw"
               variant="ghost"
+              color="neutral"
               size="xs"
+              :aria-label="$t('oauth2.rotateSecret')"
               @click="openRotate(row.original)"
             />
             <UButton
@@ -385,6 +324,7 @@ onMounted(() => {
               variant="ghost"
               size="xs"
               color="error"
+              :aria-label="$t('oauth2.revokeTitle')"
               @click="openRevoke(row.original)"
             />
           </div>
@@ -392,7 +332,7 @@ onMounted(() => {
       </UTable>
 
       <UEmpty v-if="!loading && clients.length === 0" icon="i-lucide-app-window" :title="$t('oauth2.noApps')" class="py-12" />
-    </UPageCard>
+    </SettingsTableCard>
 
     <SharedConfirmModal
       v-model:open="revokeModalOpen"
@@ -400,7 +340,7 @@ onMounted(() => {
       :description="$t('oauth2.revokeDescription')"
       icon="i-lucide-trash-2"
       color="error"
-      :confirm-label="$t('common.revoke')"
+      :confirm-label="$t('oauth2.revokeTitle')"
       :loading="revoking"
       @confirm="onRevoke"
     />
@@ -416,177 +356,90 @@ onMounted(() => {
       @confirm="onRotate"
     />
 
-    <!-- Create/Edit Slideover -->
-    <USlideover v-model:open="modalOpen" :ui="{ content: 'sm:max-w-lg' }">
-      <template #header>
-        <h3 class="text-lg font-semibold">
-          {{ createdSecret ? $t('oauth2.createSuccess') : editingClient ? $t('oauth2.editApp') : $t('oauth2.createApp') }}
-        </h3>
-      </template>
-      <template #body>
-        <!-- Secret display after creation -->
-        <div v-if="createdSecret" class="space-y-4">
-          <div v-if="createdClientId" class="rounded-lg border border-default bg-elevated/50 p-4">
-            <div class="mb-2 text-sm font-medium text-(--ui-text-highlighted)">{{ $t('oauth2.clientId') }}</div>
-            <div class="flex items-center gap-2">
-              <code class="flex-1 rounded bg-elevated px-3 py-2 font-mono text-xs break-all select-all">{{ createdClientId }}</code>
-              <UButton icon="i-lucide-copy" variant="ghost" size="sm" @click="copyClientId" />
-            </div>
-          </div>
+    <SettingsSecretModal
+      v-model:open="secretOpen"
+      :title="$t('oauth2.createSuccess')"
+      :secrets="secretRows"
+      :warning="$t('oauth2.secretWarning')"
+    />
 
-          <div class="rounded-lg border border-warning/50 bg-warning/5 p-4">
-            <div class="flex items-center gap-2 mb-2">
-              <UIcon name="i-lucide-alert-triangle" class="text-warning" />
-              <span class="text-sm font-medium text-(--ui-text-highlighted)">{{ $t('oauth2.secretWarning') }}</span>
-            </div>
-            <div class="flex items-center gap-2">
-              <code class="flex-1 rounded bg-elevated px-3 py-2 font-mono text-xs break-all select-all">{{ createdSecret }}</code>
-              <UButton icon="i-lucide-copy" variant="ghost" size="sm" @click="copySecret" />
-            </div>
-          </div>
-          <UButton class="w-full" @click="modalOpen = false">{{ $t('common.close') }}</UButton>
-        </div>
+    <SettingsFormSlideover
+      v-model:open="modalOpen"
+      :title="editingClient ? $t('oauth2.editApp') : $t('oauth2.createApp')"
+      :loading="saving"
+      :disabled="!canSave"
+      @submit="onSave"
+    >
+      <UFormField :label="$t('oauth2.name')">
+        <UInput
+          v-model="form.name"
+          size="xl"
+          class="w-full"
+          :placeholder="$t('oauth2.name')"
+        />
+      </UFormField>
 
-        <!-- Form -->
-        <div v-else class="space-y-4">
-          <UFormField :label="$t('oauth2.name')">
+      <UFormField :label="$t('oauth2.appDescription')">
+        <UTextarea
+          v-model="form.description"
+          size="xl"
+          class="w-full"
+          :rows="2"
+        />
+      </UFormField>
+
+      <UFormField v-if="!editingClient" :label="$t('oauth2.clientType')">
+        <USelectMenu
+          v-model="form.clientType"
+          :items="clientTypeOptions"
+          value-key="value"
+          size="xl"
+          class="w-full"
+        />
+      </UFormField>
+
+      <UFormField :label="$t('oauth2.websiteUrl')">
+        <UInput
+          v-model="form.websiteUrl"
+          size="xl"
+          class="w-full"
+          placeholder="https://example.com"
+        />
+      </UFormField>
+
+      <UFormField :label="$t('oauth2.redirectUris')">
+        <div class="space-y-2">
+          <div v-for="(uri, index) in form.redirectUris" :key="index" class="flex items-center gap-2">
             <UInput
-              v-model="form.name"
+              v-model="form.redirectUris[index]"
               size="xl"
-              class="w-full"
-              :placeholder="$t('oauth2.name')"
+              class="flex-1"
+              placeholder="https://app.example.com/callback"
             />
-          </UFormField>
-
-          <UFormField :label="$t('oauth2.appDescription')">
-            <UTextarea
-              v-model="form.description"
-              size="xl"
-              class="w-full"
-              :rows="2"
+            <UButton
+              v-if="form.redirectUris.length > 1"
+              icon="i-lucide-x"
+              variant="ghost"
+              size="xs"
+              color="error"
+              :aria-label="$t('common.delete')"
+              @click="removeRedirectUri(index)"
             />
-          </UFormField>
-
-          <!-- Client type (only for create) -->
-          <UFormField v-if="!editingClient" :label="$t('oauth2.clientType')">
-            <USelectMenu
-              v-model="form.clientType"
-              :items="clientTypeOptions"
-              value-key="value"
-              size="xl"
-              class="w-full"
-            />
-          </UFormField>
-
-          <UFormField :label="$t('oauth2.websiteUrl')">
-            <UInput
-              v-model="form.websiteUrl"
-              size="xl"
-              class="w-full"
-              placeholder="https://example.com"
-            />
-          </UFormField>
-
-          <!-- Redirect URIs -->
-          <UFormField :label="$t('oauth2.redirectUris')">
-            <div class="space-y-2">
-              <div v-for="(uri, index) in form.redirectUris" :key="index" class="flex items-center gap-2">
-                <UInput
-                  v-model="form.redirectUris[index]"
-                  size="xl"
-                  class="flex-1"
-                  placeholder="https://app.example.com/callback"
-                />
-                <UButton
-                  v-if="form.redirectUris.length > 1"
-                  icon="i-lucide-x"
-                  variant="ghost"
-                  size="xs"
-                  color="error"
-                  @click="removeRedirectUri(index)"
-                />
-              </div>
-              <UButton
-                icon="i-lucide-plus"
-                variant="ghost"
-                size="xs"
-                :label="$t('oauth2.addRedirectUri')"
-                @click="addRedirectUri"
-              />
-            </div>
-          </UFormField>
-
-          <!-- Scopes -->
-          <UFormField :label="$t('oauth2.scopes')">
-            <button
-              type="button"
-              class="flex items-center gap-2 text-sm font-medium text-(--ui-text-highlighted) hover:text-(--ui-text) cursor-pointer mb-2"
-              @click="toggleAllScopes"
-            >
-              <div
-                class="size-4 rounded border flex items-center justify-center transition-colors"
-                :class="allScopesSelected
-                  ? 'bg-primary border-primary text-white'
-                  : form.scopes.length > 0
-                    ? 'bg-primary/20 border-primary'
-                    : 'border-default'"
-              >
-                <UIcon v-if="allScopesSelected" name="i-lucide-check" class="size-3" />
-                <UIcon v-else-if="form.scopes.length > 0" name="i-lucide-minus" class="size-3" />
-              </div>
-              {{ $t('common.selectAll') }}
-            </button>
-            <USeparator class="mb-2" />
-            <div class="space-y-3 max-h-[60vh] overflow-y-auto">
-              <div v-for="(scopes, category) in scopesByCategory" :key="category" class="space-y-1">
-                <button
-                  type="button"
-                  class="flex items-center gap-2 text-sm font-medium text-(--ui-text-highlighted) hover:text-(--ui-text) cursor-pointer"
-                  @click="toggleCategory(category as string)"
-                >
-                  <div
-                    class="size-4 rounded border flex items-center justify-center transition-colors"
-                    :class="isCategoryFullySelected(category as string)
-                      ? 'bg-primary border-primary text-white'
-                      : isCategoryPartiallySelected(category as string)
-                        ? 'bg-primary/20 border-primary'
-                        : 'border-default'"
-                  >
-                    <UIcon v-if="isCategoryFullySelected(category as string)" name="i-lucide-check" class="size-3" />
-                    <UIcon v-else-if="isCategoryPartiallySelected(category as string)" name="i-lucide-minus" class="size-3" />
-                  </div>
-                  {{ getCategoryLabel(category as string) }}
-                </button>
-                <div class="ml-6 space-y-0.5">
-                  <button
-                    v-for="scope in scopes"
-                    :key="scope.value"
-                    type="button"
-                    class="flex items-center gap-2 text-sm text-(--ui-text-muted) hover:text-(--ui-text) w-full cursor-pointer py-0.5"
-                    @click="toggleScope(scope.value)"
-                  >
-                    <div
-                      class="size-4 rounded border flex items-center justify-center transition-colors"
-                      :class="form.scopes.includes(scope.value)
-                        ? 'bg-primary border-primary text-white'
-                        : 'border-default'"
-                    >
-                      <UIcon v-if="form.scopes.includes(scope.value)" name="i-lucide-check" class="size-3" />
-                    </div>
-                    {{ scope.value }}
-                  </button>
-                </div>
-              </div>
-            </div>
-          </UFormField>
+          </div>
+          <UButton
+            icon="i-lucide-plus"
+            variant="ghost"
+            color="neutral"
+            size="xs"
+            :label="$t('oauth2.addRedirectUri')"
+            @click="addRedirectUri"
+          />
         </div>
-      </template>
-      <template v-if="!createdSecret" #footer>
-        <div class="flex justify-end gap-2">
-          <UButton variant="ghost" @click="modalOpen = false">{{ $t('common.cancel') }}</UButton>
-          <UButton :loading="saving" :disabled="!canSave" @click="onSave">{{ $t('common.save') }}</UButton>
-        </div>
-      </template>
-    </USlideover>
+      </UFormField>
+
+      <UFormField :label="$t('oauth2.scopes')">
+        <SettingsScopePicker v-model="form.scopes" :categories="scopeCategories" />
+      </UFormField>
+    </SettingsFormSlideover>
   </div>
 </template>

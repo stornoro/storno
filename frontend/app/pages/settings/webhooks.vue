@@ -11,7 +11,6 @@ const { can } = usePermissions()
 const store = useWebhookStore()
 const companyStore = useCompanyStore()
 const toast = useToast()
-const { copy } = useClipboard()
 
 const loading = computed(() => store.loading)
 const webhooks = computed(() => store.items)
@@ -21,8 +20,9 @@ const saving = ref(false)
 const editingWebhook = ref<WebhookEndpoint | null>(null)
 const form = ref({ url: '', description: '', events: [] as string[], isActive: true })
 
-// Secret display
+// Secret shown once after create or regenerate
 const revealedSecret = ref<string | null>(null)
+const secretOpen = ref(false)
 
 // Test
 const testing = ref<string | null>(null)
@@ -39,7 +39,7 @@ const detailModalOpen = ref(false)
 const detailDelivery = ref<WebhookDelivery | null>(null)
 
 const columns = [
-  { accessorKey: 'url', header: 'URL' },
+  { accessorKey: 'url', header: $t('webhooks.url') },
   { accessorKey: 'events', header: $t('webhooks.events') },
   { accessorKey: 'isActive', header: $t('webhooks.status') },
   { id: 'actions', header: $t('common.actions') },
@@ -48,7 +48,7 @@ const columns = [
 const deliveryColumns = [
   { accessorKey: 'eventType', header: $t('webhooks.eventType') },
   { accessorKey: 'status', header: $t('webhooks.status') },
-  { accessorKey: 'responseStatusCode', header: 'HTTP' },
+  { accessorKey: 'responseStatusCode', header: $t('webhooks.httpCode') },
   { accessorKey: 'durationMs', header: $t('webhooks.duration') },
   { accessorKey: 'attempt', header: $t('webhooks.attempt') },
   { accessorKey: 'triggeredAt', header: $t('webhooks.triggeredAt') },
@@ -98,6 +98,8 @@ async function onSave() {
     const result = await store.createWebhook(form.value)
     if (result) {
       revealedSecret.value = result.secret
+      secretOpen.value = true
+      modalOpen.value = false
       toast.add({ title: $t('webhooks.createSuccess'), color: 'success' })
     }
     else {
@@ -162,7 +164,7 @@ async function onRegenerateSecret() {
   const secret = await store.regenerateSecret(regeneratingWebhook.value.id)
   if (secret) {
     revealedSecret.value = secret
-    editingWebhook.value = regeneratingWebhook.value
+    secretOpen.value = true
     toast.add({ title: $t('webhooks.regenerateSuccess'), color: 'success' })
     regenerateModalOpen.value = false
   }
@@ -228,43 +230,27 @@ onMounted(() => {
 
 <template>
   <div>
-    <UPageCard
-      :title="$t('webhooks.title')"
-      :description="$t('webhooks.description')"
-      variant="naked"
-      orientation="horizontal"
-      class="mb-4"
-    >
+    <SettingsPageHeader :description="$t('webhooks.description')">
       <UButton
         v-if="can(P.WEBHOOK_MANAGE)"
         :label="$t('webhooks.addWebhook')"
-        color="neutral"
         icon="i-lucide-plus"
-        class="w-fit lg:ms-auto"
         @click="openCreate"
       />
-    </UPageCard>
+    </SettingsPageHeader>
 
-    <UPageCard
-      variant="subtle"
-      :ui="{ container: 'p-0 sm:p-0 gap-y-0', wrapper: 'items-stretch' }"
-    >
+    <SettingsTableCard>
       <UTable
+        v-if="!(!loading && webhooks.length === 0)"
         :data="webhooks"
         :columns="columns"
         :loading="loading"
-        :ui="{
-          base: 'table-fixed',
-          thead: '[&>tr]:bg-elevated/50 [&>tr]:after:content-none',
-          tbody: '[&>tr]:last:[&>td]:border-b-0',
-          th: 'px-4',
-          td: 'px-4 border-b border-default',
-        }"
+        :ui="settingsTableUi"
       >
         <template #url-cell="{ row }">
-          <div class="truncate max-w-xs">
+          <div class="max-w-xs truncate">
             <span class="font-mono text-sm">{{ row.original.url }}</span>
-            <p v-if="row.original.description" class="text-xs text-(--ui-text-muted) truncate">{{ row.original.description }}</p>
+            <p v-if="row.original.description" class="truncate text-xs text-muted">{{ row.original.description }}</p>
           </div>
         </template>
         <template #events-cell="{ row }">
@@ -278,30 +264,32 @@ onMounted(() => {
           </UBadge>
         </template>
         <template #actions-cell="{ row }">
-          <div v-if="can(P.WEBHOOK_MANAGE)" class="flex gap-1">
+          <div v-if="can(P.WEBHOOK_MANAGE)" class="flex justify-end gap-1">
             <UButton
               icon="i-lucide-play"
               variant="ghost"
+              color="neutral"
               size="xs"
               :loading="testing === row.original.id"
-              :title="$t('webhooks.test')"
+              :aria-label="$t('webhooks.test')"
               @click="onTest(row.original)"
             />
             <UButton
               icon="i-lucide-list"
               variant="ghost"
+              color="neutral"
               size="xs"
-              :title="$t('webhooks.deliveryLog')"
+              :aria-label="$t('webhooks.deliveryLog')"
               @click="openDeliveries(row.original)"
             />
-            <UButton icon="i-lucide-pencil" variant="ghost" size="xs" @click="openEdit(row.original)" />
-            <UButton icon="i-lucide-trash-2" variant="ghost" size="xs" color="error" @click="openDelete(row.original)" />
+            <UButton icon="i-lucide-pencil" variant="ghost" color="neutral" size="xs" :aria-label="$t('common.edit')" @click="openEdit(row.original)" />
+            <UButton icon="i-lucide-trash-2" variant="ghost" size="xs" color="error" :aria-label="$t('common.delete')" @click="openDelete(row.original)" />
           </div>
         </template>
       </UTable>
 
       <UEmpty v-if="!loading && webhooks.length === 0" icon="i-lucide-webhook" :title="$t('webhooks.noWebhooks')" class="py-12" />
-    </UPageCard>
+    </SettingsTableCard>
 
     <SharedConfirmModal
       v-model:open="deleteModalOpen"
@@ -325,162 +313,161 @@ onMounted(() => {
       @confirm="onRegenerateSecret"
     />
 
-    <!-- Create/Edit Slideover -->
-    <USlideover v-model:open="modalOpen" :ui="{ content: 'sm:max-w-2xl' }">
-      <template #header>
-        <div class="flex items-center justify-between w-full">
-          <h3 class="text-lg font-semibold">{{ editingWebhook ? $t('webhooks.editWebhook') : $t('webhooks.addWebhook') }}</h3>
-          <div class="flex items-center gap-2">
-            <USwitch v-model="form.isActive" size="sm" />
-            <span class="text-sm text-(--ui-text-muted)">{{ $t('webhooks.active') }}</span>
-          </div>
-        </div>
-      </template>
-      <template #body>
-        <div class="space-y-4">
-          <!-- Secret display (after create or regenerate) -->
-          <div v-if="revealedSecret" class="p-3 bg-(--ui-bg-elevated) rounded-lg border border-(--ui-border-accented)">
-            <p class="text-sm font-medium mb-1">{{ $t('webhooks.secretLabel') }}</p>
-            <div class="flex items-center gap-2">
-              <code class="text-xs break-all flex-1">{{ revealedSecret }}</code>
-              <UButton icon="i-lucide-copy" variant="ghost" size="xs" @click="copy(revealedSecret!)" />
-            </div>
-            <p class="text-xs text-(--ui-text-muted) mt-1">{{ $t('webhooks.secretWarning') }}</p>
-          </div>
+    <SettingsSecretModal
+      v-model:open="secretOpen"
+      :title="$t('webhooks.secretLabel')"
+      :secrets="revealedSecret ? [{ value: revealedSecret }] : []"
+      :warning="$t('webhooks.secretWarning')"
+    />
 
-          <UFormField label="URL">
-            <UInput
-              v-model="form.url"
-              size="xl"
-              class="w-full"
-              placeholder="https://example.com/webhook"
-            />
-          </UFormField>
+    <SettingsFormSlideover
+      v-model:open="modalOpen"
+      wide
+      :title="editingWebhook ? $t('webhooks.editWebhook') : $t('webhooks.addWebhook')"
+      :loading="saving"
+      :disabled="!canSave"
+      @submit="onSave"
+    >
+      <UFormField :label="$t('webhooks.url')">
+        <UInput
+          v-model="form.url"
+          size="xl"
+          class="w-full"
+          placeholder="https://example.com/webhook"
+        />
+      </UFormField>
 
-          <UFormField :label="$t('webhooks.descriptionLabel')">
-            <UInput
-              v-model="form.description"
-              size="xl"
-              class="w-full"
-              :placeholder="$t('webhooks.descriptionPlaceholder')"
-            />
-          </UFormField>
+      <UFormField :label="$t('webhooks.descriptionLabel')">
+        <UInput
+          v-model="form.description"
+          size="xl"
+          class="w-full"
+          :placeholder="$t('webhooks.descriptionPlaceholder')"
+        />
+      </UFormField>
 
-          <UFormField :label="$t('webhooks.events')">
-            <USelectMenu
-              v-model="form.events"
-              :items="eventOptions"
-              value-key="value"
-              multiple
-              size="xl"
-              class="w-full"
-              :placeholder="$t('webhooks.selectEvents')"
-            />
-          </UFormField>
+      <UFormField :label="$t('webhooks.events')">
+        <USelectMenu
+          v-model="form.events"
+          :items="eventOptions"
+          value-key="value"
+          multiple
+          size="xl"
+          class="w-full"
+          :placeholder="$t('webhooks.selectEvents')"
+        />
+      </UFormField>
 
-          <!-- Regenerate secret (only for editing) -->
-          <div v-if="editingWebhook" class="pt-2">
-            <UButton
-              variant="outline"
-              color="warning"
-              size="sm"
-              icon="i-lucide-refresh-cw"
-              :label="$t('webhooks.regenerateSecret')"
-              type="button"
-              @click="openRegenerateSecret(editingWebhook!)"
-            />
-          </div>
-        </div>
-      </template>
-      <template #footer>
-        <div class="flex justify-end gap-2">
-          <UButton variant="ghost" @click="modalOpen = false">{{ $t('common.cancel') }}</UButton>
-          <UButton :loading="saving" :disabled="!canSave" @click="onSave">{{ $t('common.save') }}</UButton>
-        </div>
-      </template>
-    </USlideover>
-
-    <!-- Delivery Log Slideover -->
-    <USlideover v-model:open="deliveryModalOpen" :ui="{ content: 'sm:max-w-4xl' }">
-      <template #header>
-        <h3 class="text-lg font-semibold">{{ $t('webhooks.deliveryLog') }}</h3>
-      </template>
-      <template #body>
-        <UTable
-          :data="deliveries"
-          :columns="deliveryColumns"
-          :loading="deliveryLoading"
-          :ui="{
-            base: 'table-fixed',
-            thead: '[&>tr]:bg-elevated/50 [&>tr]:after:content-none',
-            tbody: '[&>tr]:last:[&>td]:border-b-0',
-            th: 'px-3 text-xs',
-            td: 'px-3 border-b border-default text-sm',
-          }"
-        >
-          <template #status-cell="{ row }">
-            <UBadge :color="statusColor(row.original.status)" variant="subtle" size="sm">
-              {{ $t(`webhooks.deliveryStatus.${row.original.status}`) }}
-            </UBadge>
-          </template>
-          <template #durationMs-cell="{ row }">
-            {{ row.original.durationMs ? `${row.original.durationMs}ms` : '-' }}
-          </template>
-          <template #triggeredAt-cell="{ row }">
-            {{ formatDate(row.original.triggeredAt) }}
-          </template>
-          <template #actions-cell="{ row }">
-            <UButton icon="i-lucide-eye" variant="ghost" size="xs" @click="openDeliveryDetail(row.original)" />
-          </template>
-        </UTable>
-
-        <UEmpty v-if="!deliveryLoading && deliveries.length === 0" icon="i-lucide-inbox" :title="$t('webhooks.noDeliveries')" class="py-8" />
-
-        <div v-if="deliveryMeta.total > deliveryMeta.limit" class="flex justify-center mt-4">
-          <UPagination
-            v-model:page="deliveryMeta.page"
-            :total="deliveryMeta.total"
-            :items-per-page="deliveryMeta.limit"
-            @update:page="loadDeliveries"
+      <SettingsCard rows>
+        <SettingsRow :title="$t('webhooks.active')" :description="$t('webhooks.activeHelp')">
+          <USwitch v-model="form.isActive" />
+        </SettingsRow>
+        <SettingsRow v-if="editingWebhook" :title="$t('webhooks.secretLabel')">
+          <UButton
+            variant="outline"
+            color="warning"
+            size="sm"
+            icon="i-lucide-refresh-cw"
+            :label="$t('webhooks.regenerateSecret')"
+            type="button"
+            @click="openRegenerateSecret(editingWebhook!)"
           />
-        </div>
+        </SettingsRow>
+      </SettingsCard>
+    </SettingsFormSlideover>
+
+    <USlideover
+      v-model:open="deliveryModalOpen"
+      :title="$t('webhooks.deliveryLog')"
+      :ui="{ content: 'sm:max-w-4xl' }"
+    >
+      <template #body>
+        <SettingsTableCard>
+          <UTable
+        v-if="!(!deliveryLoading && deliveries.length === 0)"
+            :data="deliveries"
+            :columns="deliveryColumns"
+            :loading="deliveryLoading"
+            :ui="settingsTableUi"
+          >
+            <template #status-cell="{ row }">
+              <UBadge :color="statusColor(row.original.status)" variant="subtle" size="sm">
+                {{ $t(`webhooks.deliveryStatus.${row.original.status}`) }}
+              </UBadge>
+            </template>
+            <template #durationMs-cell="{ row }">
+              {{ row.original.durationMs ? `${row.original.durationMs}ms` : '-' }}
+            </template>
+            <template #triggeredAt-cell="{ row }">
+              {{ formatDate(row.original.triggeredAt) }}
+            </template>
+            <template #actions-cell="{ row }">
+              <div class="flex justify-end">
+                <UButton icon="i-lucide-eye" variant="ghost" color="neutral" size="xs" :aria-label="$t('webhooks.deliveryDetail')" @click="openDeliveryDetail(row.original)" />
+              </div>
+            </template>
+          </UTable>
+
+          <UEmpty v-if="!deliveryLoading && deliveries.length === 0" icon="i-lucide-inbox" :title="$t('webhooks.noDeliveries')" class="py-8" />
+
+          <template v-if="deliveryMeta.total > deliveryMeta.limit" #footer>
+            <div class="flex w-full justify-center">
+              <UPagination
+                v-model:page="deliveryMeta.page"
+                :total="deliveryMeta.total"
+                :items-per-page="deliveryMeta.limit"
+                @update:page="loadDeliveries"
+              />
+            </div>
+          </template>
+        </SettingsTableCard>
       </template>
     </USlideover>
 
-    <!-- Delivery Detail Modal -->
-    <UModal v-model:open="detailModalOpen">
+    <UModal v-model:open="detailModalOpen" :ui="{ footer: 'bg-muted/60' }">
       <template #header>
-        <h3 class="text-lg font-semibold">{{ $t('webhooks.deliveryDetail') }}</h3>
+        <div class="flex min-w-0 items-center gap-3">
+          <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <UIcon name="i-lucide-webhook" class="size-5" />
+          </span>
+          <h3 class="truncate font-semibold text-highlighted">{{ $t('webhooks.deliveryDetail') }}</h3>
+        </div>
       </template>
       <template #body>
         <div v-if="detailDelivery" class="space-y-3 text-sm">
           <div class="grid grid-cols-2 gap-2">
             <div><span class="font-medium">{{ $t('webhooks.eventType') }}:</span> {{ detailDelivery.eventType }}</div>
-            <div><span class="font-medium">{{ $t('webhooks.status') }}:</span>
+            <div>
+              <span class="font-medium">{{ $t('webhooks.status') }}:</span>
               <UBadge :color="statusColor(detailDelivery.status)" variant="subtle" size="sm" class="ml-1">
                 {{ $t(`webhooks.deliveryStatus.${detailDelivery.status}`) }}
               </UBadge>
             </div>
-            <div><span class="font-medium">HTTP:</span> {{ detailDelivery.responseStatusCode ?? '-' }}</div>
+            <div><span class="font-medium">{{ $t('webhooks.httpCode') }}:</span> {{ detailDelivery.responseStatusCode ?? '-' }}</div>
             <div><span class="font-medium">{{ $t('webhooks.duration') }}:</span> {{ detailDelivery.durationMs ? `${detailDelivery.durationMs}ms` : '-' }}</div>
             <div><span class="font-medium">{{ $t('webhooks.attempt') }}:</span> {{ detailDelivery.attempt }}</div>
             <div><span class="font-medium">{{ $t('webhooks.triggeredAt') }}:</span> {{ formatDate(detailDelivery.triggeredAt) }}</div>
           </div>
 
           <div v-if="detailDelivery.errorMessage">
-            <span class="font-medium text-(--ui-text-error)">{{ $t('webhooks.errorLabel') }}:</span>
-            <p class="mt-1 text-xs font-mono bg-(--ui-bg-elevated) p-2 rounded">{{ detailDelivery.errorMessage }}</p>
+            <span class="font-medium text-error">{{ $t('webhooks.errorLabel') }}:</span>
+            <p class="mt-1 rounded bg-elevated p-2 font-mono text-xs">{{ detailDelivery.errorMessage }}</p>
           </div>
 
           <div>
-            <span class="font-medium">Payload:</span>
-            <pre class="mt-1 text-xs bg-(--ui-bg-elevated) p-2 rounded overflow-auto max-h-48">{{ JSON.stringify(detailDelivery.payload, null, 2) }}</pre>
+            <span class="font-medium">{{ $t('webhooks.payload') }}:</span>
+            <pre class="mt-1 max-h-48 overflow-auto rounded bg-elevated p-2 text-xs">{{ JSON.stringify(detailDelivery.payload, null, 2) }}</pre>
           </div>
 
           <div v-if="detailDelivery.responseBody">
             <span class="font-medium">{{ $t('webhooks.responseBody') }}:</span>
-            <pre class="mt-1 text-xs bg-(--ui-bg-elevated) p-2 rounded overflow-auto max-h-48">{{ detailDelivery.responseBody }}</pre>
+            <pre class="mt-1 max-h-48 overflow-auto rounded bg-elevated p-2 text-xs">{{ detailDelivery.responseBody }}</pre>
           </div>
+        </div>
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end">
+          <UButton color="neutral" variant="outline" @click="detailModalOpen = false">{{ $t('common.close') }}</UButton>
         </div>
       </template>
     </UModal>

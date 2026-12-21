@@ -10,12 +10,12 @@ useHead({ title: $t('apiKeys.title') })
 const { can } = usePermissions()
 const store = useApiKeyStore()
 const toast = useToast()
-const { copy } = useClipboard()
 
 const loading = computed(() => store.loading)
 const keys = computed(() => store.items)
 
 const modalOpen = ref(false)
+const secretOpen = ref(false)
 const saving = ref(false)
 const editingKey = ref<ApiKey | null>(null)
 const createdToken = ref<string | null>(null)
@@ -31,14 +31,18 @@ const form = ref({
   customExpiryDate: '',
 })
 
-// Group scopes by category
-const scopesByCategory = computed(() => {
+// Group scopes by category for the picker
+const scopeCategories = computed(() => {
   const grouped: Record<string, ApiKeyScope[]> = {}
   for (const scope of store.availableScopes) {
     const list = grouped[scope.category] ?? (grouped[scope.category] = [])
     list.push(scope)
   }
-  return grouped
+  return Object.entries(grouped).map(([key, scopes]) => ({
+    key,
+    label: getCategoryLabel(key),
+    items: scopes.map(s => ({ value: s.value })),
+  }))
 })
 
 function getCategoryLabel(category: string): string {
@@ -128,55 +132,6 @@ function openEdit(key: ApiKey) {
   modalOpen.value = true
 }
 
-function toggleScope(scopeValue: string) {
-  const idx = form.value.scopes.indexOf(scopeValue)
-  if (idx >= 0) {
-    form.value.scopes.splice(idx, 1)
-  }
-  else {
-    form.value.scopes.push(scopeValue)
-  }
-}
-
-const allScopesSelected = computed(() =>
-  store.availableScopes.length > 0 && store.availableScopes.every(s => form.value.scopes.includes(s.value)),
-)
-
-function toggleAllScopes() {
-  if (allScopesSelected.value) {
-    form.value.scopes = []
-  }
-  else {
-    form.value.scopes = store.availableScopes.map(s => s.value)
-  }
-}
-
-function toggleCategory(category: string) {
-  const categoryScopes = scopesByCategory.value[category] ?? []
-  const allSelected = categoryScopes.every(s => form.value.scopes.includes(s.value))
-  if (allSelected) {
-    form.value.scopes = form.value.scopes.filter(s => !categoryScopes.some(cs => cs.value === s))
-  }
-  else {
-    for (const s of categoryScopes) {
-      if (!form.value.scopes.includes(s.value)) {
-        form.value.scopes.push(s.value)
-      }
-    }
-  }
-}
-
-function isCategoryFullySelected(category: string): boolean {
-  const categoryScopes = scopesByCategory.value[category] ?? []
-  return categoryScopes.length > 0 && categoryScopes.every(s => form.value.scopes.includes(s.value))
-}
-
-function isCategoryPartiallySelected(category: string): boolean {
-  const categoryScopes = scopesByCategory.value[category] ?? []
-  const selectedCount = categoryScopes.filter(s => form.value.scopes.includes(s.value)).length
-  return selectedCount > 0 && selectedCount < categoryScopes.length
-}
-
 async function onSave() {
   if (editingKey.value) {
     // Update doesn't require MFA
@@ -221,9 +176,12 @@ async function doCreate(verificationToken?: string) {
   }, verificationToken)
   if (result) {
     createdToken.value = result.token ?? null
-    if (!createdToken.value) {
+    modalOpen.value = false
+    if (createdToken.value) {
+      secretOpen.value = true
+    }
+    else {
       toast.add({ title: $t('apiKeys.createSuccess'), color: 'success' })
-      modalOpen.value = false
     }
   }
   else if (store.error) {
@@ -297,7 +255,7 @@ async function doRotate(verificationToken?: string) {
     createdToken.value = result.token ?? null
     rotateModalOpen.value = false
     if (createdToken.value) {
-      modalOpen.value = true
+      secretOpen.value = true
     }
     toast.add({ title: $t('apiKeys.rotateSuccess'), color: 'success' })
   }
@@ -320,13 +278,6 @@ async function onMfaVerified(verificationToken: string) {
   pendingMfaAction.value = null
 }
 
-function copyToken() {
-  if (createdToken.value) {
-    copy(createdToken.value)
-    toast.add({ title: $t('apiKeys.tokenCopied'), color: 'success' })
-  }
-}
-
 onMounted(() => {
   store.fetchApiKeys()
   store.fetchAvailableScopes()
@@ -335,38 +286,22 @@ onMounted(() => {
 
 <template>
   <div>
-    <UPageCard
-      :title="$t('apiKeys.title')"
-      :description="$t('settings.apiKeysDescription')"
-      variant="naked"
-      orientation="horizontal"
-      class="mb-4"
-    >
+    <SettingsPageHeader :description="$t('settings.apiKeysDescription')">
       <UButton
         v-if="can(P.API_KEY_MANAGE)"
         :label="$t('apiKeys.createKey')"
-        color="neutral"
         icon="i-lucide-plus"
-        class="w-fit lg:ms-auto"
         @click="openCreate"
       />
-    </UPageCard>
+    </SettingsPageHeader>
 
-    <UPageCard
-      variant="subtle"
-      :ui="{ container: 'p-0 sm:p-0 gap-y-0', wrapper: 'items-stretch' }"
-    >
+    <SettingsTableCard>
       <UTable
+        v-if="!(!loading && keys.length === 0)"
         :data="keys"
         :columns="columns"
         :loading="loading"
-        :ui="{
-          base: 'table-fixed',
-          thead: '[&>tr]:bg-elevated/50 [&>tr]:after:content-none',
-          tbody: '[&>tr]:last:[&>td]:border-b-0',
-          th: 'px-4',
-          td: 'px-4 border-b border-default',
-        }"
+        :ui="settingsTableUi"
       >
         <template #tokenPrefix-cell="{ row }">
           <span class="font-mono text-sm">{{ row.original.tokenPrefix }}...</span>
@@ -403,20 +338,24 @@ onMounted(() => {
           </UBadge>
         </template>
         <template #actions-cell="{ row }">
-          <div v-if="can(P.API_KEY_MANAGE)" class="flex gap-1">
+          <div v-if="can(P.API_KEY_MANAGE)" class="flex justify-end gap-1">
             <UButton
               v-if="!row.original.revokedAt"
               icon="i-lucide-pencil"
               variant="ghost"
+              color="neutral"
               size="xs"
+              :aria-label="$t('common.edit')"
               @click="openEdit(row.original)"
             />
             <UButton
               v-if="!row.original.revokedAt"
               icon="i-lucide-refresh-cw"
               variant="ghost"
+              color="neutral"
               size="xs"
               :loading="rotatingKey?.id === row.original.id"
+              :aria-label="$t('apiKeys.rotateKey')"
               @click="openRotate(row.original)"
             />
             <UButton
@@ -425,6 +364,7 @@ onMounted(() => {
               variant="ghost"
               size="xs"
               color="error"
+              :aria-label="$t('apiKeys.revokeKey')"
               @click="openRevoke(row.original)"
             />
           </div>
@@ -432,7 +372,7 @@ onMounted(() => {
       </UTable>
 
       <UEmpty v-if="!loading && keys.length === 0" icon="i-lucide-key-round" :title="$t('apiKeys.noKeys')" class="py-12" />
-    </UPageCard>
+    </SettingsTableCard>
 
     <SharedConfirmModal
       v-model:open="revokeModalOpen"
@@ -458,134 +398,64 @@ onMounted(() => {
 
     <SharedStepUpMfaModal v-model:open="showMfaModal" @verified="onMfaVerified" />
 
-    <!-- Create/Edit Slideover -->
-    <USlideover v-model:open="modalOpen" :ui="{ content: 'sm:max-w-lg' }">
-      <template #header>
-        <h3 class="text-lg font-semibold">
-          {{ createdToken ? $t('apiKeys.createSuccess') : editingKey ? $t('apiKeys.editKey') : $t('apiKeys.createKey') }}
-        </h3>
-      </template>
-      <template #body>
-        <!-- Token display after creation -->
-        <div v-if="createdToken" class="space-y-4">
-          <div class="rounded-lg border border-warning/50 bg-warning/5 p-4">
-            <div class="flex items-center gap-2 mb-2">
-              <UIcon name="i-lucide-alert-triangle" class="text-warning" />
-              <span class="text-sm font-medium text-(--ui-text-highlighted)">{{ $t('apiKeys.tokenWarning') }}</span>
-            </div>
-            <div class="flex items-center gap-2">
-              <code class="flex-1 rounded bg-elevated px-3 py-2 font-mono text-xs break-all select-all">{{ createdToken }}</code>
-              <UButton icon="i-lucide-copy" variant="ghost" size="sm" @click="copyToken" />
-            </div>
-          </div>
-          <UButton class="w-full" @click="modalOpen = false">{{ $t('common.close') }}</UButton>
-        </div>
+    <SettingsSecretModal
+      v-model:open="secretOpen"
+      :title="$t('apiKeys.createSuccess')"
+      :secrets="createdToken ? [{ value: createdToken }] : []"
+      :warning="$t('apiKeys.tokenWarning')"
+    />
 
-        <!-- Form -->
-        <div v-else class="space-y-4">
-          <UFormField :label="$t('apiKeys.name')">
-            <UInput
-              v-model="form.name"
-              size="xl"
-              class="w-full"
-              :placeholder="$t('apiKeys.name')"
-            />
-          </UFormField>
+    <SettingsFormSlideover
+      v-model:open="modalOpen"
+      :title="editingKey ? $t('apiKeys.editKey') : $t('apiKeys.createKey')"
+      :loading="saving"
+      :disabled="!canSave"
+      @submit="onSave"
+    >
+      <UFormField :label="$t('apiKeys.name')">
+        <UInput
+          v-model="form.name"
+          size="xl"
+          class="w-full"
+          :placeholder="$t('apiKeys.name')"
+        />
+      </UFormField>
 
-          <!-- Expiry (only for create) -->
-          <UFormField v-if="!editingKey" :label="$t('apiKeys.expiresAt')">
-            <USelectMenu
-              v-model="form.expiryOption"
-              :items="expiryOptions"
-              value-key="value"
-              size="xl"
-              class="w-full"
-            />
-          </UFormField>
-          <div v-if="!editingKey && form.expiryOption === 'never'" class="rounded-lg border border-warning/50 bg-warning/5 p-3 flex items-center gap-2">
-            <UIcon name="i-lucide-alert-triangle" class="text-warning shrink-0" />
-            <span class="text-sm text-(--ui-text-muted)">{{ $t('apiKeys.noExpiryWarning') }}</span>
-          </div>
-          <UFormField v-if="!editingKey && form.expiryOption === 'custom'">
-            <UInput
-              v-model="form.customExpiryDate"
-              type="date"
-              size="xl"
-              class="w-full"
-            />
-          </UFormField>
-
-          <!-- Scopes -->
-          <UFormField :label="$t('apiKeys.selectScopes')">
-            <button
+      <template v-if="!editingKey">
+        <UFormField :label="$t('apiKeys.expiresAt')" :help="$t('apiKeys.expiryHelp')">
+          <div class="flex flex-wrap gap-2">
+            <UButton
+              v-for="option in expiryOptions"
+              :key="option.value"
+              size="sm"
               type="button"
-              class="flex items-center gap-2 text-sm font-medium text-(--ui-text-highlighted) hover:text-(--ui-text) cursor-pointer mb-2"
-              @click="toggleAllScopes"
-            >
-              <div
-                class="size-4 rounded border flex items-center justify-center transition-colors"
-                :class="allScopesSelected
-                  ? 'bg-primary border-primary text-white'
-                  : form.scopes.length > 0
-                    ? 'bg-primary/20 border-primary'
-                    : 'border-default'"
-              >
-                <UIcon v-if="allScopesSelected" name="i-lucide-check" class="size-3" />
-                <UIcon v-else-if="form.scopes.length > 0" name="i-lucide-minus" class="size-3" />
-              </div>
-              {{ $t('common.selectAll') }}
-            </button>
-            <USeparator class="mb-2" />
-            <div class="space-y-3 max-h-[60vh] overflow-y-auto">
-              <div v-for="(scopes, category) in scopesByCategory" :key="category" class="space-y-1">
-                <button
-                  type="button"
-                  class="flex items-center gap-2 text-sm font-medium text-(--ui-text-highlighted) hover:text-(--ui-text) cursor-pointer"
-                  @click="toggleCategory(category as string)"
-                >
-                  <div
-                    class="size-4 rounded border flex items-center justify-center transition-colors"
-                    :class="isCategoryFullySelected(category as string)
-                      ? 'bg-primary border-primary text-white'
-                      : isCategoryPartiallySelected(category as string)
-                        ? 'bg-primary/20 border-primary'
-                        : 'border-default'"
-                  >
-                    <UIcon v-if="isCategoryFullySelected(category as string)" name="i-lucide-check" class="size-3" />
-                    <UIcon v-else-if="isCategoryPartiallySelected(category as string)" name="i-lucide-minus" class="size-3" />
-                  </div>
-                  {{ getCategoryLabel(category as string) }}
-                </button>
-                <div class="ml-6 space-y-0.5">
-                  <button
-                    v-for="scope in scopes"
-                    :key="scope.value"
-                    type="button"
-                    class="flex items-center gap-2 text-sm text-(--ui-text-muted) hover:text-(--ui-text) w-full cursor-pointer py-0.5"
-                    @click="toggleScope(scope.value)"
-                  >
-                    <div
-                      class="size-4 rounded border flex items-center justify-center transition-colors"
-                      :class="form.scopes.includes(scope.value)
-                        ? 'bg-primary border-primary text-white'
-                        : 'border-default'"
-                    >
-                      <UIcon v-if="form.scopes.includes(scope.value)" name="i-lucide-check" class="size-3" />
-                    </div>
-                    {{ scope.value }}
-                  </button>
-                </div>
-              </div>
-            </div>
-          </UFormField>
-        </div>
+              color="neutral"
+              :variant="form.expiryOption === option.value ? 'solid' : 'outline'"
+              :aria-pressed="form.expiryOption === option.value"
+              :label="option.label"
+              @click="form.expiryOption = option.value"
+            />
+          </div>
+        </UFormField>
+        <UInput
+          v-if="form.expiryOption === 'custom'"
+          v-model="form.customExpiryDate"
+          type="date"
+          size="xl"
+          class="w-full"
+        />
+        <UAlert
+          v-if="form.expiryOption === 'never'"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-triangle-alert"
+          :description="$t('apiKeys.noExpiryWarning')"
+        />
       </template>
-      <template v-if="!createdToken" #footer>
-        <div class="flex justify-end gap-2">
-          <UButton variant="ghost" @click="modalOpen = false">{{ $t('common.cancel') }}</UButton>
-          <UButton :loading="saving" :disabled="!canSave" @click="onSave">{{ $t('common.save') }}</UButton>
-        </div>
-      </template>
-    </USlideover>
+
+      <UFormField :label="$t('apiKeys.selectScopes')">
+        <SettingsScopePicker v-model="form.scopes" :categories="scopeCategories" />
+      </UFormField>
+    </SettingsFormSlideover>
   </div>
 </template>

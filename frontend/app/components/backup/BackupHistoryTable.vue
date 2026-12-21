@@ -3,12 +3,21 @@ const { t: $t } = useI18n()
 const backupStore = useBackupStore()
 const { formatDateTime, formatRelative } = useDate()
 
-const statusConfig: Record<string, { color: string; icon: string }> = {
+const statusConfig: Record<string, { color: string, icon: string }> = {
   pending: { color: 'neutral', icon: 'i-lucide-clock' },
   processing: { color: 'warning', icon: 'i-lucide-loader' },
   completed: { color: 'success', icon: 'i-lucide-check-circle' },
   failed: { color: 'error', icon: 'i-lucide-x-circle' },
 }
+
+const columns = computed(() => [
+  { accessorKey: 'type', header: $t('backup.type') },
+  { accessorKey: 'status', header: $t('backup.status') },
+  { accessorKey: 'createdAt', header: $t('backup.date') },
+  { accessorKey: 'filename', header: $t('backup.file') },
+  { accessorKey: 'fileSize', header: $t('backup.size') },
+  { id: 'actions', header: '' },
+])
 
 function formatBytes(bytes: number | null): string {
   if (!bytes) return '-'
@@ -32,91 +41,86 @@ async function handleDownload(jobId: string, filename?: string) {
 </script>
 
 <template>
-  <UPageCard
-    :title="$t('backup.historyTitle')"
-    variant="subtle"
-  >
-    <!-- History list -->
-    <div v-if="backupStore.loading" class="py-12 flex justify-center">
-      <UIcon name="i-lucide-loader" class="w-5 h-5 animate-spin text-(--ui-text-muted)" />
-    </div>
+  <section class="space-y-3 border-t border-default pt-7">
+    <h2 class="text-[15px] font-semibold text-highlighted">{{ $t('backup.historyTitle') }}</h2>
+    <SettingsTableCard>
+      <div v-if="backupStore.loading" class="flex justify-center py-12">
+        <UIcon name="i-lucide-loader" class="size-5 animate-spin text-muted" />
+      </div>
 
-    <div v-else-if="backupStore.history.length === 0">
       <UEmpty
+        v-else-if="backupStore.history.length === 0"
         icon="i-lucide-archive"
         :title="$t('backup.noHistory')"
+        :ui="{ root: 'ring-0 rounded-none' }"
         class="py-12"
       />
-    </div>
 
-    <div v-else class="divide-y divide-default">
-      <div
-        v-for="job in backupStore.history"
-        :key="job.id"
-        class="flex items-center gap-4 py-3.5 px-1 group"
+      <UTable
+        v-else
+        :data="backupStore.history"
+        :columns="columns"
+        :ui="settingsTableUi"
       >
-        <!-- Type icon -->
-        <div
-          class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
-          :class="job.type === 'backup'
-            ? 'bg-cyan-100 dark:bg-cyan-900/30'
-            : 'bg-amber-100 dark:bg-amber-900/30'"
-        >
-          <UIcon
-            :name="job.type === 'backup' ? 'i-lucide-archive' : 'i-lucide-archive-restore'"
-            class="w-4.5 h-4.5"
-            :class="job.type === 'backup'
-              ? 'text-cyan-600 dark:text-cyan-400'
-              : 'text-amber-600 dark:text-amber-400'"
-          />
-        </div>
+        <template #type-cell="{ row }">
+          <span class="flex items-center gap-2 text-sm font-medium text-highlighted">
+            <UIcon
+              :name="row.original.type === 'backup' ? 'i-lucide-archive' : 'i-lucide-archive-restore'"
+              class="size-4 text-muted"
+            />
+            {{ row.original.type === 'backup' ? $t('backup.typeBackup') : $t('backup.typeRestore') }}
+          </span>
+        </template>
 
-        <!-- Info -->
-        <div class="flex-1 min-w-0">
-          <div class="flex items-center gap-2">
-            <span class="text-sm font-medium">
-              {{ job.type === 'backup' ? $t('backup.typeBackup') : $t('backup.typeRestore') }}
-            </span>
+        <template #status-cell="{ row }">
+          <div class="space-y-0.5">
             <UBadge
-              :label="$t(`backup.status${job.status.charAt(0).toUpperCase() + job.status.slice(1)}`)"
-              :color="(statusConfig[job.status]?.color as any) || 'neutral'"
-              :icon="statusConfig[job.status]?.icon"
+              :label="$t(`backup.status${row.original.status.charAt(0).toUpperCase() + row.original.status.slice(1)}`)"
+              :color="(statusConfig[row.original.status]?.color as any) || 'neutral'"
+              :icon="statusConfig[row.original.status]?.icon"
               variant="subtle"
+              size="sm"
+            />
+            <p v-if="row.original.errorMessage && row.original.status === 'failed'" class="max-w-64 truncate text-xs text-error" :title="row.original.errorMessage">
+              {{ row.original.errorMessage }}
+            </p>
+          </div>
+        </template>
+
+        <template #createdAt-cell="{ row }">
+          <span class="text-sm text-muted" :title="formatDateTime(row.original.createdAt)">
+            {{ formatRelative(row.original.createdAt) }}
+          </span>
+        </template>
+
+        <template #filename-cell="{ row }">
+          <span class="block max-w-56 truncate font-mono text-xs text-muted" :title="row.original.filename ?? ''">
+            {{ row.original.status === 'completed' && row.original.filename ? row.original.filename : '-' }}
+          </span>
+        </template>
+
+        <template #fileSize-cell="{ row }">
+          <span class="text-sm tabular-nums text-muted">
+            {{ row.original.status === 'completed' ? formatBytes(row.original.fileSize) : '-' }}
+          </span>
+        </template>
+
+        <template #actions-cell="{ row }">
+          <div class="flex justify-end">
+            <UButton
+              v-if="row.original.status === 'completed' && row.original.type === 'backup'"
+              icon="i-lucide-download"
+              color="neutral"
+              variant="ghost"
               size="xs"
+              :aria-label="$t('backup.downloadButton')"
+              :loading="downloading === row.original.id"
+              type="button"
+              @click="handleDownload(row.original.id, row.original.filename ?? undefined)"
             />
           </div>
-          <div class="flex items-center gap-3 mt-0.5">
-            <span class="text-xs text-(--ui-text-muted)" :title="formatDateTime(job.createdAt)">
-              {{ formatRelative(job.createdAt) }}
-            </span>
-            <template v-if="job.filename && job.status === 'completed'">
-              <span class="text-xs text-(--ui-text-dimmed)">·</span>
-              <span class="text-xs text-(--ui-text-muted) font-mono truncate max-w-48">{{ job.filename }}</span>
-            </template>
-            <template v-if="job.fileSize && job.status === 'completed'">
-              <span class="text-xs text-(--ui-text-dimmed)">·</span>
-              <span class="text-xs text-(--ui-text-muted)">{{ formatBytes(job.fileSize) }}</span>
-            </template>
-            <template v-if="job.errorMessage && job.status === 'failed'">
-              <span class="text-xs text-(--ui-text-dimmed)">·</span>
-              <span class="text-xs text-red-500 truncate max-w-64">{{ job.errorMessage }}</span>
-            </template>
-          </div>
-        </div>
-
-        <!-- Download action -->
-        <UButton
-          v-if="job.status === 'completed' && job.type === 'backup'"
-          :label="$t('backup.downloadButton')"
-          icon="i-lucide-download"
-          size="xs"
-          variant="soft"
-          :loading="downloading === job.id"
-          class="opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
-          type="button"
-          @click="handleDownload(job.id, job.filename ?? undefined)"
-        />
-      </div>
-    </div>
-  </UPageCard>
+        </template>
+      </UTable>
+    </SettingsTableCard>
+  </section>
 </template>

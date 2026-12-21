@@ -44,7 +44,7 @@ function onStatusChange(e: Event) {
   <div class="flex flex-wrap items-center gap-3">
     <select
       :value="store.filters.provider || ''"
-      class="h-8 rounded-md border border-(--ui-border) bg-(--ui-bg) px-2.5 text-sm text-(--ui-text) focus:outline-none focus:ring-2 focus:ring-(--ui-primary) w-44"
+      class="h-8 rounded-md border border-default bg-default px-2.5 text-sm text-default focus:outline-none focus:ring-2 focus:ring-primary w-44"
       @change="onProviderChange"
     >
       <option value="">
@@ -57,7 +57,7 @@ function onStatusChange(e: Event) {
 
     <select
       :value="store.filters.confidence"
-      class="h-8 rounded-md border border-(--ui-border) bg-(--ui-bg) px-2.5 text-sm text-(--ui-text) focus:outline-none focus:ring-2 focus:ring-(--ui-primary) w-36"
+      class="h-8 rounded-md border border-default bg-default px-2.5 text-sm text-default focus:outline-none focus:ring-2 focus:ring-primary w-36"
       @change="onConfidenceChange"
     >
       <option value="all">{{ $t('borderou.filterConfidence') }} — {{ $t('borderou.filterAll') }}</option>
@@ -68,7 +68,7 @@ function onStatusChange(e: Event) {
 
     <select
       :value="store.filters.status"
-      class="h-8 rounded-md border border-(--ui-border) bg-(--ui-bg) px-2.5 text-sm text-(--ui-text) focus:outline-none focus:ring-2 focus:ring-(--ui-primary) w-36"
+      class="h-8 rounded-md border border-default bg-default px-2.5 text-sm text-default focus:outline-none focus:ring-2 focus:ring-primary w-36"
       @change="onStatusChange"
     >
       <option value="all">{{ $t('borderou.filterStatus') }} — {{ $t('borderou.filterAll') }}</option>

@@ -12,7 +12,13 @@ const toast = useToast()
 
 const loading = computed(() => store.loading)
 const items = computed(() => store.items)
-const hasAny = computed(() => items.value.length > 0)
+
+const columns = [
+  { accessorKey: 'name', header: $t('productCategories.name') },
+  { accessorKey: 'sortOrder', header: $t('productCategories.sortOrder') },
+  { accessorKey: 'color', header: $t('productCategories.color') },
+  { id: 'actions', header: $t('common.actions') },
+]
 
 const modalOpen = ref(false)
 const saving = ref(false)
@@ -116,122 +122,99 @@ onMounted(() => {
 
 <template>
   <div>
-    <UPageCard
-      :title="$t('productCategories.title')"
-      :description="$t('productCategories.description')"
-      variant="naked"
-      orientation="horizontal"
-      class="mb-4"
-    >
+    <SettingsPageHeader :description="$t('productCategories.description')">
       <UButton
         v-if="can(P.PRODUCT_EDIT)"
         :label="$t('productCategories.add')"
-        color="neutral"
         icon="i-lucide-plus"
-        class="w-fit lg:ms-auto"
         @click="openCreate()"
       />
-    </UPageCard>
+    </SettingsPageHeader>
 
-    <div v-if="loading" class="flex justify-center py-12">
-      <UIcon name="i-lucide-loader-2" class="size-6 animate-spin text-(--ui-text-muted)" />
-    </div>
+    <SettingsTableCard>
+      <UTable
+        v-if="!(!loading && items.length === 0)"
+        :data="items"
+        :columns="columns"
+        :loading="loading"
+        :ui="settingsTableUi"
+      >
+        <template #name-cell="{ row }">
+          <div class="flex items-center gap-2.5">
+            <span
+              class="size-3 shrink-0 rounded-full border border-default"
+              :style="{ backgroundColor: row.original.color || 'transparent' }"
+            />
+            <span class="text-sm font-medium text-highlighted">{{ row.original.name }}</span>
+          </div>
+        </template>
+        <template #color-cell="{ row }">
+          <span v-if="row.original.color" class="font-mono text-xs text-muted">{{ row.original.color }}</span>
+          <span v-else class="text-muted">-</span>
+        </template>
+        <template #actions-cell="{ row }">
+          <div v-if="can(P.PRODUCT_EDIT)" class="flex justify-end gap-1">
+            <UButton icon="i-lucide-pencil" variant="ghost" color="neutral" size="xs" :aria-label="$t('common.edit')" @click="openEdit(row.original)" />
+            <UButton icon="i-lucide-trash-2" variant="ghost" color="error" size="xs" :aria-label="$t('common.delete')" @click="openDelete(row.original)" />
+          </div>
+        </template>
+      </UTable>
 
-    <div v-else-if="!hasAny">
-      <UPageCard variant="subtle">
-        <UEmpty
-          icon="i-lucide-tags"
-          :title="$t('productCategories.noCategories')"
-          :description="$t('productCategories.noCategoriesHint')"
-          class="py-12"
-        />
-      </UPageCard>
-    </div>
+      <UEmpty
+        v-if="!loading && items.length === 0"
+        icon="i-lucide-tags"
+        :title="$t('productCategories.noCategories')"
+        :description="$t('productCategories.noCategoriesHint')"
+        class="py-12"
+      />
+    </SettingsTableCard>
 
-    <UPageCard v-else variant="subtle">
-      <div class="divide-y divide-(--ui-border)">
-        <div
-          v-for="item in items"
-          :key="item.id"
-          class="flex items-center gap-3 py-3 first:pt-0 last:pb-0"
-        >
-          <div
-            class="size-3 shrink-0 rounded-full border border-(--ui-border)"
-            :style="{ backgroundColor: item.color || 'transparent' }"
-          />
-          <div class="min-w-0 flex-1">
+    <SettingsFormSlideover
+      v-model:open="modalOpen"
+      :title="editing ? $t('productCategories.edit') : $t('productCategories.add')"
+      :loading="saving"
+      :disabled="!form.name.trim()"
+      @submit="onSave"
+    >
+      <div class="space-y-5">
+        <UFormField :label="$t('productCategories.name')" required>
+          <UInput v-model="form.name" :placeholder="$t('productCategories.namePlaceholder')" size="xl" class="w-full" />
+        </UFormField>
+
+        <UFormField :label="$t('productCategories.color')">
+          <div class="space-y-3">
             <div class="flex items-center gap-2">
-              <span class="text-sm font-medium text-(--ui-text)">{{ item.name }}</span>
-              <UBadge color="neutral" variant="subtle" size="xs">
-                {{ $t('productCategories.sortOrder') }}: {{ item.sortOrder }}
-              </UBadge>
+              <UInput v-model="form.color" placeholder="#1e40af" size="xl" class="flex-1 font-mono" />
+              <UButton
+                v-if="form.color"
+                icon="i-lucide-x"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                :aria-label="$t('common.clear')"
+                @click="form.color = null"
+              />
             </div>
-            <p v-if="item.color" class="text-xs text-(--ui-text-muted) mt-0.5 font-mono">
-              {{ item.color }}
-            </p>
+            <div class="flex flex-wrap gap-2">
+              <button
+                v-for="hex in palette"
+                :key="hex"
+                type="button"
+                class="size-7 rounded-full border-2 transition"
+                :class="form.color === hex ? 'border-default scale-110' : 'border-transparent hover:scale-110'"
+                :style="{ backgroundColor: hex }"
+                :aria-label="hex"
+                @click="form.color = hex"
+              />
+            </div>
           </div>
-          <div v-if="can(P.PRODUCT_EDIT)" class="flex items-center gap-1">
-            <UButton icon="i-lucide-pencil" variant="ghost" size="xs" @click="openEdit(item)" />
-            <UButton icon="i-lucide-trash-2" variant="ghost" size="xs" color="error" @click="openDelete(item)" />
-          </div>
-        </div>
+        </UFormField>
+
+        <UFormField :label="$t('productCategories.sortOrder')">
+          <UInput v-model.number="form.sortOrder" type="number" :min="0" size="xl" class="w-full" />
+        </UFormField>
       </div>
-    </UPageCard>
-
-    <!-- Create / Edit slideover -->
-    <USlideover v-model:open="modalOpen">
-      <template #header>
-        <h3 class="font-semibold">
-          {{ editing ? $t('productCategories.edit') : $t('productCategories.add') }}
-        </h3>
-      </template>
-      <template #body>
-        <div class="space-y-5">
-          <UFormField :label="$t('productCategories.name')" required>
-            <UInput v-model="form.name" :placeholder="$t('productCategories.namePlaceholder')" />
-          </UFormField>
-
-          <UFormField :label="$t('productCategories.color')">
-            <div class="space-y-3">
-              <div class="flex items-center gap-2">
-                <UInput v-model="form.color" placeholder="#1e40af" class="flex-1 font-mono" />
-                <UButton
-                  v-if="form.color"
-                  icon="i-lucide-x"
-                  size="xs"
-                  variant="ghost"
-                  @click="form.color = null"
-                />
-              </div>
-              <div class="flex flex-wrap gap-2">
-                <button
-                  v-for="hex in palette"
-                  :key="hex"
-                  type="button"
-                  class="size-7 rounded-full border-2 transition"
-                  :class="form.color === hex ? 'border-(--ui-text) scale-110' : 'border-transparent hover:scale-110'"
-                  :style="{ backgroundColor: hex }"
-                  :aria-label="hex"
-                  @click="form.color = hex"
-                />
-              </div>
-            </div>
-          </UFormField>
-
-          <UFormField :label="$t('productCategories.sortOrder')">
-            <UInput v-model.number="form.sortOrder" type="number" :min="0" />
-          </UFormField>
-        </div>
-      </template>
-      <template #footer>
-        <div class="flex justify-end gap-2">
-          <UButton variant="ghost" @click="modalOpen = false">{{ $t('common.cancel') }}</UButton>
-          <UButton :loading="saving" :disabled="!form.name.trim()" @click="onSave">
-            {{ $t('common.save') }}
-          </UButton>
-        </div>
-      </template>
-    </USlideover>
+    </SettingsFormSlideover>
 
     <SharedConfirmModal
       v-model:open="deleteModalOpen"

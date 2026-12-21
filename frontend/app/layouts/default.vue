@@ -13,6 +13,7 @@ const { can } = usePermissions()
 const { logoSrc, appName } = useWhiteLabel()
 const { isModuleEnabled, MODULE_KEYS } = useModules()
 const { visibleForCompany } = useIndividual()
+const { groups: settingsGroups } = useSettingsNav()
 const open = ref(false)
 
 // Primary navigation links, one array per sidebar section:
@@ -122,144 +123,6 @@ const links = computed(() => {
     },
   ].filter(truthy).filter(visibleForCompany)
 
-  // Settings children
-  const settingsChildren = [
-    {
-      label: $t('settings.profile.title'),
-      to: '/settings/profile',
-      exact: true,
-      onSelect: close,
-    },
-    {
-      label: $t('authorizedApps.title'),
-      to: '/settings/authorized-apps',
-      onSelect: close,
-    },
-    {
-      label: $t('settings.organization'),
-      to: '/settings/organization',
-      onSelect: close,
-    },
-    can(P.ORG_MANAGE_MEMBERS) && {
-      label: $t('settings.team'),
-      to: '/settings/team',
-      onSelect: close,
-    },
-    can(P.SETTINGS_VIEW) && {
-      label: $t('bankAccounts.title'),
-      to: '/settings/bank-accounts',
-      onSelect: close,
-    },
-    can(P.SERIES_VIEW) && {
-      label: $t('documentSeries.title'),
-      to: '/settings/document-series',
-      onSelect: close,
-    },
-    can(P.PRODUCT_VIEW) && {
-      label: $t('productCategories.title'),
-      to: '/settings/product-categories',
-      onSelect: close,
-    },
-    can(P.SETTINGS_VIEW) && {
-      label: $t('vatRates.title'),
-      to: '/settings/vat-rates',
-      onSelect: close,
-    },
-    can(P.EMAIL_TEMPLATE_VIEW) && {
-      label: $t('emailTemplates.title'),
-      to: '/settings/email-templates',
-      onSelect: close,
-    },
-    can(P.SETTINGS_VIEW) && {
-      label: $t('pdfTemplates.title'),
-      to: '/settings/pdf-templates',
-      onSelect: close,
-    },
-    can(P.SETTINGS_VIEW) && authStore.plan?.features?.whiteLabel && {
-      label: $t('whiteLabel.title'),
-      to: '/settings/white-label',
-      onSelect: close,
-    },
-    can(P.SETTINGS_VIEW) && authStore.plan?.features?.whiteLabel && {
-      label: $t('emailSender.title'),
-      to: '/settings/email-sender',
-      onSelect: close,
-    },
-    can(P.COMPANY_EDIT) && {
-      label: $t('settings.modules.title'),
-      to: '/settings/modules',
-      onSelect: close,
-    },
-  ].filter(truthy)
-
-  // Data children
-  const dataChildren = [
-    can(P.IMPORT_MANAGE) && {
-      label: $t('importExport.title'),
-      to: '/settings/import-export',
-      onSelect: close,
-    },
-    can(P.BORDEROU_VIEW) && {
-      label: $t('borderou.title'),
-      to: '/settings/borderou',
-      onSelect: close,
-    },
-    can(P.SETTINGS_VIEW) && {
-      label: $t('bankStatement.title'),
-      to: '/settings/extrase-bancare',
-      onSelect: close,
-    },
-    can(P.BACKUP_MANAGE) && {
-      label: $t('backup.title'),
-      to: '/settings/backup',
-      onSelect: close,
-    },
-  ].filter(truthy)
-
-  // Integrations children
-  const integrationsChildren = [
-    {
-      label: $t('settings.notifications'),
-      to: '/settings/notifications',
-      onSelect: close,
-    },
-    can(P.WEBHOOK_VIEW) && {
-      label: $t('webhooks.title'),
-      to: '/settings/webhooks',
-      onSelect: close,
-    },
-    can(P.API_KEY_VIEW) && {
-      label: $t('apiKeys.title'),
-      to: '/settings/api-keys',
-      onSelect: close,
-    },
-    {
-      label: $t('remoteSigning.title'),
-      to: '/settings/remote-signing',
-      onSelect: close,
-    },
-    can(P.OAUTH2_APP_VIEW) && {
-      label: $t('oauth2.title'),
-      to: '/settings/oauth-apps',
-      onSelect: close,
-    },
-    can(P.ORG_MANAGE_BILLING) && !authStore.isSelfHosted && {
-      label: $t('settings.billingPage.title'),
-      to: '/settings/billing',
-      onSelect: close,
-    },
-    can(P.ORG_MANAGE_BILLING) && !authStore.isSelfHosted && {
-      label: $t('settings.billingPage.stripeConnect'),
-      to: '/settings/payments',
-      onSelect: close,
-    },
-    can(P.ORG_MANAGE_BILLING) && {
-      label: $t('licenseKeys.title'),
-      to: '/settings/license-keys',
-      onSelect: close,
-    },
-  ].filter(truthy).filter(visibleForCompany)
-
   // Company administration: companies, reports, settings, data, integrations
   const management = [
     can(P.COMPANY_VIEW) && {
@@ -285,22 +148,7 @@ const links = computed(() => {
       label: $t('nav.settings'),
       icon: 'i-lucide-settings',
       to: '/settings',
-      type: 'trigger' as const,
-      children: settingsChildren,
-    },
-    dataChildren.length > 0 && {
-      label: $t('settings.sections.data'),
-      icon: 'i-lucide-database',
-      to: '/settings/import-export',
-      type: 'trigger' as const,
-      children: dataChildren,
-    },
-    integrationsChildren.length > 1 && {
-      label: $t('settings.sections.integrations'),
-      icon: 'i-lucide-plug',
-      to: '/settings/notifications',
-      type: 'trigger' as const,
-      children: integrationsChildren,
+      onSelect: close,
     },
   ].filter(truthy).filter(visibleForCompany)
 
@@ -392,6 +240,16 @@ const searchGroups = computed(() => [...recordGroups.value, {
     ...item,
     kbds: navKbds[item.to as string],
   })),
+}, {
+  // Settings pages have no sidebar entries of their own, so the palette lists them here.
+  id: 'settings',
+  label: $t('nav.settings'),
+  items: settingsGroups.value.flatMap(group => group.items.map(item => ({
+    label: item.label,
+    suffix: group.label,
+    icon: item.icon,
+    to: item.to,
+  }))),
 }])
 </script>
 
@@ -442,6 +300,10 @@ const searchGroups = computed(() => [...recordGroups.value, {
           :class="collapsed ? 'px-2' : 'px-2.5'"
           :aria-label="$t('nav.mainNavigation')"
         >
+          <!-- The menu depends on permissions that the server render does not have. Rendered
+               on the server it came out shorter, and hydration left links with another entry's
+               address and active state. -->
+          <ClientOnly>
           <template v-for="section in navSections" :key="section.key">
             <p
               v-if="section.label && !collapsed"
@@ -461,6 +323,7 @@ const searchGroups = computed(() => [...recordGroups.value, {
               :ui="navUi(collapsed)"
             />
           </template>
+          </ClientOnly>
         </nav>
       </template>
 

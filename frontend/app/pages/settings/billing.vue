@@ -233,6 +233,14 @@ function isUpgrade(plan: string): boolean {
   return order.indexOf(plan) > order.indexOf(billingStore.currentPlan)
 }
 
+const invoiceColumns = computed(() => [
+  { accessorKey: 'number', header: $t('settings.billingPage.invoiceNumber') },
+  { accessorKey: 'issueDate', header: $t('settings.billingPage.invoiceDate') },
+  { accessorKey: 'total', header: $t('settings.billingPage.invoiceTotal') },
+  { accessorKey: 'status', header: $t('settings.billingPage.invoiceStatus') },
+  { id: 'actions', header: '' },
+])
+
 const intervalItems = computed(() => [
   { label: $t('settings.billingPage.monthly'), value: 'month' },
   { label: $t('settings.billingPage.yearly'), value: 'year' },
@@ -241,30 +249,25 @@ const intervalItems = computed(() => [
 
 <template>
   <div>
-    <UPageCard
-      :title="$t('settings.billingPage.title')"
-      :description="$t('settings.billingPage.description')"
-      variant="naked"
-      class="mb-4"
-    />
+    <SettingsPageHeader />
 
     <!-- Loading state -->
     <div v-if="billingStore.loading" class="flex justify-center py-12">
-      <UIcon name="i-lucide-loader-2" class="animate-spin size-8 text-(--ui-primary)" />
+      <UIcon name="i-lucide-loader-2" class="size-8 animate-spin text-primary" />
     </div>
 
-    <template v-else>
-      <!-- Fully canceled — prominent banner -->
-      <div v-if="billingStore.isFullyCanceled" class="rounded-xl border-2 border-dashed border-amber-300 dark:border-amber-700 bg-amber-50/50 dark:bg-amber-950/20 p-6 mb-6">
-        <div class="flex flex-col sm:flex-row sm:items-start gap-4">
-          <div class="flex items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/40 p-3 shrink-0">
-            <UIcon name="i-lucide-circle-alert" class="size-6 text-amber-600 dark:text-amber-400" />
-          </div>
+    <div v-else class="space-y-6">
+      <!-- Fully canceled: prominent banner -->
+      <div v-if="billingStore.isFullyCanceled" class="rounded-lg border border-warning/30 bg-warning/10 p-5">
+        <div class="flex flex-col gap-4 sm:flex-row sm:items-start">
+          <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-warning/10 text-warning">
+            <UIcon name="i-lucide-circle-alert" class="size-5" />
+          </span>
           <div class="flex-1 space-y-2">
-            <h3 class="font-semibold text-lg text-amber-900 dark:text-amber-100">
+            <h3 class="font-semibold text-highlighted">
               {{ $t('settings.billingPage.canceledTitle') }}
             </h3>
-            <p class="text-sm text-amber-700 dark:text-amber-300">
+            <p class="text-sm text-muted">
               {{ $t('settings.billingPage.canceledDescription') }}
             </p>
             <div class="flex items-center gap-3 pt-1">
@@ -277,8 +280,6 @@ const intervalItems = computed(() => [
             </div>
           </div>
           <UButton
-            color="primary"
-            size="lg"
             icon="i-lucide-sparkles"
             class="shrink-0"
             @click="scrollToPlans"
@@ -289,61 +290,36 @@ const intervalItems = computed(() => [
       </div>
 
       <!-- Current subscription status (when not fully canceled) -->
-      <UPageCard v-else variant="subtle" class="mb-6">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div class="space-y-2">
-            <div class="flex items-center gap-3">
-              <h3 class="font-semibold text-lg">{{ $t('settings.billingPage.currentPlan') }}</h3>
-              <UBadge :color="planBadgeColor" variant="subtle" size="lg">
-                {{ planLabel }}
-              </UBadge>
-            </div>
-
-            <div v-if="billingStore.subscription?.status" class="flex items-center gap-4 text-sm">
-              <div class="flex items-center gap-1.5">
-                <span class="text-(--ui-text-muted)">{{ $t('settings.billingPage.status') }}:</span>
-                <UBadge :color="statusColor" variant="subtle" size="sm">
+      <div v-else class="overflow-hidden rounded-lg border border-default bg-default">
+        <div class="flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-center">
+          <div class="flex min-w-0 items-center gap-3">
+            <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <UIcon name="i-lucide-credit-card" class="size-5" />
+            </span>
+            <div class="min-w-0 space-y-0.5">
+              <div class="flex flex-wrap items-center gap-2">
+                <h3 class="text-[15px] font-semibold text-highlighted">{{ $t('settings.billingPage.currentPlan') }}</h3>
+                <UBadge :color="planBadgeColor" variant="subtle" size="md">
+                  {{ planLabel }}
+                </UBadge>
+                <UBadge v-if="billingStore.subscription?.status" :color="statusColor" variant="subtle" size="sm">
                   {{ statusLabel }}
                 </UBadge>
               </div>
 
-              <div v-if="billingStore.subscription?.currentPeriodEnd && !billingStore.isCanceled" class="text-(--ui-text-muted)">
+              <p v-if="billingStore.subscription?.currentPeriodEnd && !billingStore.isCanceled" class="text-[13px] text-muted">
                 {{ $t('settings.billingPage.nextBilling') }}: {{ formatDate(billingStore.subscription.currentPeriodEnd) }}
-              </div>
-
-              <div v-if="billingStore.isCanceled && billingStore.subscription?.currentPeriodEnd" class="text-warning-600 dark:text-warning-400">
+              </p>
+              <p v-if="billingStore.isCanceled && billingStore.subscription?.currentPeriodEnd" class="text-[13px] text-warning">
                 {{ $t('settings.billingPage.cancelDate') }}: {{ formatDate(billingStore.subscription.currentPeriodEnd) }}
-              </div>
-            </div>
-
-            <!-- Trial banner -->
-            <div v-if="billingStore.isTrial" class="rounded-lg bg-warning-50 dark:bg-warning-950/20 p-3 border border-warning-200 dark:border-warning-800 mt-2">
-              <div class="flex items-center gap-2 text-sm text-warning-700 dark:text-warning-300">
-                <UIcon name="i-lucide-clock" class="shrink-0" />
-                {{ $t('plan.trialDaysLeft', { count: billingStore.billing?.trialDaysLeft ?? 0 }, billingStore.billing?.trialDaysLeft ?? 0) }}
-              </div>
-            </div>
-
-            <!-- Past due warning -->
-            <div v-if="billingStore.isPastDue" class="rounded-lg bg-error/10 p-3 border border-error/20 mt-2">
-              <div class="flex items-center gap-2 text-sm text-error">
-                <UIcon name="i-lucide-alert-triangle" class="shrink-0" />
-                {{ $t('settings.billingPage.pastDue') }}
-              </div>
-            </div>
-
-            <!-- Cancel at period end warning -->
-            <div v-if="billingStore.isCanceled && !billingStore.isFullyCanceled" class="rounded-lg bg-amber-50 dark:bg-amber-950/20 p-3 border border-amber-200 dark:border-amber-800 mt-2">
-              <div class="flex items-center gap-2 text-sm text-amber-700 dark:text-amber-300">
-                <UIcon name="i-lucide-clock" class="shrink-0" />
-                {{ $t('settings.billingPage.cancelPendingInfo') }}
-              </div>
+              </p>
             </div>
           </div>
 
-          <div class="flex gap-2">
+          <div class="flex flex-wrap gap-2">
             <UButton
               v-if="billingStore.hasActiveSubscription"
+              color="neutral"
               variant="outline"
               icon="i-lucide-external-link"
               @click="onManage"
@@ -362,25 +338,42 @@ const intervalItems = computed(() => [
 
             <UButton
               v-if="billingStore.isCanceled && !billingStore.isFullyCanceled"
-              color="primary"
               @click="resumeModalOpen = true"
             >
               {{ $t('settings.billingPage.resume') }}
             </UButton>
           </div>
         </div>
-      </UPageCard>
+
+        <!-- Trial -->
+        <div v-if="billingStore.isTrial" class="flex items-center gap-2 border-t border-warning/20 bg-warning/10 px-4 py-2.5 text-sm text-warning">
+          <UIcon name="i-lucide-clock" class="shrink-0" />
+          {{ $t('plan.trialDaysLeft', { count: billingStore.billing?.trialDaysLeft ?? 0 }, billingStore.billing?.trialDaysLeft ?? 0) }}
+        </div>
+
+        <!-- Past due -->
+        <div v-if="billingStore.isPastDue" class="flex items-center gap-2 border-t border-error/20 bg-error/10 px-4 py-2.5 text-sm text-error">
+          <UIcon name="i-lucide-alert-triangle" class="shrink-0" />
+          {{ $t('settings.billingPage.pastDue') }}
+        </div>
+
+        <!-- Cancel at period end -->
+        <div v-if="billingStore.isCanceled && !billingStore.isFullyCanceled" class="flex items-center gap-2 border-t border-warning/20 bg-warning/10 px-4 py-2.5 text-sm text-warning">
+          <UIcon name="i-lucide-clock" class="shrink-0" />
+          {{ $t('settings.billingPage.cancelPendingInfo') }}
+        </div>
+      </div>
 
       <!-- Extra user seats (Starter and Professional only) -->
-      <SettingsBillingSeatsCard v-if="billingStore.seats" :seats="billingStore.seats" class="mb-6" />
+      <SettingsBillingSeatsCard v-if="billingStore.seats" :seats="billingStore.seats" />
 
       <!-- Plans comparison -->
-      <div id="plans-section" class="flex items-center justify-between mb-4">
-        <h3 class="font-semibold text-lg">{{ $t('settings.billingPage.comparePlans') }}</h3>
+      <div>
+        <div id="plans-section" class="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h3 class="text-[15px] font-semibold text-highlighted">{{ $t('settings.billingPage.comparePlans') }}</h3>
 
-        <!-- Monthly / Yearly toggle -->
-        <div v-if="billingStore.hasYearlyPricing" class="flex items-center gap-2">
-          <div class="inline-flex items-center rounded-lg bg-(--ui-bg-elevated) p-1">
+          <!-- Monthly / Yearly toggle -->
+          <div v-if="billingStore.hasYearlyPricing" class="inline-flex items-center rounded-lg bg-elevated p-1">
             <button
               v-for="item in intervalItems"
               :key="item.value"
@@ -388,8 +381,8 @@ const intervalItems = computed(() => [
               class="relative rounded-md px-3 py-1.5 text-sm font-medium transition-colors"
               :class="[
                 billingStore.billingInterval === item.value
-                  ? 'bg-(--ui-bg) text-(--ui-text) shadow-sm'
-                  : 'text-(--ui-text-muted) hover:text-(--ui-text)',
+                  ? 'bg-default text-highlighted shadow-xs'
+                  : 'text-muted hover:text-default',
               ]"
               @click="billingStore.billingInterval = item.value as 'month' | 'year'"
             >
@@ -406,294 +399,244 @@ const intervalItems = computed(() => [
             </button>
           </div>
         </div>
-      </div>
 
-      <div v-if="billingStore.plansLoading" class="flex justify-center py-8">
-        <UIcon name="i-lucide-loader-2" class="animate-spin size-6 text-(--ui-primary)" />
-      </div>
+        <div v-if="billingStore.plansLoading" class="flex justify-center py-8">
+          <UIcon name="i-lucide-loader-2" class="size-6 animate-spin text-primary" />
+        </div>
 
-      <div v-else class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <UPageCard
-          v-for="plan in billingStore.plans"
-          :key="plan.plan"
-          variant="subtle"
-          :class="[
-            'relative h-full',
-            isCurrentPlan(plan.plan) ? 'ring-2 ring-(--ui-primary)' : '',
-            plan.plan === 'professional' && !isCurrentPlan(plan.plan) ? 'ring-2 ring-(--ui-primary)/40' : '',
-          ]"
-          :ui="{ root: 'flex flex-col', container: 'flex-1 flex flex-col' }"
-        >
-          <!-- Current plan or recommended badge -->
-          <UBadge
-            v-if="isCurrentPlan(plan.plan)"
-            color="primary"
-            variant="solid"
-            size="sm"
-            class="absolute top-3 right-3"
+        <div v-else class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+          <div
+            v-for="plan in billingStore.plans"
+            :key="plan.plan"
+            class="relative flex h-full flex-col rounded-lg border bg-default p-4"
+            :class="isCurrentPlan(plan.plan) ? 'border-primary ring-1 ring-primary' : 'border-default'"
           >
-            {{ $t('settings.billingPage.currentPlanBadge') }}
-          </UBadge>
-          <UBadge
-            v-else-if="plan.plan === 'professional'"
-            color="primary"
-            variant="subtle"
-            size="sm"
-            class="absolute top-3 right-3"
-          >
-            {{ $t('settings.billingPage.popular') }}
-          </UBadge>
+            <!-- Current plan or recommended badge -->
+            <UBadge
+              v-if="isCurrentPlan(plan.plan)"
+              color="primary"
+              variant="subtle"
+              size="sm"
+              class="absolute right-3 top-3"
+            >
+              {{ $t('settings.billingPage.currentPlanBadge') }}
+            </UBadge>
+            <UBadge
+              v-else-if="plan.plan === 'professional'"
+              color="neutral"
+              variant="subtle"
+              size="sm"
+              class="absolute right-3 top-3"
+            >
+              {{ $t('settings.billingPage.popular') }}
+            </UBadge>
 
-          <div class="flex flex-col flex-1 gap-4">
-            <div>
-              <h4 class="font-semibold text-lg">{{ plan.name }}</h4>
-              <p v-if="plan.description" class="text-sm text-(--ui-text-muted)">{{ plan.description }}</p>
-            </div>
+            <div class="flex flex-1 flex-col gap-4">
+              <div>
+                <h4 class="text-[15px] font-semibold text-highlighted">{{ plan.name }}</h4>
+                <p v-if="plan.description" class="text-sm text-muted">{{ plan.description }}</p>
+              </div>
 
-            <!-- Price display -->
-            <div v-if="billingStore.getPriceForInterval(plan)">
-              <div class="flex items-baseline gap-2 flex-wrap">
-                <span class="text-3xl font-bold">
-                  {{ billingStore.billingInterval === 'year'
-                    ? formatMonthlyEquivalent(billingStore.getPriceForInterval(plan)!.amount, plan.currency)
-                    : formatPrice(billingStore.getPriceForInterval(plan)!.amount, plan.currency)
-                  }}
-                </span>
-                <span class="text-(--ui-text-muted)">/ {{ $t('settings.billingPage.mo') }}</span>
-                <UBadge
-                  v-if="billingStore.billingInterval === 'year' && savingsPercent(plan) > 0"
-                  color="success"
-                  variant="subtle"
-                  size="sm"
+              <!-- Price display -->
+              <div v-if="billingStore.getPriceForInterval(plan)">
+                <div class="flex flex-wrap items-baseline gap-2">
+                  <span class="text-3xl font-bold text-highlighted">
+                    {{ billingStore.billingInterval === 'year'
+                      ? formatMonthlyEquivalent(billingStore.getPriceForInterval(plan)!.amount, plan.currency)
+                      : formatPrice(billingStore.getPriceForInterval(plan)!.amount, plan.currency)
+                    }}
+                  </span>
+                  <span class="text-muted">/ {{ $t('settings.billingPage.mo') }}</span>
+                  <UBadge
+                    v-if="billingStore.billingInterval === 'year' && savingsPercent(plan) > 0"
+                    color="success"
+                    variant="subtle"
+                    size="sm"
+                  >
+                    {{ $t('settings.billingPage.economisesti', { percent: savingsPercent(plan) }) }}
+                  </UBadge>
+                </div>
+
+                <div v-if="billingStore.getPriceForInterval(plan)!.amount > 0" class="mt-1 text-sm text-muted">
+                  {{ $t('settings.billingPage.vatLine', { amount: formatNet(billingStore.billingInterval === 'year' ? Math.round(billingStore.getPriceForInterval(plan)!.amount / 12) : billingStore.getPriceForInterval(plan)!.amount, plan.currency) }) }}
+                </div>
+
+                <!-- Yearly billing note -->
+                <div v-if="billingStore.billingInterval === 'year'" class="mt-1 text-sm text-muted">
+                  {{ formatPrice(billingStore.getPriceForInterval(plan)!.amount, plan.currency) }} {{ $t('settings.billingPage.billedYearly') }}
+                </div>
+              </div>
+
+              <!-- Includes lower plan badge -->
+              <div v-if="plan.includesPlan" class="flex items-center gap-2 text-sm font-medium text-primary">
+                <UIcon name="i-lucide-layers" class="size-4 shrink-0" />
+                {{ $t('settings.billingPage.includesEverythingFrom', { plan: $t(`settings.billingPage.${plan.includesPlan}`) }) }}
+              </div>
+
+              <USeparator v-if="plan.includesPlan" />
+
+              <!-- Features list -->
+              <ul v-if="plan.features?.length" class="space-y-2">
+                <li v-for="feature in plan.features" :key="feature" class="flex items-center gap-2 text-sm text-default">
+                  <UIcon name="i-lucide-check" class="size-4 shrink-0 text-success" />
+                  {{ $t(feature) }}
+                </li>
+              </ul>
+
+              <!-- Action button -->
+              <div class="mt-auto">
+                <UButton
+                  v-if="(billingStore.isFullyCanceled || !isCurrentPlan(plan.plan)) && billingStore.getPriceForInterval(plan)"
+                  :color="plan.plan === 'professional' ? 'primary' : 'neutral'"
+                  :variant="plan.plan === 'professional' ? 'solid' : 'outline'"
+                  block
+                  :loading="checkoutLoading === billingStore.getPriceForInterval(plan)?.priceId"
+                  :disabled="!!checkoutLoading || changingPlan"
+                  @click="onPlanAction(billingStore.getPriceForInterval(plan)!.priceId, plan.name, isUpgrade(plan.plan))"
                 >
-                  {{ $t('settings.billingPage.economisesti', { percent: savingsPercent(plan) }) }}
-                </UBadge>
-              </div>
+                  {{ billingStore.isFullyCanceled ? $t('settings.billingPage.subscribe') : (isUpgrade(plan.plan) ? $t('settings.billingPage.upgrade') : $t('settings.billingPage.downgrade')) }}
+                </UButton>
 
-              <div v-if="billingStore.getPriceForInterval(plan)!.amount > 0" class="text-sm text-(--ui-text-muted) mt-1">
-                {{ $t('settings.billingPage.vatLine', { amount: formatNet(billingStore.billingInterval === 'year' ? Math.round(billingStore.getPriceForInterval(plan)!.amount / 12) : billingStore.getPriceForInterval(plan)!.amount, plan.currency) }) }}
-              </div>
-
-              <!-- Yearly billing note -->
-              <div v-if="billingStore.billingInterval === 'year'" class="text-sm text-(--ui-text-muted) mt-1">
-                {{ formatPrice(billingStore.getPriceForInterval(plan)!.amount, plan.currency) }} {{ $t('settings.billingPage.billedYearly') }}
-              </div>
-            </div>
-
-            <!-- Includes lower plan badge -->
-            <div v-if="plan.includesPlan" class="flex items-center gap-2 text-sm font-medium text-(--ui-primary)">
-              <UIcon name="i-lucide-layers" class="shrink-0 size-4" />
-              {{ $t('settings.billingPage.includesEverythingFrom', { plan: $t(`settings.billingPage.${plan.includesPlan}`) }) }}
-            </div>
-
-            <USeparator v-if="plan.includesPlan" />
-
-            <!-- Features list -->
-            <ul v-if="plan.features?.length" class="space-y-2">
-              <li v-for="feature in plan.features" :key="feature" class="flex items-center gap-2 text-sm">
-                <UIcon name="i-lucide-check" class="text-success-500 shrink-0 size-4" />
-                {{ $t(feature) }}
-              </li>
-            </ul>
-
-            <!-- Action button -->
-            <div class="mt-auto">
-              <UButton
-                v-if="(billingStore.isFullyCanceled || !isCurrentPlan(plan.plan)) && billingStore.getPriceForInterval(plan)"
-                :color="plan.plan === 'professional' ? 'primary' : 'neutral'"
-                :variant="plan.plan === 'professional' ? 'solid' : 'outline'"
-                block
-                :loading="checkoutLoading === billingStore.getPriceForInterval(plan)?.priceId"
-                :disabled="!!checkoutLoading || changingPlan"
-                @click="onPlanAction(billingStore.getPriceForInterval(plan)!.priceId, plan.name, isUpgrade(plan.plan))"
-              >
-                {{ billingStore.isFullyCanceled ? $t('settings.billingPage.subscribe') : (isUpgrade(plan.plan) ? $t('settings.billingPage.upgrade') : $t('settings.billingPage.downgrade')) }}
-              </UButton>
-
-              <div v-if="isCurrentPlan(plan.plan) && !billingStore.isFullyCanceled" class="text-center text-sm text-(--ui-text-muted) py-2">
-                {{ $t('settings.billingPage.currentPlanBadge') }}
+                <div v-if="isCurrentPlan(plan.plan) && !billingStore.isFullyCanceled" class="py-2 text-center text-sm text-muted">
+                  {{ $t('settings.billingPage.currentPlanBadge') }}
+                </div>
               </div>
             </div>
           </div>
-        </UPageCard>
-      </div>
-
-      <!-- No plans available from Stripe (not configured or no products) -->
-      <UPageCard
-        v-if="!billingStore.plansLoading && billingStore.plans.length === 0"
-        variant="subtle"
-      >
-        <div class="flex flex-col items-center gap-3 py-6">
-          <UIcon name="i-lucide-credit-card" class="size-10 text-(--ui-text-muted)" />
-          <template v-if="billingStore.plansLoadFailed">
-            <p class="text-center text-(--ui-text-muted) text-sm">
-              {{ $t('settings.billingPage.plansLoadFailed') }}
-            </p>
-            <UButton variant="outline" size="sm" icon="i-lucide-refresh-cw" @click="billingStore.fetchPlans()">
-              {{ $t('settings.billingPage.plansRetry') }}
-            </UButton>
-          </template>
-          <p v-else class="text-center text-(--ui-text-muted) text-sm">
-            {{ $t('settings.billingPage.noPlansConfigured') }}
-          </p>
         </div>
-      </UPageCard>
+
+        <!-- No plans available from Stripe (not configured or no products) -->
+        <SettingsCard v-if="!billingStore.plansLoading && billingStore.plans.length === 0">
+          <div class="flex flex-col items-center gap-3 py-6">
+            <UIcon name="i-lucide-credit-card" class="size-10 text-muted" />
+            <template v-if="billingStore.plansLoadFailed">
+              <p class="text-center text-sm text-muted">
+                {{ $t('settings.billingPage.plansLoadFailed') }}
+              </p>
+              <UButton color="neutral" variant="outline" size="sm" icon="i-lucide-refresh-cw" @click="billingStore.fetchPlans()">
+                {{ $t('settings.billingPage.plansRetry') }}
+              </UButton>
+            </template>
+            <p v-else class="text-center text-sm text-muted">
+              {{ $t('settings.billingPage.noPlansConfigured') }}
+            </p>
+          </div>
+        </SettingsCard>
+      </div>
 
       <!-- Billing history -->
-      <div class="mt-8">
-        <h3 class="font-semibold text-lg mb-1">{{ $t('settings.billingPage.billingHistory') }}</h3>
-        <p class="text-sm text-(--ui-text-muted) mb-4">{{ $t('settings.billingPage.billingHistoryDescription') }}</p>
+      <div>
+        <h3 class="mb-1 text-[15px] font-semibold text-highlighted">{{ $t('settings.billingPage.billingHistory') }}</h3>
+        <p class="mb-3 text-sm text-muted">{{ $t('settings.billingPage.billingHistoryDescription') }}</p>
 
         <div v-if="billingStore.invoicesLoading" class="flex justify-center py-8">
-          <UIcon name="i-lucide-loader-2" class="animate-spin size-6 text-(--ui-primary)" />
+          <UIcon name="i-lucide-loader-2" class="size-6 animate-spin text-primary" />
         </div>
 
-        <UPageCard v-else-if="billingStore.invoices.length === 0" variant="subtle">
-          <div class="flex flex-col items-center gap-3 py-6">
-            <UIcon name="i-lucide-receipt" class="size-10 text-(--ui-text-muted)" />
-            <p class="text-center text-(--ui-text-muted) text-sm">
-              {{ $t('settings.billingPage.noInvoices') }}
-            </p>
-          </div>
-        </UPageCard>
+        <SettingsTableCard v-else>
+          <UEmpty
+            v-if="billingStore.invoices.length === 0"
+            icon="i-lucide-receipt"
+            :title="$t('settings.billingPage.noInvoices')"
+            :ui="{ root: 'ring-0 rounded-none' }"
+            class="py-10"
+          />
 
-        <UPageCard v-else variant="subtle" :ui="{ root: 'overflow-x-auto' }">
-          <table class="w-full text-sm">
-            <thead>
-              <tr class="border-b border-(--ui-border)">
-                <th class="text-left py-2 px-3 font-medium text-(--ui-text-muted)">{{ $t('settings.billingPage.invoiceNumber') }}</th>
-                <th class="text-left py-2 px-3 font-medium text-(--ui-text-muted)">{{ $t('settings.billingPage.invoiceDate') }}</th>
-                <th class="text-right py-2 px-3 font-medium text-(--ui-text-muted)">{{ $t('settings.billingPage.invoiceTotal') }}</th>
-                <th class="text-left py-2 px-3 font-medium text-(--ui-text-muted)">{{ $t('settings.billingPage.invoiceStatus') }}</th>
-                <th class="text-right py-2 px-3 font-medium text-(--ui-text-muted)" />
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="inv in billingStore.invoices" :key="inv.id" class="border-b border-(--ui-border) last:border-0">
-                <td class="py-2.5 px-3 font-mono">{{ inv.number }}</td>
-                <td class="py-2.5 px-3">{{ formatDate(inv.issueDate) }}</td>
-                <td class="py-2.5 px-3 text-right font-medium">{{ Number(inv.total).toLocaleString(intlLocale, { minimumFractionDigits: 2 }) }} {{ inv.currency }}</td>
-                <td class="py-2.5 px-3">
-                  <UBadge :color="inv.paidAt ? 'success' : 'warning'" variant="subtle" size="sm">
-                    {{ inv.paidAt ? $t('settings.billingPage.invoicePaid') : inv.status }}
-                  </UBadge>
-                </td>
-                <td class="py-2.5 px-3 text-right">
-                  <UButton
-                    size="xs"
-                    variant="ghost"
-                    icon="i-lucide-download"
-                    :loading="downloadingInvoiceId === inv.id"
-                    @click="downloadInvoicePdf(inv)"
-                  >
-                    PDF
-                  </UButton>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </UPageCard>
+          <UTable
+            v-else
+            :data="billingStore.invoices"
+            :columns="invoiceColumns"
+            :ui="settingsTableUi"
+          >
+            <template #number-cell="{ row }">
+              <span class="font-mono text-sm text-highlighted">{{ row.original.number }}</span>
+            </template>
+
+            <template #issueDate-cell="{ row }">
+              <span class="text-sm text-default">{{ formatDate(row.original.issueDate) }}</span>
+            </template>
+
+            <template #total-cell="{ row }">
+              <span class="text-sm font-medium tabular-nums text-highlighted">{{ Number(row.original.total).toLocaleString(intlLocale, { minimumFractionDigits: 2 }) }} {{ row.original.currency }}</span>
+            </template>
+
+            <template #status-cell="{ row }">
+              <UBadge :color="row.original.paidAt ? 'success' : 'warning'" variant="subtle" size="sm">
+                {{ row.original.paidAt ? $t('settings.billingPage.invoicePaid') : row.original.status }}
+              </UBadge>
+            </template>
+
+            <template #actions-cell="{ row }">
+              <div class="flex justify-end">
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-lucide-download"
+                  :loading="downloadingInvoiceId === row.original.id"
+                  @click="downloadInvoicePdf(row.original)"
+                >
+                  PDF
+                </UButton>
+              </div>
+            </template>
+          </UTable>
+        </SettingsTableCard>
       </div>
-    </template>
+    </div>
 
-    <!-- Plan change confirmation modal -->
-    <UModal v-model:open="changePlanModalOpen">
-      <template #content>
-        <div class="p-6 space-y-5">
-          <div class="flex items-start gap-3">
-            <div class="size-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-              <UIcon :name="pendingIsUpgrade ? 'i-lucide-arrow-up-circle' : 'i-lucide-arrow-down-circle'" class="size-5 text-primary" />
-            </div>
-            <div>
-              <h3 class="text-lg font-semibold">
-                {{ pendingIsUpgrade ? $t('settings.billingPage.confirmUpgradeTitle') : $t('settings.billingPage.confirmDowngradeTitle') }}
-              </h3>
-              <p class="text-sm text-(--ui-text-muted) mt-0.5">
-                {{ pendingIsUpgrade
-                  ? $t('settings.billingPage.confirmUpgradeDescription', { plan: pendingPlanName })
-                  : $t('settings.billingPage.confirmDowngradeDescription', { plan: pendingPlanName })
-                }}
-              </p>
-            </div>
-          </div>
-
-          <div class="rounded-lg bg-(--ui-bg-elevated) border border-(--ui-border) p-4 space-y-2">
-            <div class="flex items-center justify-between text-sm">
-              <span class="text-(--ui-text-muted)">{{ $t('settings.billingPage.currentPlan') }}</span>
-              <UBadge :color="planBadgeColor" variant="subtle" size="sm">{{ planLabel }}</UBadge>
-            </div>
-            <div class="flex items-center justify-between text-sm">
-              <span class="text-(--ui-text-muted)">{{ $t('settings.billingPage.newPlan') }}</span>
-              <UBadge color="primary" variant="subtle" size="sm">{{ pendingPlanName }}</UBadge>
-            </div>
-          </div>
-
-          <p class="text-xs text-(--ui-text-muted)">
-            {{ $t('settings.billingPage.prorateNote') }}
-          </p>
-
-          <div class="flex justify-end gap-2 pt-1">
-            <UButton variant="ghost" @click="changePlanModalOpen = false">
-              {{ $t('common.cancel') }}
-            </UButton>
-            <UButton
-              :color="pendingIsUpgrade ? 'primary' : 'neutral'"
-              :loading="changingPlan"
-              :icon="pendingIsUpgrade ? 'i-lucide-arrow-up-circle' : 'i-lucide-arrow-down-circle'"
-              @click="onConfirmChangePlan"
-            >
-              {{ pendingIsUpgrade ? $t('settings.billingPage.confirmUpgrade') : $t('settings.billingPage.confirmDowngrade') }}
-            </UButton>
-          </div>
+    <!-- Plan change confirmation -->
+    <SharedConfirmModal
+      v-model:open="changePlanModalOpen"
+      :title="pendingIsUpgrade ? $t('settings.billingPage.confirmUpgradeTitle') : $t('settings.billingPage.confirmDowngradeTitle')"
+      :description="pendingIsUpgrade
+        ? $t('settings.billingPage.confirmUpgradeDescription', { plan: pendingPlanName })
+        : $t('settings.billingPage.confirmDowngradeDescription', { plan: pendingPlanName })"
+      :icon="pendingIsUpgrade ? 'i-lucide-arrow-up-circle' : 'i-lucide-arrow-down-circle'"
+      :color="pendingIsUpgrade ? 'primary' : 'neutral'"
+      :confirm-label="pendingIsUpgrade ? $t('settings.billingPage.confirmUpgrade') : $t('settings.billingPage.confirmDowngrade')"
+      :loading="changingPlan"
+      @confirm="onConfirmChangePlan"
+    >
+      <div class="space-y-2 rounded-lg border border-default bg-elevated p-4">
+        <div class="flex items-center justify-between text-sm">
+          <span class="text-muted">{{ $t('settings.billingPage.currentPlan') }}</span>
+          <UBadge :color="planBadgeColor" variant="subtle" size="sm">{{ planLabel }}</UBadge>
         </div>
-      </template>
-    </UModal>
+        <div class="flex items-center justify-between text-sm">
+          <span class="text-muted">{{ $t('settings.billingPage.newPlan') }}</span>
+          <UBadge color="primary" variant="subtle" size="sm">{{ pendingPlanName }}</UBadge>
+        </div>
+      </div>
+      <p class="text-xs text-muted">
+        {{ $t('settings.billingPage.prorateNote') }}
+      </p>
+    </SharedConfirmModal>
 
     <!-- Cancellation flow modal -->
     <SharedCancellationModal v-model:open="cancellationModalOpen" />
 
-    <!-- Resume confirmation modal -->
-    <UModal v-model:open="resumeModalOpen">
-      <template #content>
-        <div class="p-6 space-y-5">
-          <div class="flex items-start gap-3">
-            <div class="size-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-              <UIcon name="i-lucide-play-circle" class="size-5 text-primary" />
-            </div>
-            <div>
-              <h3 class="text-lg font-semibold">{{ $t('settings.billingPage.resumeTitle') }}</h3>
-              <p class="text-sm text-(--ui-text-muted) mt-0.5">
-                {{ $t('settings.billingPage.resumeDescription') }}
-              </p>
-            </div>
-          </div>
-
-          <div class="rounded-lg bg-(--ui-bg-elevated) border border-(--ui-border) p-4 space-y-2">
-            <div class="flex items-center justify-between text-sm">
-              <span class="text-(--ui-text-muted)">{{ $t('settings.billingPage.currentPlan') }}</span>
-              <UBadge :color="planBadgeColor" variant="subtle" size="sm">{{ planLabel }}</UBadge>
-            </div>
-            <div v-if="billingStore.subscription?.currentPeriodEnd" class="flex items-center justify-between text-sm">
-              <span class="text-(--ui-text-muted)">{{ $t('settings.billingPage.nextBilling') }}</span>
-              <span>{{ formatDate(billingStore.subscription.currentPeriodEnd) }}</span>
-            </div>
-          </div>
-
-          <div class="flex justify-end gap-2 pt-1">
-            <UButton variant="ghost" @click="resumeModalOpen = false">
-              {{ $t('common.cancel') }}
-            </UButton>
-            <UButton
-              color="primary"
-              :loading="resuming"
-              icon="i-lucide-play-circle"
-              @click="onResume"
-            >
-              {{ $t('settings.billingPage.resumeConfirm') }}
-            </UButton>
-          </div>
+    <!-- Resume confirmation -->
+    <SharedConfirmModal
+      v-model:open="resumeModalOpen"
+      :title="$t('settings.billingPage.resumeTitle')"
+      :description="$t('settings.billingPage.resumeDescription')"
+      icon="i-lucide-play-circle"
+      color="primary"
+      :confirm-label="$t('settings.billingPage.resumeConfirm')"
+      :loading="resuming"
+      @confirm="onResume"
+    >
+      <div class="space-y-2 rounded-lg border border-default bg-elevated p-4">
+        <div class="flex items-center justify-between text-sm">
+          <span class="text-muted">{{ $t('settings.billingPage.currentPlan') }}</span>
+          <UBadge :color="planBadgeColor" variant="subtle" size="sm">{{ planLabel }}</UBadge>
         </div>
-      </template>
-    </UModal>
+        <div v-if="billingStore.subscription?.currentPeriodEnd" class="flex items-center justify-between text-sm">
+          <span class="text-muted">{{ $t('settings.billingPage.nextBilling') }}</span>
+          <span class="text-default">{{ formatDate(billingStore.subscription.currentPeriodEnd) }}</span>
+        </div>
+      </div>
+    </SharedConfirmModal>
   </div>
 </template>

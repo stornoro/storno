@@ -8,12 +8,12 @@ useHead({ title: $t('licenseKeys.title') })
 const { can } = usePermissions()
 const store = useLicenseKeyStore()
 const toast = useToast()
-const { copy } = useClipboard()
 
 const loading = computed(() => store.loading)
 const keys = computed(() => store.items)
 
 const slideoverOpen = ref(false)
+const secretOpen = ref(false)
 const saving = ref(false)
 const createdKey = ref<string | null>(null)
 const instanceName = ref('')
@@ -75,9 +75,12 @@ async function onCreate() {
   const result = await store.createLicenseKey(instanceName.value.trim() || undefined)
   if (result) {
     createdKey.value = result.licenseKey ?? null
-    if (!createdKey.value) {
+    slideoverOpen.value = false
+    if (createdKey.value) {
+      secretOpen.value = true
+    }
+    else {
       toast.add({ title: $t('licenseKeys.createSuccess'), color: 'success' })
-      slideoverOpen.value = false
     }
   }
   else if (store.error) {
@@ -109,13 +112,6 @@ async function onRevoke() {
   revoking.value = false
 }
 
-function copyKey() {
-  if (createdKey.value) {
-    copy(createdKey.value)
-    toast.add({ title: $t('licenseKeys.tokenCopied'), color: 'success' })
-  }
-}
-
 onMounted(() => {
   store.fetchLicenseKeys()
 })
@@ -123,38 +119,22 @@ onMounted(() => {
 
 <template>
   <div>
-    <UPageCard
-      :title="$t('licenseKeys.title')"
-      :description="$t('licenseKeys.description')"
-      variant="naked"
-      orientation="horizontal"
-      class="mb-4"
-    >
+    <SettingsPageHeader :description="$t('licenseKeys.description')">
       <UButton
         v-if="can(P.ORG_MANAGE_BILLING)"
         :label="$t('licenseKeys.generateKey')"
-        color="neutral"
         icon="i-lucide-plus"
-        class="w-fit lg:ms-auto"
         @click="openCreate"
       />
-    </UPageCard>
+    </SettingsPageHeader>
 
-    <UPageCard
-      variant="subtle"
-      :ui="{ container: 'p-0 sm:p-0 gap-y-0', wrapper: 'items-stretch' }"
-    >
+    <SettingsTableCard>
       <UTable
+        v-if="!(!loading && keys.length === 0)"
         :data="keys"
         :columns="columns"
         :loading="loading"
-        :ui="{
-          base: 'table-fixed',
-          thead: '[&>tr]:bg-elevated/50 [&>tr]:after:content-none',
-          tbody: '[&>tr]:last:[&>td]:border-b-0',
-          th: 'px-4',
-          td: 'px-4 border-b border-default',
-        }"
+        :ui="settingsTableUi"
       >
         <template #instanceName-cell="{ row }">
           <div>
@@ -163,7 +143,7 @@ onMounted(() => {
               v-if="row.original.instanceUrl"
               :href="row.original.instanceUrl"
               target="_blank"
-              class="block text-xs text-(--ui-text-muted) hover:text-(--ui-text) truncate"
+              class="block text-xs text-muted hover:text-default truncate"
             >
               {{ row.original.instanceUrl }}
             </a>
@@ -183,7 +163,7 @@ onMounted(() => {
           </span>
         </template>
         <template #metrics-cell="{ row }">
-          <span class="text-sm text-(--ui-text-muted)">{{ formatMetrics(row.original) }}</span>
+          <span class="text-sm text-muted">{{ formatMetrics(row.original) }}</span>
         </template>
         <template #violations-cell="{ row }">
           <div>
@@ -207,13 +187,14 @@ onMounted(() => {
           </div>
         </template>
         <template #actions-cell="{ row }">
-          <div class="flex gap-1">
+          <div class="flex justify-end gap-1">
             <UButton
               v-if="row.original.active && can(P.ORG_MANAGE_BILLING)"
-              icon="i-lucide-trash-2"
+              icon="i-lucide-ban"
               variant="ghost"
               size="xs"
               color="error"
+              :aria-label="$t('licenseKeys.revoke')"
               @click="openRevoke(row.original)"
             />
           </div>
@@ -221,60 +202,41 @@ onMounted(() => {
       </UTable>
 
       <UEmpty v-if="!loading && keys.length === 0" icon="i-lucide-key-round" :title="$t('licenseKeys.noKeys')" class="py-12" />
-    </UPageCard>
+    </SettingsTableCard>
 
     <SharedConfirmModal
       v-model:open="revokeModalOpen"
       :title="$t('licenseKeys.revokeTitle')"
       :description="$t('licenseKeys.revokeDescription')"
-      icon="i-lucide-trash-2"
+      icon="i-lucide-ban"
       color="error"
-      :confirm-label="$t('common.delete')"
+      :confirm-label="$t('licenseKeys.revoke')"
       :loading="revoking"
       @confirm="onRevoke"
     />
 
-    <!-- Create Slideover -->
-    <USlideover v-model:open="slideoverOpen" :ui="{ content: 'sm:max-w-lg' }">
-      <template #header>
-        <h3 class="text-lg font-semibold">
-          {{ createdKey ? $t('licenseKeys.createSuccess') : $t('licenseKeys.generateKey') }}
-        </h3>
-      </template>
-      <template #body>
-        <!-- Key display after creation -->
-        <div v-if="createdKey" class="space-y-4">
-          <div class="rounded-lg border border-warning/50 bg-warning/5 p-4">
-            <div class="flex items-center gap-2 mb-2">
-              <UIcon name="i-lucide-alert-triangle" class="text-warning" />
-              <span class="text-sm font-medium text-(--ui-text-highlighted)">{{ $t('licenseKeys.tokenWarning') }}</span>
-            </div>
-            <div class="flex items-center gap-2">
-              <code class="flex-1 rounded bg-elevated px-3 py-2 font-mono text-xs break-all select-all">{{ createdKey }}</code>
-              <UButton icon="i-lucide-copy" variant="ghost" size="sm" @click="copyKey" />
-            </div>
-          </div>
-          <UButton class="w-full" @click="slideoverOpen = false">{{ $t('common.close') }}</UButton>
-        </div>
+    <SettingsFormSlideover
+      v-model:open="slideoverOpen"
+      :title="$t('licenseKeys.generateKey')"
+      :submit-label="$t('licenseKeys.generateKey')"
+      :loading="saving"
+      @submit="onCreate"
+    >
+      <UFormField :label="$t('licenseKeys.instanceName')">
+        <UInput
+          v-model="instanceName"
+          size="xl"
+          class="w-full"
+          :placeholder="$t('licenseKeys.instanceNamePlaceholder')"
+        />
+      </UFormField>
+    </SettingsFormSlideover>
 
-        <!-- Form -->
-        <div v-else class="space-y-4">
-          <UFormField :label="$t('licenseKeys.instanceName')">
-            <UInput
-              v-model="instanceName"
-              size="xl"
-              class="w-full"
-              :placeholder="$t('licenseKeys.instanceNamePlaceholder')"
-            />
-          </UFormField>
-        </div>
-      </template>
-      <template v-if="!createdKey" #footer>
-        <div class="flex justify-end gap-2">
-          <UButton variant="ghost" @click="slideoverOpen = false">{{ $t('common.cancel') }}</UButton>
-          <UButton :loading="saving" @click="onCreate">{{ $t('licenseKeys.generateKey') }}</UButton>
-        </div>
-      </template>
-    </USlideover>
+    <SettingsSecretModal
+      v-model:open="secretOpen"
+      :title="$t('licenseKeys.createSuccess')"
+      :secrets="createdKey ? [{ value: createdKey }] : []"
+      :warning="$t('licenseKeys.tokenWarning')"
+    />
   </div>
 </template>

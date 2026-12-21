@@ -61,9 +61,9 @@ const columns = [
 ]
 
 const confidenceColors: Record<string, string> = {
-  certain: 'bg-blue-500',
-  attention: 'bg-gray-400',
-  no_match: 'bg-orange-500',
+  certain: 'bg-primary',
+  attention: 'bg-accented',
+  no_match: 'bg-warning',
 }
 
 const statusColors: Record<string, string> = {
@@ -135,16 +135,11 @@ function getActionItems(tx: any) {
 
 <template>
   <UTable
+    v-if="loading || transactions.length > 0"
     :data="transactions"
     :columns="columns"
     :loading="loading"
-    :ui="{
-      base: 'table-fixed',
-      thead: '[&>tr]:bg-elevated/50 [&>tr]:after:content-none',
-      tbody: '[&>tr]:last:[&>td]:border-b-0',
-      th: 'px-4',
-      td: 'px-4 border-b border-default',
-    }"
+    :ui="settingsTableUi"
   >
     <!-- Select all header -->
     <template #select-header>
@@ -170,7 +165,7 @@ function getActionItems(tx: any) {
     <template #matchConfidence-cell="{ row }">
       <span
         class="inline-block w-2.5 h-2.5 rounded-full"
-        :class="confidenceColors[row.original.matchConfidence] || 'bg-gray-300'"
+        :class="confidenceColors[row.original.matchConfidence] || 'bg-muted'"
         :title="row.original.matchConfidence"
       />
     </template>
@@ -216,15 +211,15 @@ function getActionItems(tx: any) {
         </NuxtLink>
       </div>
       <div v-else-if="row.original.matchedProformaInvoiceId" class="flex items-center gap-1.5">
-        <UBadge label="PF" :color="('purple' as any)" variant="subtle" size="xs" />
+        <UBadge label="PF" color="neutral" variant="subtle" size="xs" />
         <NuxtLink
           :to="`/proformas/${row.original.matchedProformaInvoiceId}`"
-          class="text-sm text-purple-600 dark:text-purple-400 hover:underline"
+          class="text-sm text-highlighted hover:underline"
         >
           {{ row.original.matchedProformaInvoiceNumber }}
         </NuxtLink>
       </div>
-      <span v-else class="text-sm text-(--ui-text-muted)">-</span>
+      <span v-else class="text-sm text-muted">-</span>
     </template>
 
     <!-- Status -->
@@ -246,8 +241,10 @@ function getActionItems(tx: any) {
         <UButton
           icon="i-lucide-ellipsis-vertical"
           variant="ghost"
+          color="neutral"
           size="xs"
           type="button"
+          :aria-label="$t('borderou.editTitle')"
         />
       </UDropdownMenu>
     </template>
@@ -256,7 +253,8 @@ function getActionItems(tx: any) {
   <UEmpty
     v-if="!loading && transactions.length === 0"
     icon="i-lucide-receipt"
-    title="Nu exista tranzactii"
+    :title="$t('borderou.noTransactions')"
+    :ui="{ root: 'ring-0 rounded-none' }"
     class="py-12"
   />
 </template>

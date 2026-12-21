@@ -22,6 +22,7 @@ const testing = ref(false)
 const testResult = ref<{ success: boolean, error?: string } | null>(null)
 const deleteConfirmOpen = ref(false)
 const deleteProvider = ref<string | null>(null)
+const deleting = ref(false)
 
 // Form state
 const form = ref({
@@ -197,12 +198,14 @@ function confirmDelete(provider: string) {
 
 async function onDelete() {
   if (!companyId.value || !deleteProvider.value) return
+  deleting.value = true
   const ok = await store.deleteConfig(companyId.value, deleteProvider.value)
   if (ok) {
     toast.add({ title: $t('einvoiceConfig.deleteSuccess'), color: 'success' })
     deleteConfirmOpen.value = false
     deleteProvider.value = null
   }
+  deleting.value = false
 }
 
 function formatDate(dateStr: string | null): string {
@@ -224,225 +227,166 @@ watch(companyId, (id) => {
 
 <template>
   <div>
-    <UPageCard
-      :title="$t('einvoiceConfig.title')"
-      :description="$t('einvoiceConfig.description')"
-      variant="naked"
-      orientation="horizontal"
-      class="mb-4"
+    <SettingsPageHeader :description="$t('einvoiceConfig.description')">
+      <UButton v-if="configs.length > 0" :label="$t('einvoiceConfig.addProvider')" icon="i-lucide-plus" @click="startAdd" />
+    </SettingsPageHeader>
+
+    <SettingsCard v-if="configs.length > 0" rows>
+      <SettingsRow v-for="cfg in configs" :key="cfg.provider" :title="getProviderLabel(cfg.provider)">
+        <template #badge>
+          <UBadge :color="cfg.enabled ? 'success' : 'neutral'" variant="subtle" size="sm">
+            {{ cfg.enabled ? $t('einvoiceConfig.enabled') : $t('einvoiceConfig.disabled') }}
+          </UBadge>
+        </template>
+        <template #description>
+          <p v-if="Object.keys(cfg.maskedConfig || {}).length" class="break-all font-mono text-[13px] text-muted">
+            <span v-for="(value, key, idx) in cfg.maskedConfig" :key="key">
+              <span v-if="idx > 0" aria-hidden="true"> · </span>{{ key }}: {{ value }}
+            </span>
+          </p>
+          <p class="text-xs text-muted">{{ $t('einvoiceConfig.lastUpdated') }}: {{ formatDate(cfg.updatedAt) }}</p>
+        </template>
+        <UButton icon="i-lucide-pencil" variant="ghost" color="neutral" size="xs" :aria-label="$t('common.edit')" @click="startEdit(cfg)" />
+        <UButton icon="i-lucide-trash-2" variant="ghost" color="error" size="xs" :aria-label="$t('common.delete')" @click="confirmDelete(cfg.provider)" />
+      </SettingsRow>
+    </SettingsCard>
+
+    <UEmpty v-else-if="!loading"
+      icon="i-lucide-file-check"
+      :title="$t('einvoiceConfig.noConfigs')"
+      :description="$t('einvoiceConfig.noConfigsDescription')"
+      class="py-12"
     >
-      <UButton
-        v-if="!editing"
-        :label="$t('einvoiceConfig.addProvider')"
-        color="neutral"
-        icon="i-lucide-plus"
-        class="w-fit lg:ms-auto"
-        @click="startAdd"
-      />
-    </UPageCard>
+      <template #actions>
+        <UButton :label="$t('einvoiceConfig.addProvider')" icon="i-lucide-plus" @click="startAdd" />
+      </template>
+    </UEmpty>
 
-    <!-- Configured providers list (when not editing) -->
-    <div v-if="!editing && configs.length > 0" class="space-y-3">
-      <UPageCard v-for="cfg in configs" :key="cfg.provider" variant="subtle">
-        <div class="space-y-3">
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-3">
-              <span class="font-medium">{{ getProviderLabel(cfg.provider) }}</span>
-              <UBadge :color="cfg.enabled ? 'success' : 'neutral'" variant="subtle" size="sm">
-                {{ cfg.enabled ? $t('einvoiceConfig.enabled') : $t('einvoiceConfig.disabled') }}
-              </UBadge>
-            </div>
-            <div class="flex gap-2">
-              <UButton
-                :label="$t('common.edit')"
-                variant="outline"
-                size="sm"
-                icon="i-lucide-pencil"
-                @click="startEdit(cfg)"
-              />
-              <UButton
-                :label="$t('common.delete')"
-                variant="outline"
-                size="sm"
-                color="error"
-                icon="i-lucide-trash-2"
-                @click="confirmDelete(cfg.provider)"
-              />
-            </div>
-          </div>
+    <SettingsFormSlideover
+      v-model:open="editing"
+      :title="editingExisting ? $t('einvoiceConfig.editTitle') : $t('einvoiceConfig.addProvider')"
+      :loading="saving"
+      :disabled="!canSave"
+      @submit="onSave"
+    >
+      <UFormField :label="$t('einvoiceConfig.provider')">
+        <USelectMenu
+          v-model="form.provider"
+          :items="providerOptions"
+          value-key="value"
+          :placeholder="$t('einvoiceConfig.selectProvider')"
+          :disabled="editingExisting"
+          size="xl"
+          class="w-full"
+        />
+      </UFormField>
 
-          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
-            <div v-for="(value, key) in cfg.maskedConfig" :key="key">
-              <span class="text-(--ui-text-muted)">{{ key }}</span>
-              <p class="font-mono">{{ value }}</p>
-            </div>
-          </div>
-
-          <div class="text-xs text-(--ui-text-muted)">
-            {{ $t('einvoiceConfig.lastUpdated') }}: {{ formatDate(cfg.updatedAt) }}
+      <div v-if="isAnaf" class="rounded-lg bg-primary/10 p-4 text-primary">
+        <div class="flex items-start gap-2">
+          <UIcon name="i-lucide-info" class="mt-0.5 size-5 shrink-0" />
+          <div>
+            <p class="font-medium">{{ $t('einvoiceConfig.anafInfo') }}</p>
+            <p class="mt-1 text-sm">{{ $t('einvoiceConfig.anafDescription') }}</p>
           </div>
         </div>
-      </UPageCard>
-    </div>
+      </div>
 
-    <!-- Empty state -->
-    <UPageCard v-else-if="!editing && configs.length === 0 && !loading" variant="subtle">
-      <UEmpty
-        icon="i-lucide-file-check"
-        :title="$t('einvoiceConfig.noConfigs')"
-        :description="$t('einvoiceConfig.noConfigsDescription')"
-        class="py-12"
-      >
-        <template #actions>
-          <UButton
-            :label="$t('einvoiceConfig.addProvider')"
-            icon="i-lucide-plus"
-            @click="startAdd"
-          />
-        </template>
-      </UEmpty>
-    </UPageCard>
-
-    <!-- Configuration form -->
-    <UPageCard v-if="editing" variant="subtle">
-      <div class="space-y-5">
-        <!-- Provider select -->
-        <UFormField :label="$t('einvoiceConfig.provider')">
+      <template v-if="form.provider && !isAnaf">
+        <UFormField v-if="form.provider === 'sdi'" :label="$t('einvoiceConfig.fields.sdiMode')">
           <USelectMenu
-            v-model="form.provider"
-            :items="providerOptions"
+            v-model="form.sdiMode"
+            :items="[
+              { label: $t('einvoiceConfig.fields.sdiDirect'), value: 'direct' },
+              { label: $t('einvoiceConfig.fields.sdiIntermediary'), value: 'intermediary' },
+            ]"
             value-key="value"
-            :placeholder="$t('einvoiceConfig.selectProvider')"
-            :disabled="editingExisting"
+            size="xl"
             class="w-full"
           />
         </UFormField>
 
-        <!-- ANAF info card -->
-        <div v-if="isAnaf" class="rounded-lg p-4 bg-primary-50 text-primary-700 dark:bg-primary-950 dark:text-primary-300">
-          <div class="flex items-start gap-2">
-            <UIcon name="i-lucide-info" class="size-5 shrink-0 mt-0.5" />
-            <div>
-              <p class="font-medium">{{ $t('einvoiceConfig.anafInfo') }}</p>
-              <p class="text-sm mt-1">{{ $t('einvoiceConfig.anafDescription') }}</p>
-            </div>
-          </div>
-        </div>
-
-        <template v-if="form.provider && !isAnaf">
-          <!-- SDI mode selector -->
-          <UFormField v-if="form.provider === 'sdi'" :label="$t('einvoiceConfig.fields.sdiMode')">
-            <USelectMenu
-              v-model="form.sdiMode"
-              :items="[
-                { label: $t('einvoiceConfig.fields.sdiDirect'), value: 'direct' },
-                { label: $t('einvoiceConfig.fields.sdiIntermediary'), value: 'intermediary' },
-              ]"
-              value-key="value"
+        <template v-if="form.provider === 'sdi' && form.sdiMode === 'direct'">
+          <UFormField :label="$t('einvoiceConfig.fields.certPassword')">
+            <UInput
+              v-model="form.certPassword"
+              type="password"
+              size="xl"
               class="w-full"
+              :placeholder="editingExisting ? $t('einvoiceConfig.credentialsUnchanged') : ''"
             />
           </UFormField>
+        </template>
 
-          <!-- SDI direct fields -->
-          <template v-if="form.provider === 'sdi' && form.sdiMode === 'direct'">
-            <UFormField :label="$t('einvoiceConfig.fields.certPassword')">
+        <template v-if="form.provider === 'sdi' && form.sdiMode === 'intermediary'">
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <UFormField :label="$t('einvoiceConfig.fields.apiEndpoint')">
+              <UInput v-model="form.apiEndpoint" type="url" placeholder="https://api.provider.com" size="xl" class="w-full" />
+            </UFormField>
+            <UFormField :label="$t('einvoiceConfig.fields.apiKey')">
               <UInput
-                v-model="form.certPassword"
+                v-model="form.apiKey"
                 type="password"
+                size="xl"
+                class="w-full"
                 :placeholder="editingExisting ? $t('einvoiceConfig.credentialsUnchanged') : ''"
               />
             </UFormField>
-          </template>
-
-          <!-- SDI intermediary fields -->
-          <template v-if="form.provider === 'sdi' && form.sdiMode === 'intermediary'">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <UFormField :label="$t('einvoiceConfig.fields.apiEndpoint')">
-                <UInput
-                  v-model="form.apiEndpoint"
-                  type="url"
-                  placeholder="https://api.provider.com"
-                />
-              </UFormField>
-              <UFormField :label="$t('einvoiceConfig.fields.apiKey')">
-                <UInput
-                  v-model="form.apiKey"
-                  type="password"
-                  :placeholder="editingExisting ? $t('einvoiceConfig.credentialsUnchanged') : ''"
-                />
-              </UFormField>
-            </div>
-          </template>
-
-          <!-- Generic provider fields (xrechnung, ksef, facturx) -->
-          <div v-if="form.provider !== 'sdi'" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <UFormField v-for="field in currentFields" :key="field.key" :label="$t(field.label)">
-              <UInput
-                v-model="(form as any)[field.key]"
-                :type="field.type"
-                :placeholder="field.type === 'password' && editingExisting ? $t('einvoiceConfig.credentialsUnchanged') : ''"
-              />
-            </UFormField>
-          </div>
-
-          <!-- Enabled toggle -->
-          <div class="flex items-center gap-2">
-            <USwitch v-model="form.enabled" size="sm" />
-            <span class="text-sm">{{ $t('einvoiceConfig.enabledToggle') }}</span>
-          </div>
-
-          <!-- Test result banner -->
-          <div v-if="testResult" :class="[
-            'rounded-lg p-3 text-sm',
-            testResult.success ? 'bg-success-50 text-success-700 dark:bg-success-950 dark:text-success-300' : 'bg-error-50 text-error-700 dark:bg-error-950 dark:text-error-300',
-          ]">
-            <div class="flex items-center gap-2">
-              <UIcon :name="testResult.success ? 'i-lucide-check-circle' : 'i-lucide-x-circle'" class="size-4 shrink-0" />
-              <span>{{ testResult.success ? $t('einvoiceConfig.testSuccess') : (testResult.error || $t('einvoiceConfig.testError')) }}</span>
-            </div>
           </div>
         </template>
 
-        <!-- Actions -->
-        <div class="flex justify-end gap-2 pt-2 border-t border-default">
-          <UButton variant="ghost" type="button" @click="cancelEdit">{{ $t('common.cancel') }}</UButton>
-          <UButton
-            v-if="!isAnaf"
-            :label="$t('einvoiceConfig.testConnection')"
-            variant="outline"
-            :loading="testing"
-            :disabled="!canSave"
-            icon="i-lucide-plug"
-            type="button"
-            @click="onTest"
-          />
-          <UButton
-            v-if="!isAnaf"
-            :loading="saving"
-            :disabled="!canSave"
-            type="button"
-            @click="onSave"
-          >
-            {{ $t('common.save') }}
-          </UButton>
+        <div v-if="form.provider !== 'sdi'" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <UFormField v-for="field in currentFields" :key="field.key" :label="$t(field.label)">
+            <UInput
+              v-model="(form as any)[field.key]"
+              :type="field.type"
+              size="xl"
+              class="w-full"
+              :placeholder="field.type === 'password' && editingExisting ? $t('einvoiceConfig.credentialsUnchanged') : ''"
+            />
+          </UFormField>
         </div>
-      </div>
-    </UPageCard>
 
-    <!-- Delete confirmation modal -->
-    <UModal v-model:open="deleteConfirmOpen">
-      <template #header>
-        <h3 class="text-lg font-semibold">{{ $t('einvoiceConfig.deleteConfirmTitle') }}</h3>
-      </template>
-      <template #body>
-        <p>{{ $t('einvoiceConfig.deleteConfirm') }}</p>
-      </template>
-      <template #footer>
-        <div class="flex justify-end gap-2">
-          <UButton variant="ghost" type="button" @click="deleteConfirmOpen = false">{{ $t('common.cancel') }}</UButton>
-          <UButton color="error" type="button" @click="onDelete">{{ $t('common.delete') }}</UButton>
+        <SettingsCard rows>
+          <SettingsRow :title="$t('einvoiceConfig.enabledToggle')">
+            <USwitch v-model="form.enabled" size="sm" />
+          </SettingsRow>
+        </SettingsCard>
+
+        <div
+          v-if="testResult"
+          class="rounded-lg p-3 text-sm"
+          :class="testResult.success ? 'bg-success/10 text-success' : 'bg-error/10 text-error'"
+        >
+          <div class="flex items-center gap-2">
+            <UIcon :name="testResult.success ? 'i-lucide-check-circle' : 'i-lucide-x-circle'" class="size-4 shrink-0" />
+            <span>{{ testResult.success ? $t('einvoiceConfig.testSuccess') : (testResult.error || $t('einvoiceConfig.testError')) }}</span>
+          </div>
         </div>
       </template>
-    </UModal>
+
+      <template #footer-start>
+        <UButton
+          v-if="!isAnaf"
+          :label="$t('einvoiceConfig.testConnection')"
+          color="neutral"
+          variant="outline"
+          :loading="testing"
+          :disabled="!canSave"
+          icon="i-lucide-plug"
+          @click="onTest"
+        />
+      </template>
+    </SettingsFormSlideover>
+
+    <SharedConfirmModal
+      v-model:open="deleteConfirmOpen"
+      :title="$t('einvoiceConfig.deleteConfirmTitle')"
+      :description="$t('einvoiceConfig.deleteConfirm')"
+      icon="i-lucide-trash-2"
+      color="error"
+      :confirm-label="$t('common.delete')"
+      :loading="deleting"
+      @confirm="onDelete"
+    />
   </div>
 </template>

@@ -11,6 +11,10 @@ withDefaults(defineProps<{
   confirmLabel?: string
   cancelLabel?: string
   loading?: boolean
+  /** When set, the confirm button stays off until this exact text is typed. */
+  requireText?: string
+  requireTextLabel?: string
+  confirmDisabled?: boolean
 }>(), {
   color: 'primary',
   icon: 'i-lucide-alert-triangle',
@@ -19,6 +23,9 @@ withDefaults(defineProps<{
 const emit = defineEmits<{ confirm: [] }>()
 
 const { t: $t } = useI18n()
+
+const typed = ref('')
+watch(open, (value) => { if (value) typed.value = '' })
 
 // The tinted tile behind the icon says how serious the action is before the text is read.
 const tileClass: Record<Color, string> = {
@@ -44,6 +51,9 @@ const tileClass: Record<Color, string> = {
       <div class="space-y-3">
         <p v-if="description" class="text-sm text-muted whitespace-pre-line">{{ description }}</p>
         <slot />
+        <UFormField v-if="requireText" :label="requireTextLabel || $t('settings.nav.typeToConfirm', { text: requireText })">
+          <UInput v-model="typed" :placeholder="requireText" class="w-full" autocomplete="off" />
+        </UFormField>
       </div>
     </template>
     <template #footer>
@@ -51,7 +61,8 @@ const tileClass: Record<Color, string> = {
         <UButton variant="ghost" color="neutral" @click="open = false">
           {{ cancelLabel || $t('common.cancel') }}
         </UButton>
-        <UButton :color="color" :loading="loading" @click="emit('confirm')">
+        <slot name="footer-start" />
+        <UButton :color="color" :loading="loading" :disabled="confirmDisabled || (!!requireText && typed.trim() !== requireText)" @click="emit('confirm')">
           {{ confirmLabel || $t('common.confirm') }}
         </UButton>
       </div>

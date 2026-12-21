@@ -1,5 +1,6 @@
 <script setup lang="ts">
 const { t: $t } = useI18n()
+const { formatRelative } = useDate()
 const backupStore = useBackupStore()
 const companyStore = useCompanyStore()
 const toast = useToast()
@@ -11,27 +12,18 @@ const isActiveJob = computed(() => {
   return job && job.type === 'backup' && (job.status === 'pending' || job.status === 'processing')
 })
 
-async function startBackup() {
-  const job = await backupStore.createBackup(true)
-  if (job) {
-    toast.add({
-      title: $t('backup.backupStarted'),
-      description: $t('backup.backupStartedDesc'),
-      color: 'info',
-      icon: 'i-lucide-archive',
-    })
-  }
-  else if (backupStore.error) {
-    toast.add({
-      title: $t('backup.title'),
-      description: backupStore.error,
-      color: 'error',
-    })
-  }
-}
+// Latest finished backup, shown while nothing is running and no fresh one is waiting to be downloaded.
+const lastBackup = computed(() => backupStore.history.find(j => j.type === 'backup' && j.status === 'completed') ?? null)
+const downloading = ref(false)
 
 async function handleDownload(jobId: string, filename?: string) {
-  await backupStore.downloadBackup(jobId, filename ?? undefined)
+  downloading.value = true
+  try {
+    await backupStore.downloadBackup(jobId, filename ?? undefined)
+  }
+  finally {
+    downloading.value = false
+  }
 }
 
 // Subscribe to Centrifugo for real-time progress
@@ -73,65 +65,67 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <UPageCard variant="subtle">
-    <!-- Gradient hero header -->
-    <div class="rounded-lg bg-gradient-to-r from-cyan-500/10 via-cyan-500/5 to-transparent p-6 mb-6">
-      <div class="flex items-start gap-4">
-        <div class="w-12 h-12 rounded-xl bg-cyan-500/20 flex items-center justify-center shrink-0">
-          <UIcon name="i-lucide-archive" class="w-6 h-6 text-cyan-600 dark:text-cyan-400" />
-        </div>
-        <div class="flex-1">
-          <h2 class="text-lg font-semibold">{{ $t('backup.title') }}</h2>
-          <p class="text-sm text-(--ui-text-muted) mt-1">{{ $t('backup.description') }}</p>
-        </div>
-        <UButton
-          :label="$t('backup.createButton')"
-          icon="i-lucide-archive"
-          :loading="backupStore.creating"
-          :disabled="!!isActiveJob"
-          type="button"
-          @click="startBackup"
-        />
-      </div>
-    </div>
+  <!-- Running backup -->
+  <div v-if="isActiveJob && backupStore.currentJob" class="rounded-lg border border-default bg-default p-4">
+    <BackupProgressBar
+      :progress="backupStore.currentJob.progress"
+      :step="backupStore.currentJob.currentStep"
+      :status="backupStore.currentJob.status"
+    />
+  </div>
 
-    <!-- Active job progress -->
-    <div v-if="isActiveJob && backupStore.currentJob" class="mb-6 p-4 rounded-lg border border-cyan-200 dark:border-cyan-800 bg-cyan-50/50 dark:bg-cyan-900/10">
-      <BackupProgressBar
-        :progress="backupStore.currentJob.progress"
-        :step="backupStore.currentJob.currentStep"
-        :status="backupStore.currentJob.status"
-      />
+  <!-- Backup just finished -->
+  <div
+    v-else-if="backupStore.currentJob?.status === 'completed' && backupStore.currentJob?.type === 'backup'"
+    class="flex flex-wrap items-center gap-3 rounded-lg border border-success/30 bg-success/10 p-4"
+  >
+    <UIcon name="i-lucide-check-circle" class="size-5 shrink-0 text-success" />
+    <div class="min-w-0 flex-1">
+      <p class="text-sm font-semibold text-highlighted">{{ $t('backup.backupReady') }}</p>
+      <p class="truncate text-[13px] text-muted">
+        {{ backupStore.currentJob.filename }}
+        <span v-if="backupStore.currentJob.fileSize">
+          ({{ formatBytes(backupStore.currentJob.fileSize) }})
+        </span>
+      </p>
     </div>
+    <UButton
+      :label="$t('backup.downloadButton')"
+      icon="i-lucide-download"
+      :loading="downloading"
+      type="button"
+      @click="handleDownload(backupStore.currentJob!.id, backupStore.currentJob!.filename ?? undefined)"
+    />
+  </div>
 
-    <!-- Download ready banner -->
-    <div
-      v-if="backupStore.currentJob?.status === 'completed' && backupStore.currentJob?.type === 'backup'"
-      class="mb-6 p-4 rounded-lg border border-green-200 dark:border-green-800 bg-green-50/50 dark:bg-green-900/10"
-    >
-      <div class="flex items-center gap-3">
-        <UIcon name="i-lucide-check-circle" class="w-5 h-5 text-green-600 dark:text-green-400" />
-        <div class="flex-1">
-          <p class="text-sm font-medium">{{ $t('backup.backupReady') }}</p>
-          <p class="text-xs text-(--ui-text-muted)">
-            {{ backupStore.currentJob.filename }}
-            <span v-if="backupStore.currentJob.fileSize">
-              ({{ formatBytes(backupStore.currentJob.fileSize) }})
-            </span>
-          </p>
-        </div>
-        <UButton
-          :label="$t('backup.downloadButton')"
-          icon="i-lucide-download"
-          size="sm"
-          variant="soft"
-          color="success"
-          type="button"
-          @click="handleDownload(backupStore.currentJob!.id, backupStore.currentJob!.filename ?? undefined)"
-        />
-      </div>
+  <!-- Last backup on record -->
+  <div v-else class="flex flex-wrap items-center gap-3 rounded-lg border border-default bg-default p-4">
+    <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-elevated text-muted">
+      <UIcon name="i-lucide-archive" class="size-5" />
+    </span>
+    <div v-if="lastBackup" class="min-w-0 flex-1">
+      <p class="text-sm font-semibold text-highlighted">{{ $t('backup.lastBackup') }}</p>
+      <p class="truncate text-[13px] text-muted">
+        {{ formatRelative(lastBackup.createdAt) }}
+        <template v-if="lastBackup.filename"> · {{ lastBackup.filename }}</template>
+        <template v-if="lastBackup.fileSize"> · {{ formatBytes(lastBackup.fileSize) }}</template>
+      </p>
     </div>
-  </UPageCard>
+    <div v-else class="min-w-0 flex-1">
+      <p class="text-sm font-semibold text-highlighted">{{ $t('backup.noBackupYet') }}</p>
+      <p class="text-[13px] text-muted">{{ $t('backup.noBackupYetDesc') }}</p>
+    </div>
+    <UButton
+      v-if="lastBackup"
+      :label="$t('backup.downloadButton')"
+      icon="i-lucide-download"
+      color="neutral"
+      variant="outline"
+      :loading="downloading"
+      type="button"
+      @click="handleDownload(lastBackup.id, lastBackup.filename ?? undefined)"
+    />
+  </div>
 </template>
 
 <script lang="ts">

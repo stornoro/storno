@@ -66,24 +66,23 @@ function formatBytes(bytes: number): string {
 </script>
 
 <template>
-  <UModal v-model:open="open">
+  <UModal v-model:open="open" :ui="{ footer: 'bg-muted/60' }">
     <template #header>
-      <div class="flex items-center gap-3">
-        <div class="w-10 h-10 rounded-lg bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center">
-          <UIcon name="i-lucide-archive-restore" class="w-5 h-5 text-amber-600 dark:text-amber-400" />
-        </div>
-        <div>
-          <h3 class="text-base font-semibold">{{ $t('backup.restoreTitle') }}</h3>
-          <p class="text-sm text-(--ui-text-muted)">{{ $t('backup.restoreDescription') }}</p>
+      <div class="flex min-w-0 items-center gap-3">
+        <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-warning/10 text-warning">
+          <UIcon name="i-lucide-archive-restore" class="size-5" />
+        </span>
+        <div class="min-w-0">
+          <h3 class="truncate font-semibold text-highlighted">{{ $t('backup.restoreTitle') }}</h3>
+          <p class="text-sm text-muted">{{ $t('backup.restoreDescription') }}</p>
         </div>
       </div>
     </template>
 
     <template #body>
       <div class="space-y-4">
-        <!-- File upload area -->
         <div
-          class="border-2 border-dashed border-gray-200 dark:border-gray-700 rounded-lg p-8 text-center hover:border-gray-300 dark:hover:border-gray-600 transition-colors cursor-pointer"
+          class="cursor-pointer rounded-lg border-2 border-dashed border-default p-8 text-center transition-colors hover:border-accented"
           @click="fileInput?.click()"
           @drop="handleDrop"
           @dragover="handleDragOver"
@@ -95,39 +94,38 @@ function formatBytes(bytes: number): string {
             class="hidden"
             @change="handleFileSelect"
           >
-          <UIcon name="i-lucide-upload" class="w-8 h-8 text-(--ui-text-muted) mx-auto mb-2" />
-          <p v-if="!selectedFile" class="text-sm text-(--ui-text-muted)">
+          <UIcon name="i-lucide-upload" class="mx-auto mb-2 size-8 text-muted" />
+          <p v-if="!selectedFile" class="text-sm text-muted">
             {{ $t('backup.restoreUploadHint') }}
           </p>
           <div v-else class="flex items-center justify-center gap-2">
-            <UIcon name="i-lucide-file-archive" class="w-5 h-5 text-primary" />
-            <span class="text-sm font-medium">{{ selectedFile.name }}</span>
-            <span class="text-xs text-(--ui-text-muted)">({{ formatBytes(selectedFile.size) }})</span>
+            <UIcon name="i-lucide-file-archive" class="size-5 text-primary" />
+            <span class="text-sm font-medium text-highlighted">{{ selectedFile.name }}</span>
+            <span class="text-xs text-muted">({{ formatBytes(selectedFile.size) }})</span>
           </div>
         </div>
 
-        <!-- Purge toggle -->
-        <div class="flex items-start gap-3 p-4 rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-900/10">
-          <USwitch v-model="purgeExisting" />
-          <div>
-            <p class="text-sm font-medium">{{ $t('backup.purgeExisting') }}</p>
-            <p class="text-xs text-(--ui-text-muted)">{{ $t('backup.purgeExistingDesc') }}</p>
+        <div class="flex items-start justify-between gap-4 rounded-lg border border-default p-4">
+          <div class="min-w-0">
+            <p class="text-sm font-semibold text-highlighted">{{ $t('backup.purgeExisting') }}</p>
+            <p class="text-[13px] text-muted">{{ $t('backup.purgeExistingDesc') }}</p>
           </div>
+          <USwitch v-model="purgeExisting" class="shrink-0" />
         </div>
 
-        <!-- Warning -->
-        <div class="flex items-start gap-2 p-3 rounded-lg bg-red-50 dark:bg-red-900/10 text-red-700 dark:text-red-400">
-          <UIcon name="i-lucide-alert-triangle" class="w-5 h-5 shrink-0 mt-0.5" />
+        <div class="flex items-start gap-2 rounded-lg bg-error/10 p-3 text-error">
+          <UIcon name="i-lucide-alert-triangle" class="mt-0.5 size-5 shrink-0" />
           <p class="text-xs">{{ $t('backup.restoreWarning') }}</p>
         </div>
       </div>
     </template>
 
     <template #footer>
-      <div class="flex justify-end gap-2">
+      <div class="flex w-full justify-end gap-2">
         <UButton
           :label="$t('common.cancel')"
           variant="ghost"
+          color="neutral"
           type="button"
           @click="open = false"
         />

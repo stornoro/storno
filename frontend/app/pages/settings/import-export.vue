@@ -12,11 +12,23 @@ const toast = useToast()
 const wizardOpen = ref(false)
 const wizardImportType = ref<string | undefined>(undefined)
 const wizardSource = ref<string | undefined>(undefined)
-const restoreModalOpen = ref(false)
 
 // Shown right after the first company is created (?onboarding=1)
 const route = useRoute()
+const router = useRouter()
+const { can } = usePermissions()
 const showOnboardingBanner = ref(route.query.onboarding === '1')
+
+type Tab = 'import' | 'export' | 'history'
+const tabs = computed(() => [
+  { value: 'import', label: $t('importExport.tabImport'), icon: 'i-lucide-upload' },
+  { value: 'export', label: $t('importExport.tabExport'), icon: 'i-lucide-download' },
+  { value: 'history', label: $t('importExport.tabHistory'), icon: 'i-lucide-history' },
+])
+const activeTab = computed<Tab>({
+  get: () => (tabs.value.find(t => t.value === String(route.query.tab ?? ''))?.value ?? 'import') as Tab,
+  set: (val) => { router.replace({ query: { ...route.query, tab: val } }) },
+})
 
 function startOnboardingImport() {
   showOnboardingBanner.value = false
@@ -70,13 +82,13 @@ function openWizardGeneric() {
 
 // Sales that arrive as a platform statement, a shop export or a cash register file
 const salesSources = computed(() => [
-  { key: 'uber', importType: 'platform_sales', label: 'Uber', icon: 'i-lucide-car', color: 'text-gray-900 dark:text-gray-100', bg: 'bg-gray-100 dark:bg-gray-800' },
-  { key: 'bolt', importType: 'platform_sales', label: 'Bolt', icon: 'i-lucide-car', color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-100 dark:bg-emerald-900/30' },
-  { key: 'glovo', importType: 'platform_sales', label: 'Glovo', icon: 'i-lucide-bike', color: 'text-amber-600 dark:text-amber-400', bg: 'bg-amber-100 dark:bg-amber-900/30' },
-  { key: 'tazz', importType: 'platform_sales', label: 'Tazz', icon: 'i-lucide-bike', color: 'text-red-600 dark:text-red-400', bg: 'bg-red-100 dark:bg-red-900/30' },
-  { key: 'woocommerce', importType: 'invoices_issued', label: 'WooCommerce', icon: 'i-lucide-shopping-cart', color: 'text-purple-600 dark:text-purple-400', bg: 'bg-purple-100 dark:bg-purple-900/30' },
-  { key: 'prestashop', importType: 'invoices_issued', label: 'PrestaShop', icon: 'i-lucide-shopping-bag', color: 'text-pink-600 dark:text-pink-400', bg: 'bg-pink-100 dark:bg-pink-900/30' },
-  { key: 'cash_register', importType: 'receipts', label: $t('importExport.sourceCashRegister'), icon: 'i-lucide-printer', color: 'text-teal-600 dark:text-teal-400', bg: 'bg-teal-100 dark:bg-teal-900/30' },
+  { key: 'uber', importType: 'platform_sales', label: 'Uber', icon: 'i-lucide-car' },
+  { key: 'bolt', importType: 'platform_sales', label: 'Bolt', icon: 'i-lucide-car' },
+  { key: 'glovo', importType: 'platform_sales', label: 'Glovo', icon: 'i-lucide-bike' },
+  { key: 'tazz', importType: 'platform_sales', label: 'Tazz', icon: 'i-lucide-bike' },
+  { key: 'woocommerce', importType: 'invoices_issued', label: 'WooCommerce', icon: 'i-lucide-shopping-cart' },
+  { key: 'prestashop', importType: 'invoices_issued', label: 'PrestaShop', icon: 'i-lucide-shopping-bag' },
+  { key: 'cash_register', importType: 'receipts', label: $t('importExport.sourceCashRegister'), icon: 'i-lucide-printer' },
 ])
 
 function openWizardForSource(source: string, importType: string) {
@@ -85,18 +97,17 @@ function openWizardForSource(source: string, importType: string) {
   wizardOpen.value = true
 }
 
-// Import history table columns
-const historyColumns = [
-  { accessorKey: 'createdAt', header: 'Data' },
-  { accessorKey: 'source', header: 'Sursa' },
-  { accessorKey: 'importType', header: 'Tip' },
-  { accessorKey: 'originalFilename', header: 'Fisier' },
-  { accessorKey: 'status', header: 'Status' },
-  { accessorKey: 'stats', header: 'Rezultat' },
+const historyColumns = computed(() => [
+  { accessorKey: 'createdAt', header: $t('importExport.colDate') },
+  { accessorKey: 'source', header: $t('importExport.colSource') },
+  { accessorKey: 'importType', header: $t('importExport.colType') },
+  { accessorKey: 'originalFilename', header: $t('importExport.colFile') },
+  { accessorKey: 'status', header: $t('importExport.colStatus') },
+  { accessorKey: 'stats', header: $t('importExport.colResult') },
   { accessorKey: 'actions', header: '' },
-]
+])
 
-const sourceLabels: Record<string, string> = {
+const sourceLabels = computed<Record<string, string>>(() => ({
   smartbill: 'SmartBill',
   saga: 'SAGA',
   oblio: 'Oblio',
@@ -115,21 +126,21 @@ const sourceLabels: Record<string, string> = {
   tazz: 'Tazz',
   woocommerce: 'WooCommerce',
   prestashop: 'PrestaShop',
-  cash_register: 'Casa de marcat',
+  cash_register: $t('importExport.historySourceCashRegister'),
   efactura: 'XML e-Factura',
-  generic: 'Generic',
-}
+  generic: $t('importExport.historySourceGeneric'),
+}))
 
-const importTypeLabels: Record<string, string> = {
-  clients: 'Clienti',
-  products: 'Produse',
-  invoices_issued: 'Facturi emise',
-  invoices_received: 'Facturi primite',
-  recurring_invoices: 'Facturi recurente',
-  platform_sales: 'Vanzari prin platforme',
-  receipts: 'Bonuri fiscale',
-  payments: 'Incasari',
-}
+const importTypeLabels = computed<Record<string, string>>(() => ({
+  clients: $t('importExport.importTypeClients'),
+  products: $t('importExport.importTypeProducts'),
+  invoices_issued: $t('importExport.importTypeInvoicesIssued'),
+  invoices_received: $t('importExport.importTypeInvoicesReceived'),
+  recurring_invoices: $t('importExport.historyTypeRecurring'),
+  platform_sales: $t('importExport.importTypePlatformSales'),
+  receipts: $t('importExport.historyTypeReceipts'),
+  payments: $t('importExport.historyTypePayments'),
+}))
 
 const statusColors: Record<string, string> = {
   pending: 'neutral',
@@ -218,8 +229,6 @@ interface ExportCategory {
   key: string
   label: string
   icon: string
-  iconColor: string
-  iconBg: string
   formats: ExportFormat[]
 }
 
@@ -237,8 +246,6 @@ const exportCategories = computed<ExportCategory[]>(() => [
     key: 'clients',
     label: $t('importExport.exportClients'),
     icon: 'i-lucide-users',
-    iconColor: 'text-green-600 dark:text-green-400',
-    iconBg: 'bg-green-100 dark:bg-green-900/30',
     formats: [
       { label: 'CSV', url: '/v1/clients/export/csv', filename: () => `clienti-${today()}.csv` },
       { label: 'SAGA XML', url: '/v1/clients/export/saga-xml', filename: () => `CLI_${today()}.xml` },
@@ -248,8 +255,6 @@ const exportCategories = computed<ExportCategory[]>(() => [
     key: 'suppliers',
     label: $t('importExport.exportSuppliers'),
     icon: 'i-lucide-building-2',
-    iconColor: 'text-purple-600 dark:text-purple-400',
-    iconBg: 'bg-purple-100 dark:bg-purple-900/30',
     formats: [
       { label: 'CSV', url: '/v1/suppliers/export/csv', filename: () => `furnizori-${today()}.csv` },
       { label: 'SAGA XML', url: '/v1/suppliers/export/saga-xml', filename: () => `FRN_${today()}.xml` },
@@ -259,8 +264,6 @@ const exportCategories = computed<ExportCategory[]>(() => [
     key: 'products',
     label: $t('importExport.exportProducts'),
     icon: 'i-lucide-package',
-    iconColor: 'text-blue-600 dark:text-blue-400',
-    iconBg: 'bg-blue-100 dark:bg-blue-900/30',
     formats: [
       { label: 'CSV', url: '/v1/products/export/csv', filename: () => `produse-${today()}.csv` },
       { label: 'SAGA XML', url: '/v1/products/export/saga-xml', filename: () => `ART_${today()}.xml` },
@@ -270,8 +273,6 @@ const exportCategories = computed<ExportCategory[]>(() => [
     key: 'invoices',
     label: $t('importExport.exportInvoices'),
     icon: 'i-lucide-file-text',
-    iconColor: 'text-orange-600 dark:text-orange-400',
-    iconBg: 'bg-orange-100 dark:bg-orange-900/30',
     formats: [
       { label: 'CSV', url: '/v1/invoices/export/csv', filename: () => `facturi-${exportDateFrom.value}_${exportDateTo.value}.csv` },
       { label: 'SAGA XML', url: '/v1/invoices/export/saga-xml', filename: () => `FCT_${exportDateFrom.value}_${exportDateTo.value}.xml` },
@@ -281,8 +282,6 @@ const exportCategories = computed<ExportCategory[]>(() => [
     key: 'receipts',
     label: $t('importExport.exportReceipts'),
     icon: 'i-lucide-wallet',
-    iconColor: 'text-emerald-600 dark:text-emerald-400',
-    iconBg: 'bg-emerald-100 dark:bg-emerald-900/30',
     formats: [
       { label: 'SAGA XML', url: '/v1/invoices/export/receipts-saga-xml', filename: () => `INC_${exportDateFrom.value}_${exportDateTo.value}.xml` },
     ],
@@ -291,8 +290,6 @@ const exportCategories = computed<ExportCategory[]>(() => [
     key: 'payments',
     label: $t('importExport.exportPayments'),
     icon: 'i-lucide-banknote',
-    iconColor: 'text-red-600 dark:text-red-400',
-    iconBg: 'bg-red-100 dark:bg-red-900/30',
     formats: [
       { label: 'SAGA XML', url: '/v1/invoices/export/payments-saga-xml', filename: () => `PLT_${exportDateFrom.value}_${exportDateTo.value}.xml` },
     ],
@@ -408,406 +405,314 @@ onUnmounted(() => {
 })
 </script>
 
+
 <template>
-  <div class="space-y-8">
-    <!-- Onboarding: migration first, empty dashboard never -->
-    <UAlert
-      v-if="showOnboardingBanner"
-      color="primary"
-      variant="soft"
-      icon="i-lucide-import"
-      :title="$t('importExport.onboardingBannerTitle')"
-      :description="$t('importExport.onboardingBannerDescription')"
-      :actions="[
-        { label: $t('importExport.onboardingBannerStart'), color: 'primary', variant: 'solid', icon: 'i-lucide-upload', onClick: startOnboardingImport },
-        { label: $t('importExport.onboardingBannerSkip'), color: 'neutral', variant: 'ghost', to: '/dashboard' },
-      ]"
+  <div>
+    <SettingsPageHeader>
+      <UButton
+        :label="$t('importExport.startImport')"
+        icon="i-lucide-upload"
+        @click="openWizardGeneric"
+      />
+    </SettingsPageHeader>
+
+    <UTabs
+      v-model="activeTab"
+      :items="tabs"
+      variant="link"
+      :content="false"
+      class="mb-6"
     />
 
-    <!-- Section 0: Backup & Restore -->
-    <BackupSection />
+    <!-- Import -->
+    <div v-if="activeTab === 'import'" class="space-y-6">
+      <!-- Onboarding: migration first, empty dashboard never -->
+      <UAlert
+        v-if="showOnboardingBanner"
+        color="primary"
+        variant="soft"
+        icon="i-lucide-import"
+        :title="$t('importExport.onboardingBannerTitle')"
+        :description="$t('importExport.onboardingBannerDescription')"
+        :actions="[
+          { label: $t('importExport.onboardingBannerStart'), color: 'primary', variant: 'solid', icon: 'i-lucide-upload', onClick: startOnboardingImport },
+          { label: $t('importExport.onboardingBannerSkip'), color: 'neutral', variant: 'ghost', to: '/dashboard' },
+        ]"
+      />
 
-    <!-- Restore button card -->
-    <UPageCard variant="subtle">
-      <div class="flex items-center gap-4 p-2">
-        <div class="w-10 h-10 rounded-lg bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center shrink-0">
-          <UIcon name="i-lucide-archive-restore" class="w-5 h-5 text-amber-600 dark:text-amber-400" />
-        </div>
-        <div class="flex-1">
-          <p class="text-sm font-medium">{{ $t('backup.restoreTitle') }}</p>
-          <p class="text-xs text-(--ui-text-muted)">{{ $t('backup.restoreDescription') }}</p>
-        </div>
-        <UButton
-          :label="$t('backup.restoreButton')"
-          icon="i-lucide-archive-restore"
-          variant="soft"
-          color="warning"
-          type="button"
-          @click="restoreModalOpen = true"
-        />
-      </div>
-    </UPageCard>
-
-    <!-- Backup History -->
-    <BackupHistoryTable />
-
-    <!-- Section 1: Migration Checklist -->
-    <UPageCard variant="subtle">
-      <!-- Gradient hero header -->
-      <div class="rounded-lg bg-gradient-to-r from-primary/10 via-primary/5 to-transparent p-6 mb-6">
-        <div class="flex items-start gap-4">
-          <div class="w-12 h-12 rounded-xl bg-primary/20 flex items-center justify-center shrink-0">
-            <UIcon name="i-lucide-arrow-right-left" class="w-6 h-6 text-primary" />
-          </div>
-          <div>
-            <h2 class="text-lg font-semibold">{{ $t('importExport.migrationTitle') }}</h2>
-            <p class="text-sm text-(--ui-text-muted) mt-1">{{ $t('importExport.migrationDescription') }}</p>
-          </div>
-        </div>
-      </div>
-
-      <!-- Sequential steps -->
-      <div class="space-y-4">
-        <div
-          v-for="(step, index) in migrationSteps"
-          :key="step.key"
-          class="flex items-center gap-4 p-4 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600 transition-colors"
+      <div>
+        <SettingsSection
+          :title="$t('importExport.migrationTitle')"
+          :description="$t('importExport.migrationDescription')"
         >
-          <!-- Step number -->
-          <div class="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-            <span class="text-sm font-semibold text-primary">{{ index + 1 }}</span>
-          </div>
-
-          <!-- Icon -->
-          <div class="w-10 h-10 rounded-lg bg-gray-100 dark:bg-gray-800 flex items-center justify-center shrink-0">
-            <UIcon :name="step.icon" class="w-5 h-5 text-(--ui-text-muted)" />
-          </div>
-
-          <!-- Content -->
-          <div class="flex-1 min-w-0">
-            <h4 class="text-sm font-medium">{{ step.title }}</h4>
-            <p class="text-xs text-(--ui-text-muted)">{{ step.description }}</p>
-          </div>
-
-          <!-- Action -->
-          <UButton
-            :label="$t('importExport.importAction')"
-            icon="i-lucide-upload"
-            size="sm"
-            variant="soft"
-            @click="openWizardForStep(step.importType)"
-          />
-        </div>
-      </div>
-
-      <!-- Note -->
-      <p class="text-xs text-(--ui-text-muted) mt-4 italic">{{ $t('importExport.migrationNote') }}</p>
-
-      <!-- Generic import button -->
-      <div class="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700">
-        <UButton
-          :label="$t('importExport.startImport')"
-          icon="i-lucide-upload"
-          @click="openWizardGeneric"
-        />
-      </div>
-    </UPageCard>
-
-    <!-- Section 1b: Vanzari din platforme, magazine online si casa de marcat -->
-    <UPageCard variant="subtle">
-      <div class="rounded-lg bg-gradient-to-r from-teal-500/10 via-teal-500/5 to-transparent p-6 mb-6">
-        <div class="flex items-start gap-4">
-          <div class="w-12 h-12 rounded-xl bg-teal-500/20 flex items-center justify-center shrink-0">
-            <UIcon name="i-lucide-store" class="w-6 h-6 text-teal-600 dark:text-teal-400" />
-          </div>
-          <div>
-            <h2 class="text-lg font-semibold">{{ $t('importExport.salesImportsTitle') }}</h2>
-            <p class="text-sm text-(--ui-text-muted) mt-1">{{ $t('importExport.salesImportsDescription') }}</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        <button
-          v-for="src in salesSources"
-          :key="src.key"
-          type="button"
-          class="flex items-start gap-4 p-4 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-teal-300 dark:hover:border-teal-600 hover:bg-teal-50/50 dark:hover:bg-teal-900/10 transition-colors text-left"
-          @click="openWizardForSource(src.key, src.importType)"
-        >
-          <div class="w-10 h-10 rounded-lg flex items-center justify-center shrink-0" :class="src.bg">
-            <UIcon :name="src.icon" class="w-5 h-5" :class="src.color" />
-          </div>
-          <div class="flex-1 min-w-0">
-            <p class="text-sm font-medium">{{ src.label }}</p>
-            <p class="text-xs text-(--ui-text-muted)">{{ $t(`importExport.sourceInstructions.${src.key}`) }}</p>
-          </div>
-        </button>
-      </div>
-    </UPageCard>
-
-    <!-- Section 2: Importa extras + borderou -->
-    <UPageCard variant="subtle">
-      <div class="rounded-lg bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent p-6 mb-6">
-        <div class="flex items-start gap-4">
-          <div class="w-12 h-12 rounded-xl bg-amber-500/20 flex items-center justify-center shrink-0">
-            <UIcon name="i-lucide-receipt" class="w-6 h-6 text-amber-600 dark:text-amber-400" />
-          </div>
-          <div>
-            <h2 class="text-lg font-semibold">{{ $t('borderou.sectionTitle') }}</h2>
-            <p class="text-sm text-(--ui-text-muted) mt-1">{{ $t('borderou.sectionDescription') }}</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        <!-- Courier borderou card -->
-        <NuxtLink
-          to="/settings/borderou"
-          class="flex items-center gap-4 p-4 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-amber-300 dark:hover:border-amber-600 hover:bg-amber-50/50 dark:hover:bg-amber-900/10 transition-colors"
-        >
-          <div class="w-10 h-10 rounded-lg bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center shrink-0">
-            <UIcon name="i-lucide-truck" class="w-5 h-5 text-amber-600 dark:text-amber-400" />
-          </div>
-          <div class="flex-1 min-w-0">
-            <p class="text-sm font-medium">{{ $t('borderou.courierCard') }}</p>
-            <p class="text-xs text-(--ui-text-muted)">{{ $t('borderou.courierCardDesc') }}</p>
-          </div>
-          <UIcon name="i-lucide-chevron-right" class="w-4 h-4 text-(--ui-text-muted) shrink-0" />
-        </NuxtLink>
-
-        <!-- Bank statement card -->
-        <NuxtLink
-          to="/settings/extrase-bancare"
-          class="flex items-center gap-4 p-4 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-blue-300 dark:hover:border-blue-600 hover:bg-blue-50/50 dark:hover:bg-blue-900/10 transition-colors"
-        >
-          <div class="w-10 h-10 rounded-lg bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center shrink-0">
-            <UIcon name="i-lucide-landmark" class="w-5 h-5 text-blue-600 dark:text-blue-400" />
-          </div>
-          <div class="flex-1 min-w-0">
-            <p class="text-sm font-medium">{{ $t('borderou.bankCard') }}</p>
-            <p class="text-xs text-(--ui-text-muted)">{{ $t('borderou.bankCardDesc') }}</p>
-          </div>
-          <UIcon name="i-lucide-chevron-right" class="w-4 h-4 text-(--ui-text-muted) shrink-0" />
-        </NuxtLink>
-
-        <!-- Marketplace card -->
-        <NuxtLink
-          to="/settings/marketplace"
-          class="flex items-center gap-4 p-4 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-orange-300 dark:hover:border-orange-600 hover:bg-orange-50/50 dark:hover:bg-orange-900/10 transition-colors"
-        >
-          <div class="w-10 h-10 rounded-lg bg-orange-100 dark:bg-orange-900/30 flex items-center justify-center shrink-0">
-            <UIcon name="i-lucide-store" class="w-5 h-5 text-orange-600 dark:text-orange-400" />
-          </div>
-          <div class="flex-1 min-w-0">
-            <p class="text-sm font-medium">{{ $t('marketplace.card') }}</p>
-            <p class="text-xs text-(--ui-text-muted)">{{ $t('marketplace.cardDesc') }}</p>
-          </div>
-          <UIcon name="i-lucide-chevron-right" class="w-4 h-4 text-(--ui-text-muted) shrink-0" />
-        </NuxtLink>
-      </div>
-    </UPageCard>
-
-    <!-- Section 3: Exporta Rapoarte Contabile (highlighted) -->
-    <UPageCard variant="subtle">
-      <div class="rounded-lg bg-gradient-to-r from-emerald-500/10 via-emerald-500/5 to-transparent p-6">
-        <div class="flex items-center gap-4">
-          <div class="w-12 h-12 rounded-xl bg-emerald-500/20 flex items-center justify-center shrink-0">
-            <UIcon name="i-lucide-file-archive" class="w-6 h-6 text-emerald-600 dark:text-emerald-400" />
-          </div>
-          <div class="flex-1">
-            <h2 class="text-lg font-semibold">{{ $t('accountingExport.title') }}</h2>
-            <p class="text-sm text-(--ui-text-muted) mt-0.5">{{ $t('accountingExport.description') }}</p>
-          </div>
-          <UButton
-            :label="$t('accountingExport.exportButton')"
-            icon="i-lucide-download"
-            size="lg"
-            type="button"
-            @click="accountingExportOpen = true"
-          />
-        </div>
-      </div>
-    </UPageCard>
-
-    <!-- Section 4: e-Factura Export -->
-    <UPageCard variant="subtle">
-      <div class="mb-4">
-        <h3 class="text-base font-semibold">{{ $t('accountingExport.efacturaTitle') }}</h3>
-        <p class="text-sm text-(--ui-text-muted) mt-0.5">{{ $t('accountingExport.efacturaDescription') }}</p>
-      </div>
-
-      <div class="space-y-3">
-        <!-- e-Facturi Clienti -->
-        <div class="flex items-center gap-3 p-4 rounded-lg border border-gray-200 dark:border-gray-700">
-          <div class="w-10 h-10 rounded-lg bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center shrink-0">
-            <UIcon name="i-lucide-send" class="w-5 h-5 text-blue-600 dark:text-blue-400" />
-          </div>
-          <div class="flex-1 min-w-0">
-            <p class="text-sm font-medium">{{ $t('accountingExport.efacturaClientsLabel') }}</p>
-          </div>
-          <UButton
-            :label="$t('accountingExport.efacturaExport')"
-            icon="i-lucide-download"
-            size="sm"
-            variant="soft"
-            :loading="efacturaExportingKey === 'outgoing'"
-            type="button"
-            @click="runEfacturaExport('outgoing')"
-          />
-        </div>
-
-        <!-- e-Facturi Furnizori -->
-        <div class="flex items-center gap-3 p-4 rounded-lg border border-gray-200 dark:border-gray-700">
-          <div class="w-10 h-10 rounded-lg bg-purple-100 dark:bg-purple-900/30 flex items-center justify-center shrink-0">
-            <UIcon name="i-lucide-inbox" class="w-5 h-5 text-purple-600 dark:text-purple-400" />
-          </div>
-          <div class="flex-1 min-w-0">
-            <p class="text-sm font-medium">{{ $t('accountingExport.efacturaSuppliersLabel') }}</p>
-          </div>
-          <UButton
-            :label="$t('accountingExport.efacturaExport')"
-            icon="i-lucide-download"
-            size="sm"
-            variant="soft"
-            :loading="efacturaExportingKey === 'incoming'"
-            type="button"
-            @click="runEfacturaExport('incoming')"
-          />
-        </div>
-      </div>
-    </UPageCard>
-
-    <!-- Section 5: Export Individual -->
-    <UPageCard
-      :title="$t('importExport.exportTitle')"
-      :description="$t('importExport.exportDescription')"
-      variant="subtle"
-    >
-      <div class="flex flex-wrap items-end gap-3 mb-4">
-        <UFormField :label="$t('importExport.exportPeriodFrom')" size="sm">
-          <UInput v-model="exportDateFrom" type="date" size="sm" />
-        </UFormField>
-        <UFormField :label="$t('importExport.exportPeriodTo')" size="sm">
-          <UInput v-model="exportDateTo" type="date" size="sm" />
-        </UFormField>
-        <p class="text-xs text-muted pb-2">{{ $t('importExport.exportPeriodHint') }}</p>
-      </div>
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        <div
-          v-for="category in exportCategories"
-          :key="category.key"
-          class="flex items-center gap-3 p-4 rounded-lg border border-gray-200 dark:border-gray-700"
-        >
-          <div class="w-10 h-10 rounded-lg flex items-center justify-center shrink-0" :class="category.iconBg">
-            <UIcon :name="category.icon" class="w-5 h-5" :class="category.iconColor" />
-          </div>
-          <div class="flex-1 min-w-0">
-            <p class="text-sm font-medium">{{ category.label }}</p>
-            <div class="flex flex-wrap gap-1 mt-1">
+          <SettingsCard rows>
+            <div
+              v-for="(step, index) in migrationSteps"
+              :key="step.key"
+              class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3.5"
+            >
+              <div class="flex min-w-0 items-center gap-3">
+                <span class="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[13px] font-semibold text-primary">{{ index + 1 }}</span>
+                <div class="min-w-0">
+                  <p class="text-sm font-semibold text-highlighted">{{ step.title }}</p>
+                  <p class="text-[13px] text-muted">{{ step.description }}</p>
+                </div>
+              </div>
               <UButton
-                v-for="format in category.formats"
-                :key="format.label"
-                :label="format.label"
-                icon="i-lucide-download"
-                size="xs"
-                variant="soft"
-                :color="format.label === 'CSV' ? 'primary' : 'neutral'"
-                :loading="exportingKey === `${category.key}-${format.label}`"
-                @click="runExport(category.key, format)"
+                :label="$t('importExport.importAction')"
+                icon="i-lucide-upload"
+                size="sm"
+                @click="openWizardForStep(step.importType)"
               />
             </div>
+          </SettingsCard>
+          <p class="text-[13px] text-muted">{{ $t('importExport.migrationNote') }}</p>
+        </SettingsSection>
+
+        <SettingsSection
+          :title="$t('importExport.salesImportsTitle')"
+          :description="$t('importExport.salesImportsDescription')"
+        >
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <button
+              v-for="src in salesSources"
+              :key="src.key"
+              type="button"
+              class="flex items-start gap-3 rounded-lg border border-default bg-default p-3.5 text-left transition-colors hover:bg-elevated/50"
+              @click="openWizardForSource(src.key, src.importType)"
+            >
+              <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <UIcon :name="src.icon" class="size-4.5" />
+              </span>
+              <span class="min-w-0 flex-1">
+                <span class="block text-sm font-semibold text-highlighted">{{ src.label }}</span>
+                <span class="block text-[13px] text-muted">{{ $t(`importExport.sourceInstructions.${src.key}`) }}</span>
+              </span>
+            </button>
+          </div>
+        </SettingsSection>
+
+        <SettingsSection
+          :title="$t('borderou.sectionTitle')"
+          :description="$t('borderou.sectionDescription')"
+        >
+          <SettingsCard rows>
+            <SettingsRow
+              :title="$t('importExport.collectionsRowTitle')"
+              :description="$t('importExport.collectionsRowDescription')"
+              icon="i-lucide-download"
+            >
+              <UButton
+                :label="$t('importExport.collectionsRowButton')"
+                trailing-icon="i-lucide-chevron-right"
+                color="neutral"
+                variant="outline"
+                to="/settings/collections"
+              />
+            </SettingsRow>
+          </SettingsCard>
+        </SettingsSection>
+      </div>
+    </div>
+
+    <!-- Export -->
+    <div v-else-if="activeTab === 'export'">
+      <SettingsSection
+        :title="$t('accountingExport.title')"
+        :description="$t('accountingExport.description')"
+      >
+        <SettingsCard rows>
+          <SettingsRow
+            :title="$t('accountingExport.title')"
+            icon="i-lucide-file-archive"
+          >
+            <UButton
+              :label="$t('accountingExport.exportButton')"
+              icon="i-lucide-download"
+              type="button"
+              @click="accountingExportOpen = true"
+            />
+          </SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection
+        :title="$t('accountingExport.efacturaTitle')"
+        :description="$t('accountingExport.efacturaDescription')"
+      >
+        <SettingsCard rows>
+          <SettingsRow :title="$t('accountingExport.efacturaClientsLabel')" icon="i-lucide-send">
+            <UButton
+              :label="$t('accountingExport.efacturaExport')"
+              icon="i-lucide-download"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              :loading="efacturaExportingKey === 'outgoing'"
+              type="button"
+              @click="runEfacturaExport('outgoing')"
+            />
+          </SettingsRow>
+          <SettingsRow :title="$t('accountingExport.efacturaSuppliersLabel')" icon="i-lucide-inbox">
+            <UButton
+              :label="$t('accountingExport.efacturaExport')"
+              icon="i-lucide-download"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              :loading="efacturaExportingKey === 'incoming'"
+              type="button"
+              @click="runEfacturaExport('incoming')"
+            />
+          </SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection
+        :title="$t('importExport.exportTitle')"
+        :description="$t('importExport.exportDescription')"
+      >
+        <div class="flex flex-wrap items-end gap-3">
+          <UFormField :label="$t('importExport.exportPeriodFrom')" size="sm">
+            <UInput v-model="exportDateFrom" type="date" size="sm" />
+          </UFormField>
+          <UFormField :label="$t('importExport.exportPeriodTo')" size="sm">
+            <UInput v-model="exportDateTo" type="date" size="sm" />
+          </UFormField>
+          <p class="pb-2 text-xs text-muted">{{ $t('importExport.exportPeriodHint') }}</p>
+        </div>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div
+            v-for="category in exportCategories"
+            :key="category.key"
+            class="flex items-center gap-3 rounded-lg border border-default bg-default p-3.5"
+          >
+            <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <UIcon :name="category.icon" class="size-4.5" />
+            </span>
+            <div class="min-w-0 flex-1">
+              <p class="text-sm font-semibold text-highlighted">{{ category.label }}</p>
+              <div class="mt-1.5 flex flex-wrap gap-1.5">
+                <UButton
+                  v-for="format in category.formats"
+                  :key="format.label"
+                  :label="format.label"
+                  icon="i-lucide-download"
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  :loading="exportingKey === `${category.key}-${format.label}`"
+                  @click="runExport(category.key, format)"
+                />
+              </div>
+            </div>
           </div>
         </div>
-      </div>
-    </UPageCard>
+      </SettingsSection>
 
-    <!-- Section 6: Import History -->
-    <UPageCard
-      :title="$t('importExport.historyTitle')"
-      variant="subtle"
-      :ui="{ container: 'p-0 sm:p-0 gap-y-0', wrapper: 'items-stretch' }"
-    >
-      <UTable
-        :data="importStore.history"
-        :columns="historyColumns"
-        :loading="importStore.loading"
-        :ui="{
-          base: 'table-fixed',
-          thead: '[&>tr]:bg-elevated/50 [&>tr]:after:content-none',
-          tbody: '[&>tr]:last:[&>td]:border-b-0',
-          th: 'px-4',
-          td: 'px-4 border-b border-default',
-        }"
+      <SettingsSection
+        v-if="can(P.BACKUP_MANAGE)"
+        :title="$t('backup.title')"
+        :description="$t('importExport.backupRowDescription')"
       >
-        <template #createdAt-cell="{ row }">
-          <span class="text-sm">{{ formatDate(row.original.createdAt) }}</span>
-        </template>
+        <SettingsCard rows>
+          <SettingsRow
+            :title="$t('importExport.backupRowTitle')"
+            icon="i-lucide-database"
+          >
+            <UButton
+              :label="$t('importExport.backupRowButton')"
+              trailing-icon="i-lucide-chevron-right"
+              color="neutral"
+              variant="outline"
+              to="/settings/backup"
+            />
+          </SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+    </div>
 
-        <template #source-cell="{ row }">
-          <span class="text-sm">{{ sourceLabels[row.original.source] || row.original.source }}</span>
-        </template>
+    <!-- History -->
+    <div v-else>
+      <SettingsTableCard>
+        <UTable
+          v-if="importStore.loading || importStore.history.length > 0"
+          :data="importStore.history"
+          :columns="historyColumns"
+          :loading="importStore.loading"
+          :ui="settingsTableUi"
+        >
+          <template #createdAt-cell="{ row }">
+            <span class="text-sm text-default">{{ formatDate(row.original.createdAt) }}</span>
+          </template>
 
-        <template #importType-cell="{ row }">
-          <span class="text-sm">{{ importTypeLabels[row.original.importType] || row.original.importType }}</span>
-        </template>
+          <template #source-cell="{ row }">
+            <span class="text-sm text-default">{{ sourceLabels[row.original.source] || row.original.source }}</span>
+          </template>
 
-        <template #originalFilename-cell="{ row }">
-          <span class="text-sm font-mono truncate max-w-48 block">{{ row.original.originalFilename || '-' }}</span>
-        </template>
+          <template #importType-cell="{ row }">
+            <span class="text-sm text-default">{{ importTypeLabels[row.original.importType] || row.original.importType }}</span>
+          </template>
 
-        <template #status-cell="{ row }">
-          <UBadge
-            :label="$t(`importExport.status${row.original.status.charAt(0).toUpperCase() + row.original.status.slice(1)}`)"
-            :color="(statusColors[row.original.status] as any) || 'neutral'"
-            variant="subtle"
-            size="sm"
-          />
-        </template>
+          <template #originalFilename-cell="{ row }">
+            <span class="block max-w-48 truncate font-mono text-sm text-muted">{{ row.original.originalFilename || '-' }}</span>
+          </template>
 
-        <template #stats-cell="{ row }">
-          <div v-if="row.original.status === 'processing' && progressMap[row.original.id]" class="space-y-1">
-            <div class="flex items-center gap-2 text-xs">
-              <span class="text-green-600">+{{ progressMap[row.original.id]?.created }}</span>
-              <span class="text-blue-600">~{{ progressMap[row.original.id]?.updated }}</span>
-              <span v-if="(progressMap[row.original.id]?.errors ?? 0) > 0" class="text-red-600">!{{ progressMap[row.original.id]?.errors }}</span>
-              <span class="text-(--ui-text-muted)">{{ progressPercent(row.original.id) }}%</span>
+          <template #status-cell="{ row }">
+            <UBadge
+              :label="$t(`importExport.status${row.original.status.charAt(0).toUpperCase() + row.original.status.slice(1)}`)"
+              :color="(statusColors[row.original.status] as any) || 'neutral'"
+              variant="subtle"
+              size="sm"
+            />
+          </template>
+
+          <template #stats-cell="{ row }">
+            <div v-if="row.original.status === 'processing' && progressMap[row.original.id]" class="space-y-1">
+              <div class="flex items-center gap-2 text-xs">
+                <span class="text-success">+{{ progressMap[row.original.id]?.created }}</span>
+                <span class="text-info">~{{ progressMap[row.original.id]?.updated }}</span>
+                <span v-if="(progressMap[row.original.id]?.errors ?? 0) > 0" class="text-error">!{{ progressMap[row.original.id]?.errors }}</span>
+                <span class="text-muted">{{ progressPercent(row.original.id) }}%</span>
+              </div>
+              <div class="h-1.5 w-full rounded-full bg-accented">
+                <div class="h-1.5 rounded-full bg-primary transition-all duration-300" :style="{ width: `${progressPercent(row.original.id)}%` }" />
+              </div>
             </div>
-            <div class="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-1.5">
-              <div class="h-1.5 rounded-full bg-primary transition-all duration-300" :style="{ width: `${progressPercent(row.original.id)}%` }" />
+            <div v-else-if="['completed', 'cancelled'].includes(row.original.status)" class="flex items-center gap-2 text-xs">
+              <span class="text-success">+{{ row.original.createdCount }}</span>
+              <span class="text-info">~{{ row.original.updatedCount }}</span>
+              <span v-if="row.original.errorCount > 0" class="text-error">!{{ row.original.errorCount }}</span>
             </div>
-          </div>
-          <div v-else-if="['completed', 'cancelled'].includes(row.original.status)" class="flex items-center gap-2 text-xs">
-            <span class="text-green-600">+{{ row.original.createdCount }}</span>
-            <span class="text-blue-600">~{{ row.original.updatedCount }}</span>
-            <span v-if="row.original.errorCount > 0" class="text-red-600">!{{ row.original.errorCount }}</span>
-          </div>
-          <span v-else class="text-sm text-gray-400">-</span>
-        </template>
+            <span v-else class="text-sm text-muted">-</span>
+          </template>
 
-        <template #actions-cell="{ row }">
-          <UButton
-            v-if="['completed', 'cancelled'].includes(row.original.status)"
-            :label="$t('importExport.revert')"
-            size="xs"
-            color="error"
-            variant="ghost"
-            icon="i-lucide-undo-2"
-            :loading="reverting === row.original.id"
-            @click="handleRevert(row.original.id)"
-          />
-        </template>
-      </UTable>
+          <template #actions-cell="{ row }">
+            <div class="flex justify-end">
+              <UButton
+                v-if="['completed', 'cancelled'].includes(row.original.status)"
+                :label="$t('importExport.revert')"
+                size="xs"
+                color="error"
+                variant="ghost"
+                icon="i-lucide-undo-2"
+                :loading="reverting === row.original.id"
+                @click="handleRevert(row.original.id)"
+              />
+            </div>
+          </template>
+        </UTable>
 
-      <UEmpty
-        v-if="!importStore.loading && importStore.history.length === 0"
-        icon="i-lucide-inbox"
-        :title="$t('importExport.noHistory')"
-        class="py-12"
-      />
-    </UPageCard>
+        <UEmpty
+          v-else
+          icon="i-lucide-inbox"
+          :title="$t('importExport.noHistory')"
+          :ui="{ root: 'ring-0 rounded-none' }"
+          class="py-12"
+        />
+      </SettingsTableCard>
+    </div>
 
-    <!-- Modals -->
     <ExportAccountingExportModal v-model:open="accountingExportOpen" />
 
     <ImportWizard
@@ -817,7 +722,5 @@ onUnmounted(() => {
       @update:open="wizardOpen = $event"
       @completed="handleWizardComplete"
     />
-
-    <BackupRestoreModal v-model:open="restoreModalOpen" />
   </div>
 </template>

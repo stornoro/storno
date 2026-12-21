@@ -73,135 +73,101 @@ async function onConfirm() {
 </script>
 
 <template>
-  <UPageCard variant="subtle">
-    <div class="space-y-4">
-      <div>
-        <h3 class="font-semibold text-lg">{{ $t('settings.billingPage.seatsTitle') }}</h3>
-        <p class="text-sm text-(--ui-text-muted) mt-0.5">{{ $t('settings.billingPage.seatsDescription') }}</p>
-      </div>
-
-      <dl class="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
-        <div>
-          <dt class="text-(--ui-text-muted)">{{ $t('settings.billingPage.seatsIncluded') }}</dt>
-          <dd class="text-xl font-semibold">{{ seats.included }}</dd>
-        </div>
-        <div>
-          <dt class="text-(--ui-text-muted)">{{ $t('settings.billingPage.seatsExtra') }}</dt>
-          <dd class="text-xl font-semibold">{{ seats.extra }}</dd>
-        </div>
-        <div>
-          <dt class="text-(--ui-text-muted)">{{ $t('settings.billingPage.seatsTotal') }}</dt>
-          <dd class="text-xl font-semibold">{{ seats.total }}</dd>
-        </div>
-        <div>
-          <dt class="text-(--ui-text-muted)">{{ $t('settings.billingPage.seatsUsed') }}</dt>
-          <dd class="text-xl font-semibold">{{ seats.used }}</dd>
-        </div>
-      </dl>
-
-      <p v-if="!seats.available" class="flex items-start gap-2 text-sm text-(--ui-text-muted)">
-        <UIcon name="i-lucide-info" class="size-4 shrink-0 mt-0.5" />
-        {{ $t('settings.billingPage.seatsUnavailable') }}
-      </p>
-
-      <template v-else>
-        <USeparator />
-
-        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div class="space-y-2">
-            <label for="extra-seats" class="text-sm font-medium">{{ $t('settings.billingPage.seatsExtraLabel') }}</label>
-            <UInputNumber
-              id="extra-seats"
-              v-model="extraSeats"
-              :min="minExtra"
-              :max="maxExtra"
-              :step="1"
-              :disabled="saving"
-              class="w-40"
-            />
-            <p v-if="atMinimum" class="text-xs text-(--ui-text-muted)">
-              {{ $t('settings.billingPage.seatsMinHint', { min: minExtra, used: seats.used }) }}
-            </p>
-          </div>
-
-          <div class="sm:text-right space-y-0.5">
-            <p class="text-sm text-(--ui-text-muted)">{{ priceLine }}</p>
-            <p class="font-semibold">{{ costLine(draft) }}</p>
-          </div>
-        </div>
-
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <p class="text-xs text-(--ui-text-muted)">
-            {{ $t('settings.billingPage.seatsChargeNote') }}
-            {{ $t('settings.billingPage.seatsCreditNote') }}
-          </p>
-          <UButton
-            color="primary"
-            icon="i-lucide-users"
-            class="shrink-0"
-            :disabled="delta === 0"
-            @click="confirmOpen = true"
-          >
-            {{ $t('settings.billingPage.seatsApply') }}
-          </UButton>
-        </div>
-      </template>
+  <SettingsCard>
+    <div>
+      <h3 class="text-[15px] font-semibold text-highlighted">{{ $t('settings.billingPage.seatsTitle') }}</h3>
+      <p class="mt-0.5 text-sm text-muted">{{ $t('settings.billingPage.seatsDescription') }}</p>
     </div>
 
-    <UModal v-model:open="confirmOpen">
-      <template #content>
-        <div class="p-6 space-y-5">
-          <div class="flex items-start gap-3">
-            <div class="size-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-              <UIcon :name="isAdding ? 'i-lucide-user-plus' : 'i-lucide-user-minus'" class="size-5 text-primary" />
-            </div>
-            <div>
-              <h3 class="text-lg font-semibold">
-                {{ isAdding ? $t('settings.billingPage.seatsConfirmAddTitle') : $t('settings.billingPage.seatsConfirmRemoveTitle') }}
-              </h3>
-              <p class="text-sm text-(--ui-text-muted) mt-0.5">
-                {{ $t(
-                  isAdding ? 'settings.billingPage.seatsConfirmAddDescription' : 'settings.billingPage.seatsConfirmRemoveDescription',
-                  { from: seats.total, to: newTotal },
-                ) }}
-              </p>
-            </div>
-          </div>
+    <dl class="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+      <div v-for="stat in [
+        { label: $t('settings.billingPage.seatsIncluded'), value: seats.included },
+        { label: $t('settings.billingPage.seatsExtra'), value: seats.extra },
+        { label: $t('settings.billingPage.seatsTotal'), value: seats.total },
+        { label: $t('settings.billingPage.seatsUsed'), value: seats.used },
+      ]" :key="stat.label" class="rounded-lg bg-elevated/50 px-3 py-2.5">
+        <dt class="text-xs text-muted">{{ stat.label }}</dt>
+        <dd class="text-xl font-semibold tabular-nums text-highlighted">{{ stat.value }}</dd>
+      </div>
+    </dl>
 
-          <div class="rounded-lg bg-(--ui-bg-elevated) border border-(--ui-border) p-4 space-y-2">
-            <div class="flex items-center justify-between text-sm">
-              <span class="text-(--ui-text-muted)">{{ $t('settings.billingPage.seatsExtra') }}</span>
-              <span>{{ seats.extra }} → {{ draft }}</span>
-            </div>
-            <div class="flex items-center justify-between text-sm">
-              <span class="text-(--ui-text-muted)">{{ $t('settings.billingPage.seatsTotal') }}</span>
-              <span>{{ seats.total }} → {{ newTotal }}</span>
-            </div>
-            <div class="flex items-center justify-between text-sm">
-              <span class="text-(--ui-text-muted)">{{ $t('settings.billingPage.seatsNewCost') }}</span>
-              <span class="font-medium">{{ formatPrice(unitPrice * draft) }} {{ isYearly ? $t('settings.billingPage.seatsPerYearShort') : $t('settings.billingPage.seatsPerMonthShort') }}</span>
-            </div>
-          </div>
+    <p v-if="!seats.available" class="flex items-start gap-2 text-sm text-muted">
+      <UIcon name="i-lucide-info" class="mt-0.5 size-4 shrink-0" />
+      {{ $t('settings.billingPage.seatsUnavailable') }}
+    </p>
 
-          <p class="text-xs text-(--ui-text-muted)">
-            {{ isAdding ? $t('settings.billingPage.seatsChargeNote') : $t('settings.billingPage.seatsCreditNote') }}
+    <template v-else>
+      <USeparator />
+
+      <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <div class="space-y-2">
+          <label for="extra-seats" class="text-sm font-medium text-highlighted">{{ $t('settings.billingPage.seatsExtraLabel') }}</label>
+          <UInputNumber
+            id="extra-seats"
+            v-model="extraSeats"
+            :min="minExtra"
+            :max="maxExtra"
+            :step="1"
+            :disabled="saving"
+            class="w-40"
+          />
+          <p v-if="atMinimum" class="text-xs text-muted">
+            {{ $t('settings.billingPage.seatsMinHint', { min: minExtra, used: seats.used }) }}
           </p>
-
-          <div class="flex justify-end gap-2 pt-1">
-            <UButton variant="ghost" :disabled="saving" @click="confirmOpen = false">
-              {{ $t('common.cancel') }}
-            </UButton>
-            <UButton
-              color="primary"
-              :loading="saving"
-              :icon="isAdding ? 'i-lucide-credit-card' : 'i-lucide-user-minus'"
-              @click="onConfirm"
-            >
-              {{ isAdding ? $t('settings.billingPage.seatsConfirmAdd') : $t('settings.billingPage.seatsConfirmRemove') }}
-            </UButton>
-          </div>
         </div>
-      </template>
-    </UModal>
-  </UPageCard>
+
+        <div class="space-y-0.5 sm:text-right">
+          <p class="text-sm text-muted">{{ priceLine }}</p>
+          <p class="font-semibold text-highlighted">{{ costLine(draft) }}</p>
+        </div>
+      </div>
+
+      <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        <p class="text-xs text-muted">
+          {{ $t('settings.billingPage.seatsChargeNote') }}
+          {{ $t('settings.billingPage.seatsCreditNote') }}
+        </p>
+        <UButton
+          icon="i-lucide-users"
+          class="shrink-0"
+          :disabled="delta === 0"
+          @click="confirmOpen = true"
+        >
+          {{ $t('settings.billingPage.seatsApply') }}
+        </UButton>
+      </div>
+    </template>
+
+    <SharedConfirmModal
+      v-model:open="confirmOpen"
+      :title="isAdding ? $t('settings.billingPage.seatsConfirmAddTitle') : $t('settings.billingPage.seatsConfirmRemoveTitle')"
+      :description="$t(
+        isAdding ? 'settings.billingPage.seatsConfirmAddDescription' : 'settings.billingPage.seatsConfirmRemoveDescription',
+        { from: seats.total, to: newTotal },
+      )"
+      :icon="isAdding ? 'i-lucide-user-plus' : 'i-lucide-user-minus'"
+      color="primary"
+      :confirm-label="isAdding ? $t('settings.billingPage.seatsConfirmAdd') : $t('settings.billingPage.seatsConfirmRemove')"
+      :loading="saving"
+      @confirm="onConfirm"
+    >
+      <div class="space-y-2 rounded-lg border border-default bg-elevated p-4">
+        <div class="flex items-center justify-between text-sm">
+          <span class="text-muted">{{ $t('settings.billingPage.seatsExtra') }}</span>
+          <span class="text-default">{{ seats.extra }} → {{ draft }}</span>
+        </div>
+        <div class="flex items-center justify-between text-sm">
+          <span class="text-muted">{{ $t('settings.billingPage.seatsTotal') }}</span>
+          <span class="text-default">{{ seats.total }} → {{ newTotal }}</span>
+        </div>
+        <div class="flex items-center justify-between text-sm">
+          <span class="text-muted">{{ $t('settings.billingPage.seatsNewCost') }}</span>
+          <span class="font-medium text-highlighted">{{ formatPrice(unitPrice * draft) }} {{ isYearly ? $t('settings.billingPage.seatsPerYearShort') : $t('settings.billingPage.seatsPerMonthShort') }}</span>
+        </div>
+      </div>
+      <p class="text-xs text-muted">
+        {{ isAdding ? $t('settings.billingPage.seatsChargeNote') : $t('settings.billingPage.seatsCreditNote') }}
+      </p>
+    </SharedConfirmModal>
+  </SettingsCard>
 </template>

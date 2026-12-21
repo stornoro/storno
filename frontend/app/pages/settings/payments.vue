@@ -104,14 +104,22 @@ async function onDashboard() {
   }
 }
 
+const disconnectOpen = ref(false)
+const disconnecting = ref(false)
+
 async function onDisconnect() {
+  disconnecting.value = true
   try {
     await del('/v1/stripe-connect')
     await fetchStatus()
+    disconnectOpen.value = false
     toast.add({ title: $t('settings.billingPage.disconnect'), color: 'success' })
   }
   catch {
     toast.add({ title: $t('settings.billingPage.error'), color: 'error' })
+  }
+  finally {
+    disconnecting.value = false
   }
 }
 
@@ -137,184 +145,168 @@ onMounted(async () => {
 
 <template>
   <div>
-    <UPageCard
-      :title="$t('settings.billingPage.stripeConnect')"
-      :description="$t('settings.billingPage.connectDescription')"
-      variant="naked"
-      class="mb-4"
-    />
+    <SettingsPageHeader :description="$t('settings.billingPage.connectDescription')" />
 
     <div v-if="loading" class="flex justify-center py-12">
-      <UIcon name="i-lucide-loader-2" class="animate-spin size-8 text-(--ui-primary)" />
+      <UIcon name="i-lucide-loader-2" class="size-8 animate-spin text-primary" />
     </div>
 
     <template v-else>
-      <!-- Not connected -->
-      <UPageCard v-if="!connectStatus?.connected" variant="subtle">
-        <div class="flex flex-col items-center gap-4 py-6">
-          <UIcon name="i-lucide-credit-card" class="size-12 text-(--ui-text-muted)" />
-          <div class="text-center space-y-1">
-            <p class="font-medium">{{ $t('settings.billingPage.connectDescription') }}</p>
-            <p class="text-sm text-(--ui-text-muted)">
-              Conectati contul Stripe pentru a permite clientilor sa plateasca facturile online prin link-urile de partajare.
-            </p>
+      <div
+        v-if="!connectStatus?.connected"
+        class="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-default bg-elevated/50 px-4 py-3.5"
+      >
+        <div class="flex min-w-0 max-w-xl items-center gap-3">
+          <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-elevated text-muted">
+            <UIcon name="i-lucide-credit-card" class="size-5" />
+          </span>
+          <div class="min-w-0">
+            <p class="text-sm font-semibold text-highlighted">{{ $t('settings.billingPage.notConnected') }}</p>
+            <p class="text-[13px] text-muted">{{ $t('settings.billingPage.connectIntro') }}</p>
           </div>
+        </div>
+        <UButton icon="i-lucide-link" :loading="onboarding" @click="onConnect">
+          {{ $t('settings.billingPage.connect') }}
+        </UButton>
+      </div>
+
+      <div
+        v-else
+        class="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-success/30 bg-success/5 px-4 py-3.5"
+      >
+        <div class="flex min-w-0 items-center gap-3">
+          <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-success/10 text-success">
+            <UIcon name="i-lucide-check-circle" class="size-5" />
+          </span>
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2 text-sm font-semibold text-highlighted">
+              {{ $t('settings.billingPage.connected') }}
+              <UBadge :color="connectStatus.onboardingComplete ? 'success' : 'warning'" variant="subtle" size="sm">
+                {{ connectStatus.onboardingComplete ? $t('settings.billingPage.connected') : $t('settings.billingPage.onboardingPending') }}
+              </UBadge>
+            </div>
+            <p class="truncate font-mono text-[13px] text-muted">{{ connectStatus.stripeAccountId }}</p>
+            <div class="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+              <span class="inline-flex items-center gap-1.5 text-[13px] text-default">
+                <UIcon
+                  :name="connectStatus.chargesEnabled ? 'i-lucide-check-circle' : 'i-lucide-x-circle'"
+                  class="size-4"
+                  :class="connectStatus.chargesEnabled ? 'text-success' : 'text-muted'"
+                />
+                {{ $t('settings.billingPage.paymentsEnabled') }}
+              </span>
+              <span class="inline-flex items-center gap-1.5 text-[13px] text-default">
+                <UIcon
+                  :name="connectStatus.payoutsEnabled ? 'i-lucide-check-circle' : 'i-lucide-x-circle'"
+                  class="size-4"
+                  :class="connectStatus.payoutsEnabled ? 'text-success' : 'text-muted'"
+                />
+                {{ $t('settings.billingPage.payoutsEnabled') }}
+              </span>
+            </div>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <UButton v-if="!connectStatus.onboardingComplete" :loading="onboarding" @click="onConnect">
+            {{ $t('settings.billingPage.continueOnboarding') }}
+          </UButton>
           <UButton
-            color="primary"
-            size="lg"
-            icon="i-lucide-link"
-            :loading="onboarding"
-            @click="onConnect"
+            v-if="connectStatus.onboardingComplete"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-external-link"
+            @click="onDashboard"
           >
-            {{ $t('settings.billingPage.connect') }}
+            {{ $t('settings.billingPage.stripeDashboard') }}
+          </UButton>
+          <UButton color="error" variant="outline" @click="disconnectOpen = true">
+            {{ $t('settings.billingPage.disconnect') }}
           </UButton>
         </div>
-      </UPageCard>
+      </div>
 
-      <!-- Connected -->
-      <UPageCard v-else variant="subtle">
-        <div class="space-y-4">
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-3">
-              <UIcon name="i-lucide-check-circle" class="size-6 text-success-500" />
-              <div>
-                <p class="font-semibold">{{ $t('settings.billingPage.connected') }}</p>
-                <p class="text-sm text-(--ui-text-muted)">{{ connectStatus.stripeAccountId }}</p>
-              </div>
-            </div>
-            <UBadge :color="connectStatus.onboardingComplete ? 'success' : 'warning'" variant="subtle">
-              {{ connectStatus.onboardingComplete ? $t('settings.billingPage.connected') : 'Onboarding...' }}
-            </UBadge>
-          </div>
-
-          <USeparator />
-
-          <div class="grid grid-cols-2 gap-4">
-            <div class="flex items-center gap-2">
-              <UIcon
-                :name="connectStatus.chargesEnabled ? 'i-lucide-check-circle' : 'i-lucide-x-circle'"
-                :class="connectStatus.chargesEnabled ? 'text-success-500' : 'text-neutral-400'"
-              />
-              <span class="text-sm">{{ $t('settings.billingPage.paymentsEnabled') }}</span>
-            </div>
-            <div class="flex items-center gap-2">
-              <UIcon
-                :name="connectStatus.payoutsEnabled ? 'i-lucide-check-circle' : 'i-lucide-x-circle'"
-                :class="connectStatus.payoutsEnabled ? 'text-success-500' : 'text-neutral-400'"
-              />
-              <span class="text-sm">{{ $t('settings.billingPage.payoutsEnabled') }}</span>
-            </div>
-          </div>
-
-          <div class="flex gap-2 pt-2">
-            <UButton
-              v-if="!connectStatus.onboardingComplete"
-              color="primary"
-              :loading="onboarding"
-              @click="onConnect"
-            >
-              Continua onboarding
-            </UButton>
-            <UButton
-              v-if="connectStatus.onboardingComplete"
-              variant="outline"
-              icon="i-lucide-external-link"
-              @click="onDashboard"
-            >
-              {{ $t('settings.billingPage.stripeDashboard') }}
-            </UButton>
-            <UButton
-              color="error"
-              variant="soft"
-              @click="onDisconnect"
-            >
-              {{ $t('settings.billingPage.disconnect') }}
-            </UButton>
-          </div>
-        </div>
-      </UPageCard>
-
-      <!-- Payment Settings -->
-      <UPageCard
+      <SettingsSection
         v-if="connectStatus?.onboardingComplete"
+        class="mt-7 border-t-0"
         :title="$t('settings.billingPage.settingsTitle')"
         :description="$t('settings.billingPage.settingsDescription')"
-        variant="subtle"
-        class="mt-4"
       >
-        <div class="space-y-5">
-          <div class="flex items-center justify-between">
-            <div>
-              <p class="font-medium text-sm">{{ $t('settings.billingPage.paymentEnabledByDefault') }}</p>
-              <p class="text-xs text-(--ui-text-muted)">{{ $t('settings.billingPage.paymentEnabledByDefaultDescription') }}</p>
-            </div>
+        <SettingsCard rows>
+          <SettingsRow
+            :title="$t('settings.billingPage.paymentEnabledByDefault')"
+            :description="$t('settings.billingPage.paymentEnabledByDefaultDescription')"
+          >
             <USwitch v-model="settings.paymentEnabledByDefault" @update:model-value="onSettingChange" />
-          </div>
-
-          <USeparator />
-
-          <div class="flex items-center justify-between">
-            <div>
-              <p class="font-medium text-sm">{{ $t('settings.billingPage.allowPartialPayments') }}</p>
-              <p class="text-xs text-(--ui-text-muted)">{{ $t('settings.billingPage.allowPartialPaymentsDescription') }}</p>
-            </div>
+          </SettingsRow>
+          <SettingsRow
+            :title="$t('settings.billingPage.allowPartialPayments')"
+            :description="$t('settings.billingPage.allowPartialPaymentsDescription')"
+          >
             <USwitch v-model="settings.allowPartialPayments" @update:model-value="onSettingChange" />
-          </div>
-
-          <USeparator />
-
-          <div class="flex items-center justify-between">
-            <div>
-              <p class="font-medium text-sm">{{ $t('settings.billingPage.notifyOnPayment') }}</p>
-              <p class="text-xs text-(--ui-text-muted)">{{ $t('settings.billingPage.notifyOnPaymentDescription') }}</p>
-            </div>
+          </SettingsRow>
+          <SettingsRow
+            :title="$t('settings.billingPage.notifyOnPayment')"
+            :description="$t('settings.billingPage.notifyOnPaymentDescription')"
+          >
             <USwitch v-model="settings.notifyOnPayment" @update:model-value="onSettingChange" />
-          </div>
+          </SettingsRow>
+        </SettingsCard>
 
-          <USeparator />
-
-          <div>
-            <p class="font-medium text-sm mb-1">{{ $t('settings.billingPage.successMessage') }}</p>
-            <p class="text-xs text-(--ui-text-muted) mb-2">{{ $t('settings.billingPage.successMessageDescription') }}</p>
+        <SettingsCard>
+          <UFormField
+            :label="$t('settings.billingPage.successMessage')"
+            :description="$t('settings.billingPage.successMessageDescription')"
+          >
             <UTextarea
               v-model="settings.successMessage"
               :placeholder="$t('settings.billingPage.successMessagePlaceholder')"
               :rows="2"
+              size="xl"
+              class="w-full"
               @update:model-value="onSettingChange"
             />
-          </div>
-        </div>
-      </UPageCard>
+          </UFormField>
+        </SettingsCard>
+      </SettingsSection>
 
-      <!-- Payment Stats -->
-      <UPageCard
+      <SettingsSection
         v-if="connectStatus?.onboardingComplete && stats"
         :title="$t('settings.billingPage.statsTitle')"
-        variant="subtle"
-        class="mt-4"
       >
-        <div class="space-y-4">
-          <div class="grid grid-cols-2 gap-4">
-            <div class="rounded-lg border border-(--ui-border) p-4 text-center">
-              <p class="text-2xl font-bold">{{ stats.totalCount }}</p>
-              <p class="text-sm text-(--ui-text-muted)">{{ $t('settings.billingPage.statsTotalPayments') }}</p>
-            </div>
-            <div class="rounded-lg border border-(--ui-border) p-4 text-center">
-              <p class="text-2xl font-bold">{{ stats.totalAmount }} RON</p>
-              <p class="text-sm text-(--ui-text-muted)">{{ $t('settings.billingPage.statsTotalAmount') }}</p>
-            </div>
-          </div>
+        <div class="grid grid-cols-2 gap-4">
+          <SettingsCard class="text-center">
+            <p class="text-2xl font-bold text-highlighted">{{ stats.totalCount }}</p>
+            <p class="text-sm text-muted">{{ $t('settings.billingPage.statsTotalPayments') }}</p>
+          </SettingsCard>
+          <SettingsCard class="text-center">
+            <p class="text-2xl font-bold text-highlighted">{{ stats.totalAmount }} RON</p>
+            <p class="text-sm text-muted">{{ $t('settings.billingPage.statsTotalAmount') }}</p>
+          </SettingsCard>
+        </div>
 
+        <SettingsTableCard>
           <UTable
             v-if="stats.recentPayments?.length"
             :data="stats.recentPayments"
             :columns="statsColumns"
+            :ui="settingsTableUi"
           />
-          <p v-else class="text-sm text-(--ui-text-muted) text-center py-4">
+          <p v-else class="py-6 text-center text-sm text-muted">
             {{ $t('settings.billingPage.statsNoPayments') }}
           </p>
-        </div>
-      </UPageCard>
+        </SettingsTableCard>
+      </SettingsSection>
     </template>
+
+    <SharedConfirmModal
+      v-model:open="disconnectOpen"
+      :title="$t('settings.billingPage.disconnectTitle')"
+      :description="$t('settings.billingPage.disconnectDescription')"
+      icon="i-lucide-unlink"
+      color="error"
+      :confirm-label="$t('settings.billingPage.disconnect')"
+      :loading="disconnecting"
+      @confirm="onDisconnect"
+    />
   </div>
 </template>

@@ -426,7 +426,7 @@ const progressView = computed(() => {
 </script>
 
 <template>
-  <USlideover v-model:open="open" :title="$t('remoteSigning.sign.title')" :ui="{ content: 'sm:max-w-lg' }">
+  <USlideover v-model:open="open" :title="$t('remoteSigning.sign.title')" :ui="{ content: 'sm:max-w-lg', footer: 'bg-muted/60' }">
     <template #body>
       <!-- Step 1: documents, computer, certificate, signature -->
       <div v-if="step === 'choose'" class="space-y-5">

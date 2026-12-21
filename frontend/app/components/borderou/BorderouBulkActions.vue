@@ -26,7 +26,7 @@ async function handleSave() {
     })
     if (result.errors.length > 0) {
       toast.add({
-        title: `${result.errors.length} erori`,
+        title: $t('borderou.bulkErrors', { count: result.errors.length }),
         description: result.errors.map(e => e.error).join(', '),
         color: 'warning',
       })
@@ -47,7 +47,7 @@ async function handleRematch() {
     class="flex items-center justify-between p-3 rounded-lg bg-primary/5 border border-primary/20"
   >
     <span class="text-sm font-medium">
-      {{ selectedIds.length }} {{ selectedIds.length === 1 ? 'tranzactie selectata' : 'tranzactii selectate' }}
+      {{ $t('borderou.selectedCount', { count: selectedIds.length }, selectedIds.length) }}
     </span>
 
     <div class="flex items-center gap-2">
@@ -76,8 +76,8 @@ async function handleRematch() {
       </template>
       <template #body>
         <p class="text-sm">{{ $t('borderou.bulkSaveConfirm') }}</p>
-        <p class="text-sm text-(--ui-text-muted) mt-2">
-          {{ selectedIds.length }} {{ selectedIds.length === 1 ? 'tranzactie' : 'tranzactii' }}
+        <p class="text-sm text-muted mt-2">
+          {{ $t('borderou.transactionsCount', { count: selectedIds.length }, selectedIds.length) }}
         </p>
       </template>
       <template #footer>

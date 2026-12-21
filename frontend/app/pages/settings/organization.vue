@@ -7,27 +7,18 @@ useHead({ title: $t('settings.organization') })
 const authStore = useAuthStore()
 const companyStore = useCompanyStore()
 const toast = useToast()
+const { can } = usePermissions()
 
 // ── Danger Zone ───────────────────────────────────────────────────
 const deleteModalOpen = ref(false)
 const resetModalOpen = ref(false)
-const deleteConfirmInput = ref('')
-const resetConfirmInput = ref('')
 const deleting = ref(false)
 const resetting = ref(false)
 
 const companyName = computed(() => companyStore.currentCompany?.name ?? '')
 
-const canConfirmDelete = computed(() =>
-  deleteConfirmInput.value.trim().toLowerCase() === companyName.value.trim().toLowerCase(),
-)
-
-const canConfirmReset = computed(() =>
-  resetConfirmInput.value.trim().toLowerCase() === 'confirm',
-)
-
 async function onDeleteCompany() {
-  if (!companyStore.currentCompany || !canConfirmDelete.value) return
+  if (!companyStore.currentCompany) return
   deleting.value = true
   const success = await companyStore.deleteCompany(companyStore.currentCompany.id)
   deleting.value = false
@@ -42,19 +33,21 @@ async function onDeleteCompany() {
 }
 
 async function onResetCompany() {
-  if (!companyStore.currentCompany || !canConfirmReset.value) return
+  if (!companyStore.currentCompany) return
   resetting.value = true
   const success = await companyStore.resetCompany(companyStore.currentCompany.id)
   resetting.value = false
   if (success) {
     resetModalOpen.value = false
-    resetConfirmInput.value = ''
     toast.add({ title: $t('settings.dangerZone.resetCompany.success'), color: 'success' })
   }
   else {
     toast.add({ title: companyStore.error ?? $t('settings.dangerZone.resetCompany.error'), color: 'error' })
   }
 }
+
+// Billing only exists on the hosted service and for people who manage it.
+const upgradeTo = computed(() => !authStore.isSelfHosted && can(P.ORG_MANAGE_BILLING) ? '/settings/billing' : '/pricing')
 
 const planBadgeColor = computed(() => {
   switch (authStore.effectivePlan) {
@@ -149,249 +142,150 @@ function formatDate(date: string) {
 
 <template>
   <div>
-    <UPageCard
+    <SettingsPageHeader :description="$t('settings.organizationDescription')" />
+
+    <div>
+    <SettingsSection
       :title="$t('settings.organization')"
-      :description="$t('settings.organizationDescription')"
-      variant="naked"
-      class="mb-4"
-    />
+      :description="$t('settings.organizationDetailsDescription')"
+    >
+      <SettingsCard rows>
+        <SettingsRow :title="$t('settings.organizationName')">
+          <span class="text-sm text-default">{{ authStore.organization?.name ?? '-' }}</span>
+        </SettingsRow>
+        <SettingsRow :title="$t('settings.createdAt')">
+          <span class="text-sm text-default">{{ authStore.organization?.createdAt ? formatDate(authStore.organization.createdAt) : '-' }}</span>
+        </SettingsRow>
+      </SettingsCard>
+    </SettingsSection>
 
-    <!-- Organization details -->
-    <UPageCard variant="subtle">
-      <UFormField
-        :label="$t('settings.organizationName')"
-        class="flex max-sm:flex-col justify-between items-start gap-4"
-      >
-        <span class="font-medium">{{ authStore.organization?.name ?? '-' }}</span>
-      </UFormField>
-      <USeparator />
-      <UFormField
-        :label="$t('settings.createdAt')"
-        class="flex max-sm:flex-col justify-between items-start gap-4"
-      >
-        <span class="font-medium">{{ authStore.organization?.createdAt ? formatDate(authStore.organization.createdAt) : '-' }}</span>
-      </UFormField>
-    </UPageCard>
-
-    <!-- Plan info -->
-    <div class="mt-8">
-      <UPageCard
-        :title="$t('plan.title')"
-        variant="naked"
-        orientation="horizontal"
-        class="mb-4"
-      >
-        <UBadge :color="planBadgeColor" variant="subtle" size="lg" class="lg:ms-auto">
-          {{ planLabel }}
-        </UBadge>
-      </UPageCard>
-
-      <UPageCard variant="subtle">
+    <SettingsSection
+      :title="$t('plan.title')"
+      :description="$t('plan.sectionDescription')"
+    >
+      <SettingsCard rows>
         <ClientOnly>
-          <!-- Trial banner -->
-          <div v-if="authStore.isTrial" class="rounded-lg bg-warning-50 dark:bg-warning-950/20 p-4 border border-warning-200 dark:border-warning-800">
-            <div class="flex items-center gap-2">
-              <UIcon name="i-lucide-clock" class="text-warning-500 shrink-0" />
-              <div>
-                <div class="font-medium text-warning-700 dark:text-warning-300">
-                  {{ $t('plan.trialDaysLeft', { count: authStore.plan?.trialDaysLeft ?? 0 }, authStore.plan?.trialDaysLeft ?? 0) }}
-                </div>
-                <div class="text-sm text-warning-600 dark:text-warning-400">
-                  {{ $t('plan.trialEndsAt') }}: {{ authStore.plan?.trialEndsAt ? formatDate(authStore.plan.trialEndsAt) : '' }}
-                </div>
+          <SettingsRow :title="$t('plan.title')">
+            <UBadge :color="planBadgeColor" variant="subtle" size="lg">
+              {{ planLabel }}
+            </UBadge>
+            <UButton
+              v-if="authStore.effectivePlan === 'free' || authStore.effectivePlan === 'starter'"
+              :to="upgradeTo"
+              :label="$t('plan.upgrade')"
+              trailing-icon="i-lucide-arrow-up-right"
+            />
+          </SettingsRow>
+
+          <div v-if="authStore.isTrial" class="flex items-start gap-3 bg-warning/10 px-4 py-3.5">
+            <UIcon name="i-lucide-clock" class="mt-0.5 size-4 shrink-0 text-warning" />
+            <div>
+              <div class="text-sm font-semibold text-highlighted">
+                {{ $t('plan.trialDaysLeft', { count: authStore.plan?.trialDaysLeft ?? 0 }, authStore.plan?.trialDaysLeft ?? 0) }}
+              </div>
+              <div class="text-[13px] text-muted">
+                {{ $t('plan.trialEndsAt') }}: {{ authStore.plan?.trialEndsAt ? formatDate(authStore.plan.trialEndsAt) : '' }}
               </div>
             </div>
           </div>
 
-          <!-- Features grid -->
-          <div class="grid grid-cols-2 gap-3">
-            <div v-for="feature in featureList" :key="feature.key" class="flex items-center gap-2">
-              <UIcon
-                :name="feature.enabled ? 'i-lucide-check-circle' : 'i-lucide-x-circle'"
-                :class="feature.enabled ? 'text-success-500' : 'text-neutral-400'"
-              />
-              <span class="text-sm">{{ feature.label }}</span>
-              <span v-if="feature.value" class="text-sm text-muted ml-auto">{{ feature.value }}</span>
-            </div>
-          </div>
-
-          <!-- Upgrade CTA -->
-          <div v-if="authStore.effectivePlan === 'free' || authStore.effectivePlan === 'starter'" class="pt-4 border-t border-default">
-            <UButton color="primary" size="lg" block to="/pricing">
-              {{ $t('plan.upgrade') }}
-            </UButton>
-          </div>
+          <SettingsRow
+            v-for="feature in featureList"
+            :key="feature.key"
+            :icon="feature.enabled ? 'i-lucide-check' : 'i-lucide-x'"
+            :title="feature.label"
+          >
+            <span v-if="feature.value" class="text-sm text-muted">{{ feature.value }}</span>
+          </SettingsRow>
 
           <template #fallback>
-            <div class="grid grid-cols-2 gap-3">
+            <div class="space-y-3 p-4">
               <USkeleton v-for="i in 8" :key="i" class="h-6 rounded" />
             </div>
           </template>
         </ClientOnly>
-      </UPageCard>
+      </SettingsCard>
+    </SettingsSection>
+
+    <SettingsSection
+      v-if="companyStore.currentCompany"
+      :title="$t('settings.dangerZone.companyTitle')"
+      :description="$t('settings.dangerZone.warning')"
+    >
+      <SettingsCard rows tone="danger">
+        <SettingsRow
+          icon="i-lucide-trash-2"
+          :title="$t('settings.dangerZone.deleteCompany.title')"
+          :description="$t('settings.dangerZone.deleteCompany.description')"
+        >
+          <UButton
+            color="error"
+            variant="soft"
+            icon="i-lucide-trash-2"
+            :label="$t('settings.dangerZone.deleteCompany.button')"
+            @click="deleteModalOpen = true"
+          />
+        </SettingsRow>
+        <SettingsRow
+          icon="i-lucide-rotate-ccw"
+          :title="$t('settings.dangerZone.resetCompany.title')"
+          :description="$t('settings.dangerZone.resetCompany.description')"
+        >
+          <UButton
+            color="error"
+            variant="soft"
+            icon="i-lucide-rotate-ccw"
+            :label="$t('settings.dangerZone.resetCompany.button')"
+            @click="resetModalOpen = true"
+          />
+        </SettingsRow>
+      </SettingsCard>
+    </SettingsSection>
     </div>
 
-    <!-- Danger Zone -->
-    <div v-if="companyStore.currentCompany" class="mt-8">
-      <UPageCard
-        :title="$t('settings.dangerZone.title')"
-        variant="naked"
-        class="mb-4"
-      />
+    <SharedConfirmModal
+      v-model:open="deleteModalOpen"
+      :title="$t('settings.dangerZone.deleteCompany.modalTitle')"
+      :description="$t('settings.dangerZone.deleteCompany.modalDescription', { name: companyName })"
+      icon="i-lucide-trash-2"
+      color="error"
+      :confirm-label="$t('settings.dangerZone.deleteCompany.button')"
+      :require-text="companyName"
+      :require-text-label="$t('settings.dangerZone.deleteCompany.confirmLabel')"
+      :loading="deleting"
+      @confirm="onDeleteCompany"
+    />
 
-      <!-- Warning banner -->
-      <div class="rounded-lg bg-warning-50 dark:bg-warning-950/20 p-4 border border-warning-200 dark:border-warning-800 mb-4">
-        <div class="flex items-start gap-2">
-          <UIcon name="i-lucide-triangle-alert" class="text-warning-500 shrink-0 mt-0.5" />
-          <p class="text-sm text-warning-700 dark:text-warning-300">
-            {{ $t('settings.dangerZone.warning') }}
-          </p>
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <!-- Delete company card -->
-        <UPageCard variant="subtle" class="border border-error/20">
-          <div class="space-y-3">
-            <div class="flex items-center gap-2 text-error">
-              <UIcon name="i-lucide-trash-2" class="size-4" />
-              <span class="font-medium text-sm">{{ $t('settings.dangerZone.deleteCompany.title') }}</span>
-            </div>
-            <p class="text-sm text-muted">{{ $t('settings.dangerZone.deleteCompany.description') }}</p>
-            <UButton
-              color="error"
-              variant="soft"
-              icon="i-lucide-trash-2"
-              @click="deleteModalOpen = true; deleteConfirmInput = ''"
-            >
-              {{ $t('settings.dangerZone.deleteCompany.button') }}
-            </UButton>
-          </div>
-        </UPageCard>
-
-        <!-- Reset company card -->
-        <UPageCard variant="subtle" class="border border-error/20">
-          <div class="space-y-3">
-            <div class="flex items-center gap-2 text-error">
-              <UIcon name="i-lucide-rotate-ccw" class="size-4" />
-              <span class="font-medium text-sm">{{ $t('settings.dangerZone.resetCompany.title') }}</span>
-            </div>
-            <p class="text-sm text-muted">{{ $t('settings.dangerZone.resetCompany.description') }}</p>
-            <UButton
-              color="error"
-              variant="soft"
-              icon="i-lucide-rotate-ccw"
-              @click="resetModalOpen = true; resetConfirmInput = ''"
-            >
-              {{ $t('settings.dangerZone.resetCompany.button') }}
-            </UButton>
-          </div>
-        </UPageCard>
-      </div>
-    </div>
-
-    <!-- Delete company confirmation modal -->
-    <UModal v-model:open="deleteModalOpen">
-      <template #content>
-        <div class="p-6 space-y-4">
-          <div class="flex items-center gap-2 text-error">
-            <UIcon name="i-lucide-alert-triangle" class="size-5" />
-            <h3 class="text-lg font-semibold">{{ $t('settings.dangerZone.deleteCompany.modalTitle') }}</h3>
-          </div>
-          <p class="text-sm text-muted">
-            {{ $t('settings.dangerZone.deleteCompany.modalDescription', { name: companyName }) }}
-          </p>
-          <UFormField :label="$t('settings.dangerZone.deleteCompany.confirmLabel')">
-            <UInput
-              v-model="deleteConfirmInput"
-              :placeholder="$t('settings.dangerZone.deleteCompany.confirmPlaceholder')"
-            />
-            <template #hint>
-              <span class="text-xs">{{ $t('settings.dangerZone.deleteCompany.confirmHint', { name: companyName }) }}</span>
-            </template>
-          </UFormField>
-          <div class="flex justify-end gap-2 pt-2">
-            <UButton variant="ghost" @click="deleteModalOpen = false">
-              {{ $t('common.cancel') }}
-            </UButton>
-            <UButton
-              color="error"
-              :loading="deleting"
-              :disabled="!canConfirmDelete"
-              @click="onDeleteCompany"
-            >
-              {{ $t('settings.dangerZone.deleteCompany.button') }}
-            </UButton>
-          </div>
-        </div>
-      </template>
-    </UModal>
-
-    <!-- Reset company confirmation modal -->
-    <UModal v-model:open="resetModalOpen">
-      <template #content>
-        <div class="p-6 space-y-4">
-          <div class="flex items-center gap-2 text-error">
-            <UIcon name="i-lucide-alert-triangle" class="size-5" />
-            <h3 class="text-lg font-semibold">{{ $t('settings.dangerZone.resetCompany.modalTitle') }}</h3>
-          </div>
-
-          <!-- Warning banner inside modal -->
-          <div class="rounded-lg bg-warning-50 dark:bg-warning-950/20 p-3 border border-warning-200 dark:border-warning-800">
-            <div class="flex items-center gap-2 text-sm font-medium text-warning-700 dark:text-warning-300">
-              <UIcon name="i-lucide-triangle-alert" class="size-4 shrink-0" />
-              {{ $t('settings.dangerZone.warning') }}
-            </div>
-          </div>
-
-          <p class="text-sm text-muted">
-            {{ $t('settings.dangerZone.resetCompany.modalDescription', { name: companyName }) }}
-          </p>
-
-          <ul class="text-sm text-muted space-y-1.5 pl-1">
-            <li class="flex items-start gap-2">
-              <UIcon name="i-lucide-check" class="size-4 text-success-500 shrink-0 mt-0.5" />
-              {{ $t('settings.dangerZone.resetCompany.bulletPoints.access') }}
-            </li>
-            <li class="flex items-start gap-2">
-              <UIcon name="i-lucide-x" class="size-4 text-error shrink-0 mt-0.5" />
-              {{ $t('settings.dangerZone.resetCompany.bulletPoints.dataWipe') }}
-            </li>
-            <li class="flex items-start gap-2">
-              <UIcon name="i-lucide-check" class="size-4 text-success-500 shrink-0 mt-0.5" />
-              {{ $t('settings.dangerZone.resetCompany.bulletPoints.usersKept') }}
-            </li>
-            <li class="flex items-start gap-2">
-              <UIcon name="i-lucide-rotate-ccw" class="size-4 text-warning-500 shrink-0 mt-0.5" />
-              {{ $t('settings.dangerZone.resetCompany.bulletPoints.syncRestart') }}
-            </li>
-          </ul>
-
-          <UFormField :label="$t('settings.dangerZone.resetCompany.confirmLabel')">
-            <UInput
-              v-model="resetConfirmInput"
-              :placeholder="$t('settings.dangerZone.resetCompany.confirmPlaceholder')"
-            />
-            <template #hint>
-              <span class="text-xs">{{ $t('settings.dangerZone.resetCompany.confirmHint') }}</span>
-            </template>
-          </UFormField>
-
-          <div class="flex justify-end gap-2 pt-2">
-            <UButton variant="ghost" @click="resetModalOpen = false">
-              {{ $t('common.cancel') }}
-            </UButton>
-            <UButton
-              color="error"
-              :loading="resetting"
-              :disabled="!canConfirmReset"
-              @click="onResetCompany"
-            >
-              {{ $t('common.continue') }}
-            </UButton>
-          </div>
-        </div>
-      </template>
-    </UModal>
+    <SharedConfirmModal
+      v-model:open="resetModalOpen"
+      :title="$t('settings.dangerZone.resetCompany.modalTitle')"
+      :description="$t('settings.dangerZone.resetCompany.modalDescription', { name: companyName })"
+      icon="i-lucide-rotate-ccw"
+      color="error"
+      :confirm-label="$t('common.continue')"
+      require-text="CONFIRM"
+      :require-text-label="$t('settings.dangerZone.resetCompany.confirmLabel')"
+      :loading="resetting"
+      @confirm="onResetCompany"
+    >
+      <ul class="space-y-1.5 text-sm text-muted">
+        <li class="flex items-start gap-2">
+          <UIcon name="i-lucide-check" class="mt-0.5 size-4 shrink-0 text-success" />
+          {{ $t('settings.dangerZone.resetCompany.bulletPoints.access') }}
+        </li>
+        <li class="flex items-start gap-2">
+          <UIcon name="i-lucide-x" class="mt-0.5 size-4 shrink-0 text-error" />
+          {{ $t('settings.dangerZone.resetCompany.bulletPoints.dataWipe') }}
+        </li>
+        <li class="flex items-start gap-2">
+          <UIcon name="i-lucide-check" class="mt-0.5 size-4 shrink-0 text-success" />
+          {{ $t('settings.dangerZone.resetCompany.bulletPoints.usersKept') }}
+        </li>
+        <li class="flex items-start gap-2">
+          <UIcon name="i-lucide-rotate-ccw" class="mt-0.5 size-4 shrink-0 text-warning" />
+          {{ $t('settings.dangerZone.resetCompany.bulletPoints.syncRestart') }}
+        </li>
+      </ul>
+    </SharedConfirmModal>
   </div>
 </template>

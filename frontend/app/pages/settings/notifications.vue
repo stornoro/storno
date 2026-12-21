@@ -129,6 +129,7 @@ async function fetchPreferences() {
   try {
     const res = await get<{ data: Preference[] }>('/v1/notification-preferences')
     preferences.value = res.data
+    snapshot.value = JSON.stringify(res.data)
   }
   catch {
     useToast().add({ title: $t('error.generic'), color: 'error' })
@@ -138,6 +139,38 @@ async function fetchPreferences() {
   }
 }
 
+const channels = [
+  { field: 'emailEnabled', label: $t('notificationPreferences.email') },
+  { field: 'inAppEnabled', label: $t('notificationPreferences.inApp') },
+  { field: 'pushEnabled', label: $t('notificationPreferences.push') },
+  { field: 'telegramEnabled', label: $t('notificationPreferences.telegram') },
+  { field: 'whatsappEnabled', label: $t('notificationPreferences.whatsapp') },
+  { field: 'smsEnabled', label: $t('notificationPreferences.sms') },
+] as const
+
+// The save bar compares against what the server last returned.
+const snapshot = ref('[]')
+const dirty = computed(() => JSON.stringify(preferences.value) !== snapshot.value)
+
+function discard() {
+  preferences.value = JSON.parse(snapshot.value)
+}
+
+const allEventTypes = categories.flatMap(c => c.events)
+
+function columnState(field: keyof Preference): boolean | 'indeterminate' {
+  const values = allEventTypes
+    .map(e => preferences.value.find(p => p.eventType === e))
+    .filter((p): p is Preference => !!p)
+    .map(p => p[field] as boolean)
+  if (!values.length || values.every(v => !v)) return false
+  return values.every(v => v) ? true : 'indeterminate'
+}
+
+function toggleColumn(field: keyof Preference, value: boolean | 'indeterminate') {
+  for (const eventType of allEventTypes) setPreference(eventType, field, value === true)
+}
+
 async function savePreferences() {
   saving.value = true
   try {
@@ -145,6 +178,7 @@ async function savePreferences() {
       preferences: preferences.value,
     })
     preferences.value = res.data
+    snapshot.value = JSON.stringify(res.data)
     useToast().add({ title: $t('notificationPreferences.saveSuccess'), color: 'success' })
   }
   catch {
@@ -203,69 +237,29 @@ onMounted(() => {
 
 <template>
   <div>
-    <UPageCard
-      :title="$t('notificationPreferences.title')"
-      :description="$t('notificationPreferences.description')"
-      variant="naked"
-      orientation="horizontal"
-      class="mb-4"
+    <SettingsPageHeader />
+
+    <div>
+    <SettingsSection
+      :title="$t('notificationPreferences.channelsTitle')"
+      :description="$t('notificationPreferences.channelsDescription')"
     >
-      <UButton
-        :label="$t('common.save')"
-        color="neutral"
-        icon="i-lucide-save"
-        :loading="saving"
-        class="w-fit lg:ms-auto"
-        @click="savePreferences"
-      />
-    </UPageCard>
-
-    <UPageCard variant="subtle" class="mb-8">
-      <div class="flex items-start justify-between gap-4">
-        <div class="flex-1">
-          <div class="text-sm font-medium flex items-center gap-2">
-            <UIcon name="i-lucide-moon" class="size-4 text-(--ui-text-muted)" />
-            {{ $t('notificationPreferences.quietHours.title') }}
-          </div>
-          <p class="text-xs text-(--ui-text-muted) mt-1">
-            {{ $t('notificationPreferences.quietHours.description') }}
-          </p>
-        </div>
-        <USwitch
-          :model-value="respectQuietHours"
-          :loading="quietHoursSaving"
-          size="md"
-          @update:model-value="toggleQuietHours"
-        />
-      </div>
-    </UPageCard>
-
-    <!-- Telegram linking -->
-    <div v-if="telegramStatus !== null" class="mb-8">
-      <UPageCard
-        :title="'Telegram'"
-        :description="$t('notificationPreferences.telegramDescription')"
-        variant="naked"
-        class="mb-4"
-      />
-      <UPageCard variant="subtle">
-        <div v-if="!telegramStatus.configured" class="text-sm text-muted">
-          {{ $t('notificationPreferences.telegramNotConfigured') }}
-        </div>
-        <div v-else class="flex items-center justify-between gap-4">
-          <div class="flex items-center gap-2">
-            <UBadge
-              :color="telegramStatus.linked ? 'success' : 'neutral'"
-              variant="subtle"
-            >
-              {{ telegramStatus.linked ? $t('notificationPreferences.telegramLinked') : $t('notificationPreferences.telegramNotLinked') }}
+      <SettingsCard rows>
+        <SettingsRow
+          v-if="telegramStatus !== null"
+          icon="i-simple-icons-telegram"
+          title="Telegram"
+          :description="telegramStatus.configured ? $t('notificationPreferences.telegramDescription') : $t('notificationPreferences.telegramNotConfigured')"
+        >
+          <template v-if="telegramStatus.configured" #badge>
+            <UBadge :color="telegramStatus.linked ? 'success' : 'neutral'" variant="subtle" size="sm">
+              {{ telegramStatus.linked ? $t('notificationPreferences.statusLinked') : $t('notificationPreferences.statusNotLinked') }}
             </UBadge>
-          </div>
-          <div class="flex items-center gap-2">
+          </template>
+          <template v-if="telegramStatus.configured">
             <UButton
               v-if="!telegramStatus.linked"
               :label="$t('notificationPreferences.linkTelegram')"
-              color="neutral"
               icon="i-lucide-send"
               :loading="telegramLinking"
               @click="linkTelegram"
@@ -273,102 +267,86 @@ onMounted(() => {
             <UButton
               v-else
               :label="$t('notificationPreferences.unlinkTelegram')"
-              color="error"
-              variant="soft"
+              color="neutral"
+              variant="outline"
               icon="i-lucide-unlink"
               :loading="telegramUnlinking"
               @click="unlinkTelegram"
             />
-          </div>
-        </div>
-      </UPageCard>
-    </div>
+          </template>
+        </SettingsRow>
 
-    <!-- Calendar subscription -->
-    <div class="mb-8">
-      <UPageCard
-        :title="$t('calendarFeed.title')"
-        :description="$t('calendarFeed.description')"
-        variant="naked"
-        class="mb-4"
-      />
-      <UPageCard variant="subtle">
-        <CalendarFeedCard />
-      </UPageCard>
-    </div>
+        <SettingsRow
+          icon="i-lucide-moon"
+          :title="$t('notificationPreferences.quietHours.title')"
+          :description="$t('notificationPreferences.quietHours.description')"
+        >
+          <USwitch
+            :model-value="respectQuietHours"
+            :loading="quietHoursSaving"
+            @update:model-value="toggleQuietHours"
+          />
+        </SettingsRow>
 
-    <div v-if="loading" class="flex justify-center py-12">
-      <UIcon name="i-lucide-loader-2" class="size-6 animate-spin text-muted" />
-    </div>
+        <CalendarFeedCard show-header />
+      </SettingsCard>
+    </SettingsSection>
 
-    <template v-else>
-      <div v-for="(section, index) in categories" :key="section.key" :class="index > 0 ? 'mt-8' : ''">
-        <UPageCard
-          :title="section.label"
-          variant="naked"
-          class="mb-4"
-        />
+    <section class="border-t border-default pt-7">
+      <h2 class="text-[15px] font-semibold text-highlighted">{{ $t('notificationPreferences.matrixTitle') }}</h2>
+      <p class="mt-1 mb-4 text-sm text-muted">{{ $t('notificationPreferences.matrixDescription') }}</p>
 
-        <UPageCard variant="subtle">
-          <div
-            v-for="eventType in section.events"
-            :key="eventType"
-            class="flex items-center justify-between not-last:pb-4 gap-2"
-          >
-            <span class="text-sm">{{ $t(`notificationPreferences.events.${eventType}`) }}</span>
-            <div class="flex items-center gap-6">
-              <label class="flex items-center gap-2">
-                <USwitch
-                  :model-value="getPreference(eventType, 'emailEnabled')"
-                  size="sm"
-                  @update:model-value="setPreference(eventType, 'emailEnabled', $event)"
-                />
-                <span class="text-xs text-muted">{{ $t('notificationPreferences.email') }}</span>
-              </label>
-              <label class="flex items-center gap-2">
-                <USwitch
-                  :model-value="getPreference(eventType, 'inAppEnabled')"
-                  size="sm"
-                  @update:model-value="setPreference(eventType, 'inAppEnabled', $event)"
-                />
-                <span class="text-xs text-muted">{{ $t('notificationPreferences.inApp') }}</span>
-              </label>
-              <label class="flex items-center gap-2">
-                <USwitch
-                  :model-value="getPreference(eventType, 'pushEnabled')"
-                  size="sm"
-                  @update:model-value="setPreference(eventType, 'pushEnabled', $event)"
-                />
-                <span class="text-xs text-muted">{{ $t('notificationPreferences.push') }}</span>
-              </label>
-              <label class="flex items-center gap-2">
-                <USwitch
-                  :model-value="getPreference(eventType, 'telegramEnabled')"
-                  size="sm"
-                  @update:model-value="setPreference(eventType, 'telegramEnabled', $event)"
-                />
-                <span class="text-xs text-muted">{{ $t('notificationPreferences.telegram') }}</span>
-              </label>
-              <label class="flex items-center gap-2">
-                <USwitch
-                  :model-value="getPreference(eventType, 'whatsappEnabled')"
-                  size="sm"
-                  @update:model-value="setPreference(eventType, 'whatsappEnabled', $event)"
-                />
-                <span class="text-xs text-muted">{{ $t('notificationPreferences.whatsapp') }}</span>
-              </label>
-              <label class="flex items-center gap-2">
-                <USwitch
-                  :model-value="getPreference(eventType, 'smsEnabled')"
-                  size="sm"
-                  @update:model-value="setPreference(eventType, 'smsEnabled', $event)"
-                />
-                <span class="text-xs text-muted">{{ $t('notificationPreferences.sms') }}</span>
-              </label>
-            </div>
-          </div>
-        </UPageCard>
+      <div v-if="loading" class="flex justify-center py-12">
+        <UIcon name="i-lucide-loader-2" class="size-6 animate-spin text-muted" />
       </div>
-    </template>
+
+      <SettingsTableCard v-else>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="bg-elevated/50 text-xs font-semibold text-muted">
+                <th scope="col" class="min-w-56 px-4 py-2.5 text-left">{{ $t('notificationPreferences.event') }}</th>
+                <th v-for="channel in channels" :key="channel.field" scope="col" class="px-3 py-2.5 text-center">
+                  <div class="flex flex-col items-center gap-1.5">
+                    <span>{{ channel.label }}</span>
+                    <UCheckbox
+                      :model-value="columnState(channel.field)"
+                      :aria-label="$t('notificationPreferences.toggleColumn', { channel: channel.label })"
+                      @update:model-value="toggleColumn(channel.field, $event)"
+                    />
+                  </div>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <template v-for="section in categories" :key="section.key">
+                <tr class="border-t border-default bg-muted/60">
+                  <th scope="colgroup" :colspan="channels.length + 1" class="px-4 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted">
+                    {{ section.label }}
+                  </th>
+                </tr>
+                <tr v-for="eventType in section.events" :key="eventType" class="border-t border-default">
+                  <th scope="row" class="px-4 py-3 text-left font-normal text-default">
+                    {{ $t(`notificationPreferences.events.${eventType}`) }}
+                  </th>
+                  <td v-for="channel in channels" :key="channel.field" class="px-3 py-3 text-center">
+                    <div class="flex justify-center">
+                      <UCheckbox
+                        :model-value="getPreference(eventType, channel.field)"
+                        :aria-label="`${$t(`notificationPreferences.events.${eventType}`)}: ${channel.label}`"
+                        @update:model-value="setPreference(eventType, channel.field, $event === true)"
+                      />
+                    </div>
+                  </td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </SettingsTableCard>
+    </section>
+    </div>
+
+    <SettingsSaveBar :dirty="dirty" :loading="saving" @save="savePreferences" @discard="discard" />
   </div>
 </template>

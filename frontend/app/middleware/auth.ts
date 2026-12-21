@@ -48,6 +48,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
     '/companies',
     '/admin',
     '/settings/profile',
+    '/settings/security',
     '/settings/team',
     '/settings/billing',
     '/settings/api-keys',

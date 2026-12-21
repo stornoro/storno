@@ -93,6 +93,18 @@ const tableLabels: LabelDef[] = [
   { key: 'col_total', label: 'Total', hideable: true },
 ]
 
+const labelGroups = computed(() => [
+  { slot: 'labelsGeneral', defs: generalLabels },
+  { slot: 'labelsSupplier', defs: supplierLabels },
+  { slot: 'labelsClient', defs: clientLabels },
+  { slot: 'labelsTable', defs: tableLabels },
+])
+
+// Address, county and country are printed as one block, so their label cannot be renamed.
+function labelLocked(key: string): boolean {
+  return key.endsWith('_address') || key.endsWith('_county') || key.endsWith('_country')
+}
+
 const labelSubTabs = computed(() => [
   { label: $t('pdfTemplates.labelsGeneral'), slot: 'labelsGeneral' },
   { label: $t('pdfTemplates.labelsSupplier'), slot: 'labelsSupplier' },
@@ -127,11 +139,11 @@ const uploadingLogo = ref(false)
 
 // Tabs
 const tabItems = computed(() => [
-  { label: $t('pdfTemplates.tabTemplate'), slot: 'template', icon: 'i-lucide-layout' },
-  { label: $t('pdfTemplates.tabStyle'), slot: 'style', icon: 'i-lucide-paintbrush' },
-  { label: $t('pdfTemplates.tabOptions'), slot: 'options', icon: 'i-lucide-settings' },
-  { label: $t('pdfTemplates.tabLogo'), slot: 'logo', icon: 'i-lucide-image' },
-  { label: $t('pdfTemplates.tabLabels'), slot: 'labels', icon: 'i-lucide-type' },
+  { label: $t('pdfTemplates.tabTemplate'), slot: 'template' },
+  { label: $t('pdfTemplates.tabStyle'), slot: 'style' },
+  { label: $t('pdfTemplates.tabOptions'), slot: 'options' },
+  { label: $t('pdfTemplates.tabLogo'), slot: 'logo' },
+  { label: $t('pdfTemplates.tabLabels'), slot: 'labels' },
 ])
 
 const fontOptions = [
@@ -151,22 +163,32 @@ const colorPresets = [
   '#dc2626', '#ea580c', '#059669', '#374151',
 ]
 
+const snapshot = ref('')
+const dirty = computed(() => snapshot.value !== '' && JSON.stringify(previewOverrides()) !== snapshot.value)
+
+function discard() {
+  if (config.value) applyConfig(config.value)
+}
+
+function applyConfig(cfg: PdfTemplateConfig) {
+  localSlug.value = cfg.templateSlug
+  localColor.value = cfg.primaryColor
+  localFont.value = cfg.fontFamily
+  localShowLogo.value = cfg.showLogo
+  localShowBankInfo.value = cfg.showBankInfo
+  localShowVatInRon.value = cfg.showVatInRon ?? true
+  localBankDisplaySection.value = cfg.bankDisplaySection ?? 'both'
+  localBankDisplayMode.value = cfg.bankDisplayMode ?? 'stacked'
+  localDefaultNotes.value = cfg.defaultNotes
+  localDefaultPaymentTerms.value = cfg.defaultPaymentTerms
+  localDefaultPaymentMethod.value = cfg.defaultPaymentMethod
+  localLabelOverrides.value = cfg.labelOverrides ? { ...cfg.labelOverrides } : {}
+  snapshot.value = JSON.stringify(previewOverrides())
+}
+
 // Initialize form from config
 watch(config, (cfg) => {
-  if (cfg) {
-    localSlug.value = cfg.templateSlug
-    localColor.value = cfg.primaryColor
-    localFont.value = cfg.fontFamily
-    localShowLogo.value = cfg.showLogo
-    localShowBankInfo.value = cfg.showBankInfo
-    localShowVatInRon.value = cfg.showVatInRon ?? true
-    localBankDisplaySection.value = cfg.bankDisplaySection ?? 'both'
-    localBankDisplayMode.value = cfg.bankDisplayMode ?? 'stacked'
-    localDefaultNotes.value = cfg.defaultNotes
-    localDefaultPaymentTerms.value = cfg.defaultPaymentTerms
-    localDefaultPaymentMethod.value = cfg.defaultPaymentMethod
-    localLabelOverrides.value = cfg.labelOverrides ? { ...cfg.labelOverrides } : {}
-  }
+  if (cfg) applyConfig(cfg)
 }, { immediate: true })
 
 // Collect all current overrides for preview
@@ -219,6 +241,7 @@ async function saveConfig() {
     labelOverrides: Object.keys(localLabelOverrides.value).length > 0 ? localLabelOverrides.value : null,
   })
   if (!store.error) {
+    snapshot.value = JSON.stringify(previewOverrides())
     toast.add({ title: $t('pdfTemplates.saveSuccess'), color: 'success' })
   } else {
     toast.add({ title: store.error, color: 'error' })
@@ -309,129 +332,90 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="flex flex-col gap-6">
-    <div class="flex items-center justify-between">
-      <div>
-        <h1 class="text-xl font-semibold text-gray-900 dark:text-white">
-          {{ $t('pdfTemplates.title') }}
-        </h1>
-        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          {{ $t('pdfTemplates.description') }}
-        </p>
-      </div>
-      <UButton
-        :label="$t('common.save')"
-        icon="i-lucide-save"
-        color="primary"
-        :loading="saving"
-        @click="saveConfig"
-      />
-    </div>
+  <div>
+    <SettingsPageHeader :description="$t('pdfTemplates.description')" />
 
-    <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
-      <!-- Left Column: Tabbed Settings -->
-      <UCard :ui="{ body: 'p-0 sm:p-0' }">
-        <UTabs :items="tabItems" class="w-full">
-          <!-- Template tab -->
+    <div class="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
+      <div class="min-w-0">
+        <UTabs :items="tabItems" variant="link" class="w-full" :ui="{ content: 'pt-5' }">
           <template #template>
-            <div class="p-4 sm:p-5">
-              <div class="grid grid-cols-2 gap-3">
-                <button
-                  v-for="tpl in templates"
-                  :key="tpl.slug"
-                  class="relative flex flex-col items-center gap-2 p-4 rounded-lg border-2 transition-all cursor-pointer hover:border-primary-300 dark:hover:border-primary-700"
-                  :class="localSlug === tpl.slug
-                    ? 'border-primary-500 bg-primary-50 dark:bg-primary-950/20'
-                    : 'border-gray-200 dark:border-gray-700'"
-                  @click="selectTemplate(tpl.slug)"
-                >
-                  <UIcon :name="getTemplateIcon(tpl.slug)" class="w-8 h-8" :class="localSlug === tpl.slug ? 'text-primary-500' : 'text-gray-400'" />
-                  <span class="font-medium text-sm" :class="localSlug === tpl.slug ? 'text-primary-700 dark:text-primary-300' : 'text-gray-700 dark:text-gray-300'">{{ tpl.name }}</span>
-                  <span class="text-xs text-gray-500 dark:text-gray-400 text-center leading-tight">{{ tpl.description }}</span>
-                  <div v-if="localSlug === tpl.slug" class="absolute top-2 right-2">
-                    <UIcon name="i-lucide-check-circle" class="w-5 h-5 text-primary-500" />
-                  </div>
-                </button>
-              </div>
+            <div class="grid grid-cols-2 gap-3">
+              <button
+                v-for="tpl in templates"
+                :key="tpl.slug"
+                type="button"
+                class="relative flex cursor-pointer flex-col items-center gap-2 rounded-lg border-2 bg-default p-4 transition-colors hover:border-primary/50"
+                :class="localSlug === tpl.slug ? 'border-primary bg-primary/5' : 'border-default'"
+                @click="selectTemplate(tpl.slug)"
+              >
+                <UIcon :name="getTemplateIcon(tpl.slug)" class="size-8" :class="localSlug === tpl.slug ? 'text-primary' : 'text-muted'" />
+                <span class="text-sm font-medium" :class="localSlug === tpl.slug ? 'text-primary' : 'text-highlighted'">{{ tpl.name }}</span>
+                <span class="text-center text-xs leading-tight text-muted">{{ tpl.description }}</span>
+                <UIcon v-if="localSlug === tpl.slug" name="i-lucide-check-circle" class="absolute right-2 top-2 size-5 text-primary" />
+              </button>
             </div>
           </template>
 
-          <!-- Style tab (color + font) -->
           <template #style>
-            <div class="p-4 sm:p-5 flex flex-col gap-5">
-              <!-- Color presets -->
+            <div class="flex flex-col gap-5">
               <div>
-                <label class="text-sm font-medium text-(--ui-text) mb-2 block">{{ $t('pdfTemplates.primaryColor') }}</label>
-                <div class="flex flex-wrap gap-2 mb-3">
+                <p class="mb-2 text-sm font-medium text-highlighted">{{ $t('pdfTemplates.primaryColor') }}</p>
+                <div class="mb-3 flex flex-wrap gap-2">
                   <button
                     v-for="color in colorPresets"
                     :key="color"
-                    class="w-8 h-8 rounded-full border-2 transition-all"
-                    :class="localColor === color ? 'border-gray-900 dark:border-white scale-110' : 'border-transparent'"
+                    type="button"
+                    :aria-label="color"
+                    class="size-8 rounded-full ring-offset-2 ring-offset-(--ui-bg) transition-all"
+                    :class="localColor === color ? 'ring-2 ring-primary' : 'ring-0'"
                     :style="{ backgroundColor: color }"
                     @click="selectColor(color)"
                   />
                 </div>
                 <UFormField :label="$t('pdfTemplates.customColor')">
-                  <div class="flex gap-2 items-center">
+                  <div class="flex items-center gap-2">
                     <input
                       type="color"
                       :value="localColor || '#2563eb'"
-                      class="w-10 h-10 rounded cursor-pointer border border-gray-300 dark:border-gray-600"
+                      class="h-9 w-12 cursor-pointer rounded border border-default bg-default"
                       @input="localColor = ($event.target as HTMLInputElement).value"
                     >
-                    <UInput
-                      v-model="localColor"
-                      placeholder="#2563eb"
-                      class="flex-1"
-                    />
+                    <UInput v-model="localColor" placeholder="#2563eb" class="flex-1 font-mono" />
                     <UButton
                       v-if="localColor"
                       icon="i-lucide-x"
                       variant="ghost"
+                      color="neutral"
                       size="xs"
+                      :aria-label="$t('common.delete')"
                       @click="localColor = null"
                     />
                   </div>
                 </UFormField>
               </div>
 
-              <!-- Font -->
               <UFormField :label="$t('pdfTemplates.fontFamily')">
-                <USelectMenu
-                  v-model="localFont"
-                  :items="fontOptions"
-                  value-key="value"
-                  class="w-full"
-                />
+                <USelectMenu v-model="localFont" :items="fontOptions" value-key="value" class="w-full" />
               </UFormField>
             </div>
           </template>
 
-          <!-- Options tab -->
           <template #options>
-            <div class="p-4 sm:p-5 flex flex-col gap-4">
-              <div class="flex items-center justify-between">
-                <span class="text-sm">{{ $t('pdfTemplates.showLogo') }}</span>
-                <USwitch v-model="localShowLogo" />
-              </div>
-
-              <USeparator />
-
-              <div class="flex items-center justify-between">
-                <span class="text-sm">{{ $t('pdfTemplates.showBankInfo') }}</span>
-                <USwitch v-model="localShowBankInfo" />
-              </div>
-
-              <USeparator />
-
-              <div class="flex items-start justify-between gap-3">
-                <div class="flex flex-col">
-                  <span class="text-sm">{{ $t('pdfTemplates.showVatInRon') }}</span>
-                  <span class="text-xs text-[var(--ui-text-muted)]">{{ $t('pdfTemplates.showVatInRonHint') }}</span>
-                </div>
-                <USwitch v-model="localShowVatInRon" />
-              </div>
+            <div class="flex flex-col gap-4">
+              <SettingsCard rows>
+                <SettingsRow :title="$t('pdfTemplates.showLogo')">
+                  <USwitch v-model="localShowLogo" />
+                </SettingsRow>
+                <SettingsRow :title="$t('pdfTemplates.showBankInfo')">
+                  <USwitch v-model="localShowBankInfo" />
+                </SettingsRow>
+                <SettingsRow :title="$t('pdfTemplates.showVatInRon')">
+                  <template #description>
+                    <p class="max-w-72 text-[13px] text-muted">{{ $t('pdfTemplates.showVatInRonHint') }}</p>
+                  </template>
+                  <USwitch v-model="localShowVatInRon" />
+                </SettingsRow>
+              </SettingsCard>
 
               <template v-if="localShowBankInfo">
                 <UFormField :label="$t('pdfTemplates.bankDisplaySection')">
@@ -448,20 +432,16 @@ onMounted(async () => {
                 </UFormField>
 
                 <UFormField :label="$t('pdfTemplates.bankDisplayMode')">
-                  <div class="flex gap-4">
-                    <label class="flex items-center gap-2 cursor-pointer">
-                      <input v-model="localBankDisplayMode" type="radio" value="stacked" class="accent-primary">
-                      <span class="text-sm">{{ $t('pdfTemplates.bankDisplayModeStacked') }}</span>
-                    </label>
-                    <label class="flex items-center gap-2 cursor-pointer">
-                      <input v-model="localBankDisplayMode" type="radio" value="inline" class="accent-primary">
-                      <span class="text-sm">{{ $t('pdfTemplates.bankDisplayModeInline') }}</span>
-                    </label>
-                  </div>
+                  <URadioGroup
+                    v-model="localBankDisplayMode"
+                    orientation="horizontal"
+                    :items="[
+                      { label: $t('pdfTemplates.bankDisplayModeStacked'), value: 'stacked' },
+                      { label: $t('pdfTemplates.bankDisplayModeInline'), value: 'inline' },
+                    ]"
+                  />
                 </UFormField>
               </template>
-
-              <USeparator />
 
               <UFormField :label="$t('pdfTemplates.defaultPaymentMethod')">
                 <USelectMenu
@@ -479,11 +459,11 @@ onMounted(async () => {
                 />
               </UFormField>
 
-              <div class="grid grid-cols-2 gap-4">
+              <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <UFormField :label="$t('pdfTemplates.defaultNotes')">
                   <UTextarea
-                    class="w-full"
                     v-model="localDefaultNotes"
+                    class="w-full"
                     :placeholder="$t('pdfTemplates.defaultNotesPlaceholder')"
                     :rows="2"
                   />
@@ -491,8 +471,8 @@ onMounted(async () => {
 
                 <UFormField :label="$t('pdfTemplates.defaultPaymentTerms')">
                   <UTextarea
-                    class="w-full"
                     v-model="localDefaultPaymentTerms"
+                    class="w-full"
                     :placeholder="$t('pdfTemplates.defaultPaymentTermsPlaceholder')"
                     :rows="2"
                   />
@@ -501,11 +481,10 @@ onMounted(async () => {
             </div>
           </template>
 
-          <!-- Logo tab -->
           <template #logo>
-            <div class="p-4 sm:p-5 flex flex-col gap-4">
+            <div class="flex flex-col gap-4">
               <div v-if="logoPreviewUrl" class="flex items-center gap-4">
-                <img :src="logoPreviewUrl" alt="Logo" class="max-h-16 max-w-40 object-contain border rounded p-1">
+                <img :src="logoPreviewUrl" :alt="$t('pdfTemplates.tabLogo')" class="max-h-16 max-w-40 rounded border border-default bg-elevated object-contain p-1">
                 <UButton
                   :label="$t('pdfTemplates.removeLogo')"
                   icon="i-lucide-trash-2"
@@ -517,9 +496,9 @@ onMounted(async () => {
               </div>
 
               <div class="flex items-center gap-3">
-                <label class="flex items-center gap-2 px-3 py-2 border border-dashed border-gray-300 dark:border-gray-600 rounded-lg cursor-pointer hover:border-primary-400 transition-colors">
-                  <UIcon name="i-lucide-upload" class="w-4 h-4 text-gray-500" />
-                  <span class="text-sm text-gray-600 dark:text-gray-400">{{ $t('pdfTemplates.chooseLogo') }}</span>
+                <label class="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-default px-3 py-2 transition-colors hover:border-primary">
+                  <UIcon name="i-lucide-upload" class="size-4 text-muted" />
+                  <span class="text-sm text-default">{{ $t('pdfTemplates.chooseLogo') }}</span>
                   <input
                     type="file"
                     accept="image/png,image/jpeg,image/svg+xml"
@@ -531,162 +510,77 @@ onMounted(async () => {
                   v-if="logoFile"
                   :label="$t('pdfTemplates.uploadLogo')"
                   icon="i-lucide-upload"
-                  color="primary"
                   size="sm"
                   :loading="uploadingLogo"
                   @click="uploadLogo"
                 />
               </div>
-              <p class="text-xs text-gray-400">{{ $t('pdfTemplates.logoHint') }}</p>
+              <p class="text-xs text-muted">{{ $t('pdfTemplates.logoHint') }}</p>
             </div>
           </template>
 
-          <!-- Labels tab -->
           <template #labels>
-            <div class="p-4 sm:p-5">
-              <UTabs :items="labelSubTabs" class="w-full" variant="link">
-                <template #labelsGeneral>
-                  <div class="flex flex-col gap-3 pt-3">
-                    <div
-                      v-for="def in generalLabels"
-                      :key="def.key"
-                      class="flex items-center gap-3"
-                    >
-                      <USwitch
-                        v-if="def.hideable"
-                        :model-value="getLabelOverride(def.key).visible !== false"
-                        size="xs"
-                        @update:model-value="setLabelVisible(def.key, $event)"
-                      />
-                      <div v-else class="w-9" />
-                      <UInput
-                        :model-value="getLabelOverride(def.key).text || ''"
-                        :placeholder="def.label"
-                        size="sm"
-                        class="flex-1"
-                        @update:model-value="setLabelText(def.key, $event)"
-                      />
-                    </div>
+            <UTabs :items="labelSubTabs" class="w-full" variant="link" :ui="{ list: 'overflow-x-auto', trigger: 'grow-0 shrink-0', label: 'whitespace-nowrap', content: 'pt-4' }">
+              <template v-for="group in labelGroups" :key="group.slot" #[group.slot]>
+                <SettingsCard rows>
+                  <div v-for="def in group.defs" :key="def.key" class="flex items-center gap-3 px-4 py-2.5">
+                    <USwitch
+                      v-if="def.hideable"
+                      :model-value="getLabelOverride(def.key).visible !== false"
+                      size="xs"
+                      @update:model-value="setLabelVisible(def.key, $event)"
+                    />
+                    <div v-else class="w-9 shrink-0" />
+                    <UInput
+                      :model-value="getLabelOverride(def.key).text || ''"
+                      :placeholder="def.label"
+                      size="sm"
+                      class="flex-1"
+                      :disabled="labelLocked(def.key)"
+                      @update:model-value="setLabelText(def.key, $event)"
+                    />
                   </div>
-                </template>
-
-                <template #labelsSupplier>
-                  <div class="flex flex-col gap-3 pt-3">
-                    <div
-                      v-for="def in supplierLabels"
-                      :key="def.key"
-                      class="flex items-center gap-3"
-                    >
-                      <USwitch
-                        v-if="def.hideable"
-                        :model-value="getLabelOverride(def.key).visible !== false"
-                        size="xs"
-                        @update:model-value="setLabelVisible(def.key, $event)"
-                      />
-                      <div v-else class="w-9" />
-                      <UInput
-                        :model-value="getLabelOverride(def.key).text || ''"
-                        :placeholder="def.label"
-                        size="sm"
-                        class="flex-1"
-                        :disabled="def.key.endsWith('_address') || def.key.endsWith('_county') || def.key.endsWith('_country')"
-                        @update:model-value="setLabelText(def.key, $event)"
-                      />
-                    </div>
-                  </div>
-                </template>
-
-                <template #labelsClient>
-                  <div class="flex flex-col gap-3 pt-3">
-                    <div
-                      v-for="def in clientLabels"
-                      :key="def.key"
-                      class="flex items-center gap-3"
-                    >
-                      <USwitch
-                        v-if="def.hideable"
-                        :model-value="getLabelOverride(def.key).visible !== false"
-                        size="xs"
-                        @update:model-value="setLabelVisible(def.key, $event)"
-                      />
-                      <div v-else class="w-9" />
-                      <UInput
-                        :model-value="getLabelOverride(def.key).text || ''"
-                        :placeholder="def.label"
-                        size="sm"
-                        class="flex-1"
-                        :disabled="def.key.endsWith('_address') || def.key.endsWith('_county') || def.key.endsWith('_country')"
-                        @update:model-value="setLabelText(def.key, $event)"
-                      />
-                    </div>
-                  </div>
-                </template>
-
-                <template #labelsTable>
-                  <div class="flex flex-col gap-3 pt-3">
-                    <div
-                      v-for="def in tableLabels"
-                      :key="def.key"
-                      class="flex items-center gap-3"
-                    >
-                      <USwitch
-                        v-if="def.hideable"
-                        :model-value="getLabelOverride(def.key).visible !== false"
-                        size="xs"
-                        @update:model-value="setLabelVisible(def.key, $event)"
-                      />
-                      <div v-else class="w-9" />
-                      <UInput
-                        :model-value="getLabelOverride(def.key).text || ''"
-                        :placeholder="def.label"
-                        size="sm"
-                        class="flex-1"
-                        @update:model-value="setLabelText(def.key, $event)"
-                      />
-                    </div>
-                  </div>
-                </template>
-              </UTabs>
-            </div>
+                </SettingsCard>
+              </template>
+            </UTabs>
           </template>
         </UTabs>
-      </UCard>
+      </div>
 
-      <!-- Right Column: Preview -->
-      <div class="flex flex-col gap-4">
-        <UCard class="sticky top-4">
-          <template #header>
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-2">
-                <UIcon name="i-lucide-eye" class="text-primary-500" />
-                <span class="font-medium">{{ $t('pdfTemplates.preview') }}</span>
-              </div>
-              <UButton
-                icon="i-lucide-refresh-cw"
-                variant="ghost"
-                size="xs"
-                :loading="previewLoading"
-                @click="requestPreview"
-              />
-            </div>
-          </template>
-
-          <div class="relative bg-gray-100 dark:bg-gray-800 rounded-lg overflow-hidden" style="aspect-ratio: 210/297;">
-            <div v-if="previewLoading" class="absolute inset-0 flex items-center justify-center">
-              <UIcon name="i-lucide-loader-2" class="w-8 h-8 text-gray-400 animate-spin" />
-            </div>
-            <iframe
-              v-else-if="store.previewHtml"
-              :srcdoc="store.previewHtml"
-              class="w-full h-full border-0"
-              sandbox="allow-same-origin"
-            />
-            <div v-else class="flex items-center justify-center h-full text-gray-400 text-sm">
-              {{ $t('pdfTemplates.noPreview') }}
-            </div>
+      <div class="rounded-lg border border-default bg-default p-4 xl:sticky xl:top-4">
+        <div class="mb-3 flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <UIcon name="i-lucide-eye" class="size-4 text-muted" />
+            <span class="text-sm font-semibold text-highlighted">{{ $t('pdfTemplates.preview') }}</span>
           </div>
-        </UCard>
+          <UButton
+            icon="i-lucide-refresh-cw"
+            variant="outline"
+            color="neutral"
+            size="xs"
+            :aria-label="$t('pdfTemplates.refreshPreview')"
+            :loading="previewLoading"
+            @click="requestPreview"
+          />
+        </div>
+
+        <div class="relative overflow-hidden rounded-lg border border-default bg-elevated" style="aspect-ratio: 210/297;">
+          <div v-if="previewLoading" class="absolute inset-0 flex items-center justify-center">
+            <UIcon name="i-lucide-loader-2" class="size-8 animate-spin text-muted" />
+          </div>
+          <iframe
+            v-else-if="store.previewHtml"
+            :srcdoc="store.previewHtml"
+            class="h-full w-full border-0"
+            sandbox="allow-same-origin"
+          />
+          <div v-else class="flex h-full items-center justify-center text-sm text-muted">
+            {{ $t('pdfTemplates.noPreview') }}
+          </div>
+        </div>
       </div>
     </div>
+
+    <SettingsSaveBar :dirty="dirty" :loading="saving" @save="saveConfig" @discard="discard" />
   </div>
 </template>

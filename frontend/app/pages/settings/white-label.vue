@@ -37,6 +37,25 @@ const domainVerified = ref(false)
 const dnsRecord = ref<DnsRecord | null>(null)
 const verifying = ref(false)
 
+const snapshot = ref('')
+const formState = () => JSON.stringify({
+  enabled: enabled.value,
+  appName: appName.value,
+  primaryColor: primaryColor.value,
+  removeBranding: removeBranding.value,
+  customDomain: customDomain.value,
+})
+const dirty = computed(() => !loading.value && entitled.value && formState() !== snapshot.value)
+
+function discard() {
+  const d = JSON.parse(snapshot.value)
+  enabled.value = d.enabled
+  appName.value = d.appName
+  primaryColor.value = d.primaryColor
+  removeBranding.value = d.removeBranding
+  customDomain.value = d.customDomain
+}
+
 async function load() {
   loading.value = true
   try {
@@ -51,6 +70,7 @@ async function load() {
     customDomain.value = d?.customDomain ?? ''
     domainVerified.value = d?.customDomainVerified ?? false
     dnsRecord.value = d?.dnsRecord ?? null
+    snapshot.value = formState()
     if (d?.logoUrl) await loadLogoPreview()
   }
   catch {
@@ -84,6 +104,7 @@ async function save() {
     })
     domainVerified.value = res.data?.customDomainVerified ?? false
     dnsRecord.value = res.data?.dnsRecord ?? null
+    snapshot.value = formState()
     await authStore.fetchUser()
     toast.add({ title: $t('whiteLabel.saved'), color: 'success' })
   }
@@ -168,113 +189,121 @@ onBeforeUnmount(() => {
 
 <template>
   <div>
-    <UPageCard
-      :title="$t('whiteLabel.title')"
-      :description="$t('whiteLabel.description')"
-      variant="naked"
-      orientation="horizontal"
-      class="mb-4"
-    />
+    <SettingsPageHeader :description="$t('whiteLabel.description')" />
 
-    <UPageCard v-if="!loading && !entitled" variant="subtle">
+    <SettingsCard v-if="!loading && !entitled">
       <div class="flex items-start gap-3">
-        <UIcon name="i-lucide-lock" class="size-5 text-(--ui-text-muted) mt-0.5" />
+        <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-elevated text-muted">
+          <UIcon name="i-lucide-lock" class="size-5" />
+        </span>
         <div>
-          <p class="font-medium">{{ $t('whiteLabel.businessOnly') }}</p>
-          <p class="text-sm text-(--ui-text-muted)">{{ $t('whiteLabel.businessOnlyHint') }}</p>
-          <UButton class="mt-3" :to="'/settings/billing'" :label="$t('whiteLabel.upgradeCta')" color="primary" />
+          <p class="text-sm font-semibold text-highlighted">{{ $t('whiteLabel.businessOnly') }}</p>
+          <p class="text-sm text-muted">{{ $t('whiteLabel.businessOnlyHint') }}</p>
+          <UButton class="mt-3" to="/settings/billing" :label="$t('whiteLabel.upgradeCta')" />
         </div>
       </div>
-    </UPageCard>
+    </SettingsCard>
 
-    <UPageCard v-else-if="!loading" variant="subtle">
-      <div class="space-y-6">
-        <UFormField :label="$t('whiteLabel.enabled')" :description="$t('whiteLabel.enabledHint')">
-          <USwitch v-model="enabled" />
-        </UFormField>
+    <template v-else-if="!loading">
+      <SettingsSection :title="$t('whiteLabel.sectionBranding')" :description="$t('whiteLabel.sectionBrandingHint')">
+        <SettingsCard rows>
+          <SettingsRow :title="$t('whiteLabel.enabled')" :description="$t('whiteLabel.enabledHint')">
+            <USwitch v-model="enabled" />
+          </SettingsRow>
+        </SettingsCard>
 
-        <UFormField :label="$t('whiteLabel.appName')" :description="$t('whiteLabel.appNameHint')">
-          <UInput v-model="appName" :placeholder="'Storno.ro'" maxlength="100" class="w-full sm:w-80" />
-        </UFormField>
+        <SettingsCard>
+          <UFormField :label="$t('whiteLabel.appName')" :description="$t('whiteLabel.appNameHint')">
+            <UInput v-model="appName" placeholder="Storno.ro" maxlength="100" size="xl" class="w-full" />
+          </UFormField>
 
-        <UFormField :label="$t('whiteLabel.primaryColor')" :description="$t('whiteLabel.primaryColorHint')">
-          <div class="flex items-center gap-3">
-            <input
-              type="color"
-              :value="primaryColor || '#2563eb'"
-              class="h-9 w-12 rounded cursor-pointer border border-(--ui-border)"
-              @input="primaryColor = ($event.target as HTMLInputElement).value"
-            >
-            <UInput v-model="primaryColor" placeholder="#2563eb" class="w-32 font-mono" />
-            <UButton
-              v-if="primaryColor"
-              variant="ghost"
-              color="neutral"
-              icon="i-lucide-x"
-              @click="primaryColor = null"
-            />
-          </div>
-        </UFormField>
-
-        <UFormField :label="$t('whiteLabel.logo')" :description="$t('whiteLabel.logoHint')">
-          <div class="flex items-center gap-4">
-            <img
-              v-if="logoObjectUrl"
-              :src="logoObjectUrl"
-              alt="logo"
-              class="h-12 w-auto rounded bg-(--ui-bg-elevated) p-1"
-            >
-            <label class="inline-flex">
-              <input type="file" accept="image/png,image/jpeg,image/svg+xml" class="hidden" @change="onLogoChange">
+          <UFormField :label="$t('whiteLabel.primaryColor')" :description="$t('whiteLabel.primaryColorHint')">
+            <div class="flex items-center gap-3">
+              <input
+                type="color"
+                :value="primaryColor || '#2563eb'"
+                class="h-9 w-12 cursor-pointer rounded border border-default bg-default"
+                @input="primaryColor = ($event.target as HTMLInputElement).value"
+              >
+              <UInput v-model="primaryColor" placeholder="#2563eb" class="w-32 font-mono" />
               <UButton
-                as="span"
-                :loading="uploadingLogo"
-                icon="i-lucide-upload"
+                v-if="primaryColor"
+                variant="ghost"
                 color="neutral"
-                :label="hasLogo ? $t('whiteLabel.replaceLogo') : $t('whiteLabel.uploadLogo')"
+                icon="i-lucide-x"
+                :aria-label="$t('common.delete')"
+                @click="primaryColor = null"
               />
-            </label>
-            <UButton
-              v-if="hasLogo"
-              variant="ghost"
-              color="error"
-              icon="i-lucide-trash-2"
-              :label="$t('common.delete')"
-              @click="removeLogo"
-            />
-          </div>
-        </UFormField>
+            </div>
+          </UFormField>
 
-        <UFormField :label="$t('whiteLabel.removeBranding')" :description="$t('whiteLabel.removeBrandingHint')">
-          <USwitch v-model="removeBranding" />
-        </UFormField>
+          <UFormField :label="$t('whiteLabel.logo')" :description="$t('whiteLabel.logoHint')">
+            <div class="flex flex-wrap items-center gap-4">
+              <img
+                v-if="logoObjectUrl"
+                :src="logoObjectUrl"
+                :alt="$t('whiteLabel.logo')"
+                class="h-12 w-auto rounded bg-elevated p-1"
+              >
+              <label class="inline-flex">
+                <input type="file" accept="image/png,image/jpeg,image/svg+xml" class="hidden" @change="onLogoChange">
+                <UButton
+                  as="span"
+                  :loading="uploadingLogo"
+                  icon="i-lucide-upload"
+                  color="neutral"
+                  variant="outline"
+                  :label="hasLogo ? $t('whiteLabel.replaceLogo') : $t('whiteLabel.uploadLogo')"
+                />
+              </label>
+              <UButton
+                v-if="hasLogo"
+                variant="ghost"
+                color="error"
+                icon="i-lucide-trash-2"
+                :label="$t('common.delete')"
+                @click="removeLogo"
+              />
+            </div>
+          </UFormField>
+        </SettingsCard>
+      </SettingsSection>
 
-        <UFormField :label="$t('whiteLabel.customDomain')" :description="$t('whiteLabel.customDomainHint')">
-          <div class="flex items-center gap-3">
-            <UInput v-model="customDomain" placeholder="facturi.example.com" class="w-full sm:w-80 font-mono" />
-            <UBadge v-if="customDomain && domainVerified" color="success" variant="subtle" :label="$t('whiteLabel.domainVerified')" />
-            <UBadge v-else-if="customDomain" color="warning" variant="subtle" :label="$t('whiteLabel.domainPending')" />
-          </div>
-        </UFormField>
+      <SettingsSection :title="$t('whiteLabel.sectionStorno')" :description="$t('whiteLabel.sectionStornoHint')">
+        <SettingsCard rows>
+          <SettingsRow :title="$t('whiteLabel.removeBranding')" :description="$t('whiteLabel.removeBrandingHint')">
+            <USwitch v-model="removeBranding" />
+          </SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
 
-        <div v-if="dnsRecord" class="rounded-lg border border-(--ui-border) bg-(--ui-bg-elevated) p-4 space-y-3">
-          <p class="text-sm text-(--ui-text-muted)">{{ $t('whiteLabel.dnsInstructions') }}</p>
-          <div class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm font-mono">
-            <span class="text-(--ui-text-muted)">Type</span><span>{{ dnsRecord.type }}</span>
-            <span class="text-(--ui-text-muted)">Name</span><span class="break-all">{{ dnsRecord.name }}</span>
-            <span class="text-(--ui-text-muted)">Value</span><span class="break-all">{{ dnsRecord.value }}</span>
-          </div>
-          <div class="flex gap-2">
-            <UButton size="sm" color="neutral" variant="subtle" icon="i-lucide-copy" :label="$t('common.copy')" @click="copyDns" />
-            <UButton size="sm" color="primary" :loading="verifying" icon="i-lucide-check" :label="$t('whiteLabel.verifyDomain')" @click="verifyDomain" />
-          </div>
-          <p class="text-xs text-(--ui-text-dimmed)">{{ $t('whiteLabel.dnsCnameNote') }}</p>
-        </div>
+      <SettingsSection :title="$t('whiteLabel.sectionDomain')" :description="$t('whiteLabel.sectionDomainHint')">
+        <SettingsCard>
+          <UFormField :label="$t('whiteLabel.customDomain')" :description="$t('whiteLabel.customDomainHint')">
+            <div class="flex flex-wrap items-center gap-3">
+              <UInput v-model="customDomain" placeholder="facturi.example.com" size="xl" class="w-full font-mono sm:w-80" />
+              <UBadge v-if="customDomain && domainVerified" color="success" variant="subtle" :label="$t('whiteLabel.domainVerified')" />
+              <UBadge v-else-if="customDomain" color="warning" variant="subtle" :label="$t('whiteLabel.domainPending')" />
+            </div>
+          </UFormField>
 
-        <div class="flex justify-end">
-          <UButton :loading="saving" :label="$t('common.save')" color="primary" @click="save" />
-        </div>
-      </div>
-    </UPageCard>
+          <div v-if="dnsRecord" class="space-y-3 rounded-lg border border-default bg-elevated p-4">
+            <p class="text-sm text-muted">{{ $t('whiteLabel.dnsInstructions') }}</p>
+            <div class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 font-mono text-sm">
+              <span class="text-muted">{{ $t('whiteLabel.dnsType') }}</span><span>{{ dnsRecord.type }}</span>
+              <span class="text-muted">{{ $t('whiteLabel.dnsName') }}</span><span class="break-all">{{ dnsRecord.name }}</span>
+              <span class="text-muted">{{ $t('whiteLabel.dnsValue') }}</span><span class="break-all">{{ dnsRecord.value }}</span>
+            </div>
+            <div class="flex gap-2">
+              <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-copy" :label="$t('common.copy')" @click="copyDns" />
+              <UButton size="sm" :loading="verifying" icon="i-lucide-check" :label="$t('whiteLabel.verifyDomain')" @click="verifyDomain" />
+            </div>
+            <p class="text-xs text-muted">{{ $t('whiteLabel.dnsCnameNote') }}</p>
+          </div>
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSaveBar :dirty="dirty" :loading="saving" @save="save" @discard="discard" />
+    </template>
   </div>
 </template>

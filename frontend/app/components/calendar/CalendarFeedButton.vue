@@ -11,7 +11,9 @@ const open = ref(false)
   </UButton>
   <UModal v-model:open="open" :title="$t('calendarFeed.title')" :description="$t('calendarFeed.description')">
     <template #body>
-      <CalendarFeedCard v-if="open" />
+      <SettingsCard v-if="open" rows>
+        <CalendarFeedCard />
+      </SettingsCard>
     </template>
   </UModal>
 </template>
