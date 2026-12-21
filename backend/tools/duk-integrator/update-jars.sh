@@ -8,15 +8,16 @@
 #
 # POSIX sh on purpose: runs unchanged in the Alpine build stage, in the
 # production container (called by `app:anaf:update-validators`) and on macOS.
-# Every URL comes from http://static.anaf.ro/static/10/Anaf/update5/versiuni.xml,
+# Every URL comes from https://static.anaf.ro/static/10/Anaf/update5/versiuni.xml,
 # the same manifest DUKIntegrator's own updater reads, so the jars are exactly
-# the ones ANAF's portal validates with.
+# the ones ANAF's portal validates with. The manifest lists its jars with http://
+# links; they are fetched over https so a build never runs an unauthenticated jar.
 
 set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 JARS_DIR="${DUK_JARS_DIR:-$SCRIPT_DIR}"
-VERSIUNI_URL="${DUK_VERSIUNI_URL:-http://static.anaf.ro/static/10/Anaf/update5/versiuni.xml}"
+VERSIUNI_URL="${DUK_VERSIUNI_URL:-https://static.anaf.ro/static/10/Anaf/update5/versiuni.xml}"
 # Forms Storno can generate or validate out of the box. Keep in sync with App\Enum\DeclarationType
 # plus the forms handled by the declaration assistant (C168, D177, D700).
 DEFAULT_TYPES="${DUK_TYPES:-D100 D101 D106 D112 D120 D130 D177 D180 D205 D208 D212 D300 D301 D311 D390 D392 D393 D394 D406 D700 C168}"
@@ -48,14 +49,18 @@ mv "$TMP_MANIFEST" "$MANIFEST"
 # flatten, then pull the URLs out of the <integrator> block and each form block.
 FLAT="$(tr -d '\r\n\t' < "$MANIFEST")"
 
+secure() {      # stdin: URLs, one per line ; static.anaf.ro serves the same files over TLS
+    sed 's|^http://static\.anaf\.ro/|https://static.anaf.ro/|'
+}
+
 core_urls() {
     echo "$FLAT" | sed -n 's|.*<integrator>\(.*\)</integrator>.*|\1|p' \
-        | grep -o 'http[^<]*\.jar' | sort -u
+        | grep -o 'http[^<]*\.jar' | secure | sort -u
 }
 
 form_urls() {   # $1 = form code
     echo "$FLAT" | sed -n "s|.*<$1>\(.*\)</$1>.*|\1|p" \
-        | grep -o '<[JP]URL>[^<]*' | sed 's/<[JP]URL>//'
+        | grep -o '<[JP]URL>[^<]*' | sed 's/<[JP]URL>//' | secure
 }
 
 all_forms() {
