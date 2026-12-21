@@ -7,6 +7,7 @@ use App\Entity\Company;
 use App\Entity\Supplier;
 use App\Service\Cache\CompanyStatsCache;
 use App\Service\ExchangeRateService;
+use App\Service\Insights\InsightsAggregator;
 use App\Service\Insights\PartyListSummaryService;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
@@ -83,9 +84,11 @@ class SupplierRepository extends ServiceEntityRepository
     /** Allowed sort keys → SQL ORDER BY fragments. The trailing id breaks ties so pages never overlap. */
     private const SORT_MAP = [
         'recent'         => 's.created_at DESC, s.id DESC',
-        'mostInvoiced'   => 'invoiceTotal DESC, s.created_at DESC, s.id DESC',
-        'mostInvoices'   => 'invoiceCount DESC, s.created_at DESC, s.id DESC',
-        'recentActivity' => 'lastInvoiceDate DESC, s.created_at DESC, s.id DESC',
+        // The three below order by the figures of the list row (PartyListSummaryService::rows):
+        // net and invoice count of the last 12 months, and the last invoice that counts.
+        'mostInvoiced'   => 'COALESCE(w.net, 0) DESC, s.created_at DESC, s.id DESC',
+        'mostInvoices'   => 'COALESCE(w.invoices, 0) DESC, s.created_at DESC, s.id DESC',
+        'recentActivity' => 'inv.last_eligible_date DESC, s.created_at DESC, s.id DESC',
         'name'           => 's.name ASC, s.id ASC',
         // Open balance in RON, for ordering only (PartyListSummaryService::openBalanceRonJoin).
         'openBalance'    => 'COALESCE(ob.open_ron, 0) DESC, s.name ASC, s.id ASC',
@@ -190,6 +193,7 @@ class SupplierRepository extends ServiceEntityRepository
             // Ordering by a statistic needs it for every supplier, so this path aggregates the
             // whole company. The result is cached until the company's next write.
             $cacheKey = 'suppliers.page|' . json_encode([$page, $limit, $extraParams, $hasInvoices, $sortKey, $defaultCurrency, $defaultRate, date('Y-m-d')]);
+            $eligibleSql = InsightsAggregator::eligibleSql();
             $rows = $this->statsCache->get($companyId, $cacheKey, fn () => $conn->fetchAllAssociative(
                 'SELECT ' . self::SUPPLIER_COLUMNS . ",
                     COALESCE(inv.invoice_count, 0) AS invoiceCount,
@@ -200,16 +204,18 @@ class SupplierRepository extends ServiceEntityRepository
                     SELECT sender_cif AS cif,
                            COUNT(*) AS invoice_count,
                            SUM($convertTotalSql) AS invoice_total,
-                           MAX(issue_date) AS last_invoice_date
-                    FROM invoice
+                           MAX(issue_date) AS last_invoice_date,
+                           MAX(CASE WHEN supplier_id IS NOT NULL AND $eligibleSql THEN issue_date END) AS last_eligible_date
+                    FROM invoice i
                     WHERE company_id = :companyId AND deleted_at IS NULL AND direction = 'incoming'
                     GROUP BY sender_cif
                 ) inv ON inv.cif = s.cif
+                LEFT JOIN (" . PartyListSummaryService::windowStatsSql(PartyListSummaryService::SUPPLIER) . ") w ON w.party_id = s.id
                 WHERE s.company_id = :companyId AND s.deleted_at IS NULL
                 $whereExtra
                 ORDER BY $orderBy
                 LIMIT :pageLimit OFFSET :pageOffset",
-                array_merge($statParams, ['pageLimit' => $limit, 'pageOffset' => $offset], $extraParams),
+                array_merge($statParams, PartyListSummaryService::windowStatsParams(), ['pageLimit' => $limit, 'pageOffset' => $offset], $extraParams),
                 $pageTypes,
             ), self::STATS_TTL);
         } else {

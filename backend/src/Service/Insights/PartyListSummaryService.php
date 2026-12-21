@@ -49,6 +49,28 @@ final class PartyListSummaryService
     }
 
     /**
+     * Net and invoice count of each partner over the twelve-month window, the figures rows() puts
+     * on a list row. For a join that orders the list by them. Needs :companyId and the
+     * parameters of windowStatsParams().
+     */
+    public static function windowStatsSql(string $type): string
+    {
+        return "SELECT party_id, SUM(net_ron) AS net, SUM(invoice_count) AS invoices
+                FROM party_month_stats
+                WHERE company_id = :companyId AND party_type = '" . ($type === self::SUPPLIER ? self::SUPPLIER : self::CLIENT) . "'
+                  AND month >= :windowFrom AND month <= :windowTo
+                GROUP BY party_id";
+    }
+
+    /** @return array{windowFrom: string, windowTo: string} */
+    public static function windowStatsParams(?\DateTimeImmutable $today = null): array
+    {
+        $today ??= new \DateTimeImmutable('today');
+
+        return ['windowFrom' => self::windowStart($today), 'windowTo' => $today->modify('first day of this month')->format('Y-m-d')];
+    }
+
+    /**
      * True for a partner with at least one open invoice, or one past its due date when $overdue.
      * Written as a scalar subquery with LIMIT 1 so it stays one index probe per partner on
      * (client_id|supplier_id, paid_at, due_date). Needs the :companyId parameter, and :today

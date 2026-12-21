@@ -270,6 +270,27 @@ class PartyListSummaryTest extends ApiTestCase
         $this->assertSame([], $this->names($this->list('/api/v1/clients', ['type' => 'individual'])));
     }
 
+    public function testStatisticSortsFollowTheFiguresOfTheRow(): void
+    {
+        // Small: two recent invoices, little money. Large: one recent invoice, more money.
+        $small = $this->client('Small');
+        $this->invoice($small, $this->today()->modify('-20 days'), '100.00', 30);
+        $this->invoice($small, $this->today()->modify('-10 days'), '100.00', 30);
+        $large = $this->client('Large');
+        $this->invoice($large, $this->today()->modify('-30 days'), '5000.00', 30);
+        // Draft: the biggest and newest invoice, which the row does not count.
+        $draft = $this->client('Draft');
+        $this->invoice($draft, $this->today()->modify('-1 day'), '90000.00', 30, null, 'RON', DocumentStatus::DRAFT);
+        // Old: a lot of money, all of it before the twelve-month window.
+        $old = $this->client('Old');
+        $this->invoice($old, $this->today()->modify('-3 years'), '70000.00', 30);
+
+        $top = fn (string $sort, int $n): array => array_slice($this->names($this->list('/api/v1/clients', ['sort' => $sort])), 0, $n);
+        $this->assertSame(['Large', 'Small'], $top('mostInvoiced', 2));
+        $this->assertSame(['Small', 'Large'], $top('mostInvoices', 2));
+        $this->assertSame(['Small', 'Large', 'Old'], $top('recentActivity', 3));
+    }
+
     public function testWithoutSummaryTheResponseKeepsItsShape(): void
     {
         $this->client('Plain');
