@@ -346,8 +346,14 @@ async function poll() {
   catch {
     // A missed poll is retried on the next tick; the countdown keeps the person informed meanwhile.
   }
-  if (isOpenState.value && open.value) schedulePoll()
-  else stopPolling()
+  if (isOpenState.value && open.value) {
+    schedulePoll()
+    return
+  }
+  stopPolling()
+  // A failed attempt may have locked the computer: the selector and the page must show it
+  // before the person types the PIN for a request the server would refuse.
+  if (current.value?.state === 'failed') store.fetchAgents()
 }
 
 function stopPolling() {
