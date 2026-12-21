@@ -29,6 +29,13 @@ class CompanyReadOnlySubscriber implements EventSubscriberInterface
      */
     private const EXEMPT_PATH_PATTERN = '#^/api/v1/companies/[^/]+/(restore|set-active)$#';
 
+    /**
+     * Notifications belong to the user, not to a company. Marking them read must
+     * keep working when the selected company is read-only, otherwise the feed and
+     * the iOS icon badge stay stuck on unread items.
+     */
+    private const USER_SCOPED_PATH_PATTERN = '#^/api/v1/notifications(/|$)#';
+
     public function __construct(
         private readonly OrganizationContext $organizationContext,
     ) {}
@@ -57,7 +64,7 @@ class CompanyReadOnlySubscriber implements EventSubscriberInterface
             return;
         }
 
-        if (preg_match(self::EXEMPT_PATH_PATTERN, $path) === 1) {
+        if (preg_match(self::EXEMPT_PATH_PATTERN, $path) === 1 || preg_match(self::USER_SCOPED_PATH_PATTERN, $path) === 1) {
             return;
         }
 
