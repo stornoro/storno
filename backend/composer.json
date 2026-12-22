@@ -25,7 +25,7 @@
         "league/commonmark": "^2.8",
         "league/flysystem-aws-s3-v3": "^3.0",
         "league/flysystem-bundle": "^3.0",
-        "league/oauth2-google": "^4.0",
+        "league/oauth2-google": "^5.0",
         "lexik/jwt-authentication-bundle": "^2.20",
         "nelmio/cors-bundle": "^2.4",
         "phpdocumentor/reflection-docblock": "^5.3",
