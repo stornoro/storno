@@ -14,16 +14,11 @@ use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\Attribute\Route;
+use App\Util\EuCountry;
 
 #[Route('/api/v1/invoice-defaults')]
 class InvoiceDefaultsController extends AbstractController
 {
-    private const EU_COUNTRY_CODES = [
-        'AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'EL', 'ES',
-        'FI', 'FR', 'HR', 'HU', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT',
-        'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK',
-    ];
-
     public function __construct(
         private readonly OrganizationContext $organizationContext,
         private readonly ExchangeRateService $exchangeRateService,
@@ -102,7 +97,7 @@ class InvoiceDefaultsController extends AbstractController
                 } elseif (
                     $client
                     && $client->getCountry() !== 'RO'
-                    && !in_array($client->getCountry(), self::EU_COUNTRY_CODES, true)
+                    && !EuCountry::isMember($client->getCountry())
                 ) {
                     // Non-EU client: flag set, default override applied after fallback block
                     $exportApplicable = true;
@@ -110,7 +105,7 @@ class InvoiceDefaultsController extends AbstractController
                     $client
                     && $company->isOss()
                     && $client->getCountry() !== 'RO'
-                    && in_array($client->getCountry(), self::EU_COUNTRY_CODES, true)
+                    && EuCountry::isMember($client->getCountry())
                     && $client->isViesValid() !== true
                 ) {
                     // OSS: destination country's VAT rates

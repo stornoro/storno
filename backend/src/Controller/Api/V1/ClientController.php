@@ -32,6 +32,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Uid\Uuid;
+use App\Util\EuCountry;
 
 #[Route('/api/v1/clients')]
 class ClientController extends AbstractController
@@ -891,7 +892,7 @@ class ClientController extends AbstractController
 
         // If client has EU country + CUI + isVatPayer, build vatCode from country + CUI
         $country = $client->getCountry();
-        if ($country && $country !== 'RO' && in_array($country, self::EU_COUNTRY_CODES, true) && $client->isVatPayer()) {
+        if ($country && $country !== 'RO' && EuCountry::isMember($country) && $client->isVatPayer()) {
             $viesCountry = $country === 'GR' ? 'EL' : $country;
             $fullVat = $viesCountry . $cui;
             $client->setVatCode($fullVat);
@@ -904,7 +905,7 @@ class ClientController extends AbstractController
         $country = $client->getCountry();
 
         // Only validate foreign EU clients with a VAT code
-        if (!in_array($country, self::EU_COUNTRY_CODES, true) || $country === 'RO' || empty($client->getVatCode())) {
+        if (!EuCountry::isMember($country) || $country === 'RO' || empty($client->getVatCode())) {
             $client->setViesValid(null);
             $client->setViesValidatedAt(null);
             $client->setViesName(null);

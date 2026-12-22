@@ -15,6 +15,7 @@ use App\Service\EuVatRateService;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Uid\Uuid;
+use App\Util\EuCountry;
 
 /**
  * Generates Storno.ro invoices for subscription payments (SaaS only).
@@ -25,12 +26,6 @@ use Symfony\Component\Uid\Uuid;
  */
 class BillingInvoiceService
 {
-    private const EU_COUNTRY_CODES = [
-        'AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'EL', 'ES',
-        'FI', 'FR', 'HR', 'HU', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT',
-        'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK',
-    ];
-
     private ?Company $billingCompany = null;
     private bool $resolved = false;
 
@@ -258,7 +253,7 @@ class BillingInvoiceService
             return [$domesticRate, $domesticCode];
         }
 
-        $buyerIsEu = in_array($buyerCountry, self::EU_COUNTRY_CODES, true);
+        $buyerIsEu = EuCountry::isMember($buyerCountry);
 
         // 5. Non-EU buyer → export exempt
         if (!$buyerIsEu) {

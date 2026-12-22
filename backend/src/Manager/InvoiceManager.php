@@ -38,16 +38,11 @@ use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Uid\Uuid;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
+use App\Util\EuCountry;
 
 class InvoiceManager
 {
     use DocumentCalculationTrait;
-
-    private const EU_COUNTRY_CODES = [
-        'AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'EL', 'ES',
-        'FI', 'FR', 'HR', 'HU', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT',
-        'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK',
-    ];
 
     public function __construct(
         private readonly InvoiceRepository $invoiceRepository,
@@ -1137,7 +1132,7 @@ class InvoiceManager
         if (
             $company->isOss()
             && $client->getCountry() !== 'RO'
-            && in_array($client->getCountry(), self::EU_COUNTRY_CODES, true)
+            && EuCountry::isMember($client->getCountry())
             && $client->isViesValid() !== true
         ) {
             $allRates = $this->euVatRateService->getAllRates($client->getCountry());
@@ -1162,7 +1157,7 @@ class InvoiceManager
         }
 
         // Non-EU clients: set VAT rate to 0% and category to Z (zero rate)
-        if ($client->getCountry() !== 'RO' && !in_array($client->getCountry(), self::EU_COUNTRY_CODES, true)) {
+        if ($client->getCountry() !== 'RO' && !EuCountry::isMember($client->getCountry())) {
             foreach ($invoice->getLines() as $line) {
                 $line->setVatRate('0.00');
                 $line->setVatCategoryCode('Z');

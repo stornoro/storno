@@ -9,6 +9,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
+use App\Util\EuCountry;
 
 #[AsCommand(
     name: 'app:vies-validate-clients',
@@ -115,7 +116,7 @@ class ViesValidateClientsCommand extends Command
             }
 
             // 3. Try CUI + country (e.g. cui="274281064", country="DE")
-            if (!$checkCountry && $country && $cui && in_array($country, self::EU_PREFIXES, true)) {
+            if (!$checkCountry && $country && $cui && EuCountry::isMember($country)) {
                 $checkCountry = $country;
                 $checkVatNum = $cui;
             }

@@ -140,6 +140,24 @@ class SagaXmlExportServiceTest extends TestCase
         $this->assertStringContainsString('<FacturaTip>X</FacturaTip>', $xml);
     }
 
+    public function testAStornoOfAnOssInvoiceKeepsTheSpecialRegimeType(): void
+    {
+        $storno = $this->makeOssInvoice('DE', '-38.19');
+        $storno->setInvoiceTypeCode('381');
+        $xml = $this->service->generateInvoicesXml([$storno], $this->makeCompany());
+
+        $this->assertStringContainsString('<FacturaTip>X</FacturaTip>', $xml);
+    }
+
+    public function testAGreekBuyerIsOssUnderEitherCountryCode(): void
+    {
+        // GR is the ISO code a client stores, EL the prefix of a Greek VAT number
+        foreach (['GR', 'EL'] as $country) {
+            $xml = $this->service->generateInvoicesXml([$this->makeOssInvoice($country, '9.12')], $this->makeCompany());
+            $this->assertStringContainsString('<FacturaTip>X</FacturaTip>', $xml, $country);
+        }
+    }
+
     public function testAnInvoiceWithoutVatIsNotOss(): void
     {
         // no VAT: an exemption or a non-taxable operation, whatever the buyer's country

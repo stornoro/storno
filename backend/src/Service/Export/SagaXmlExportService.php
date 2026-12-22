@@ -8,15 +8,10 @@ use App\Entity\Invoice;
 use App\Entity\Payment;
 use App\Entity\Product;
 use App\Entity\Supplier;
+use App\Util\EuCountry;
 
 class SagaXmlExportService
 {
-    private const EU_COUNTRY_CODES = [
-        'AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'EL', 'ES',
-        'FI', 'FR', 'HR', 'HU', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT',
-        'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK',
-    ];
-
     public function __construct(
         private readonly \App\Service\ExchangeRateService $exchangeRateService,
     ) {}
@@ -551,6 +546,7 @@ class SagaXmlExportService
      * OSS: the company is registered for it and sells to a buyer of another member state who has no
      * valid VAT number, at the VAT rate of that state. An invoice carrying no VAT is an exemption,
      * an export or a non-taxable operation — not OSS, and it keeps the regular document type.
+     * A storno carries negative VAT and stays in the regime of the invoice it reverses.
      */
     private function isOss(Invoice $invoice): bool
     {
@@ -563,9 +559,9 @@ class SagaXmlExportService
             && $company->isOss()
             && $country !== null
             && $country !== 'RO'
-            && in_array($country, self::EU_COUNTRY_CODES, true)
+            && EuCountry::isMember($country)
             && $client?->isViesValid() !== true
-            && bccomp($invoice->getVatTotal(), '0', 2) > 0;
+            && bccomp($invoice->getVatTotal(), '0', 2) !== 0;
     }
 
     /**
