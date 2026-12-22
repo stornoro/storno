@@ -255,7 +255,10 @@
               {{ $t('share.openPdf') }}
             </UButton>
           </div>
-          <iframe :src="pdfUrl" :title="$t('share.viewPdf')" class="block h-[60vh] w-full border-0 lg:h-[calc(100vh-11rem)] lg:min-h-160" />
+          <iframe v-if="frameSrc" :src="frameSrc" :title="$t('share.viewPdf')" class="block h-[60vh] w-full border-0 lg:h-[calc(100vh-11rem)] lg:min-h-160" />
+          <div v-else class="flex h-[60vh] items-center justify-center lg:h-[calc(100vh-11rem)] lg:min-h-160">
+            <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-muted" />
+          </div>
         </section>
       </main>
 
@@ -303,6 +306,26 @@ const apiBase = useApiBase()
 const fetchFn = useRequestFetch()
 const pdfUrl = computed(() => `${apiBase}/v1/share/${token.value}/pdf`)
 const xmlUrl = computed(() => `${apiBase}/v1/share/${token.value}/xml`)
+
+// The API answers with X-Frame-Options, so a frame pointed at it stays empty when the app is on
+// another origin. The file is fetched and shown from a blob URL instead.
+const frameSrc = ref('')
+
+async function loadPdf() {
+  try {
+    const res = await fetch(pdfUrl.value)
+    if (!res.ok) throw new Error(String(res.status))
+    const file = new Blob([await res.arrayBuffer()], { type: 'application/pdf' })
+    frameSrc.value = URL.createObjectURL(file)
+  }
+  catch {
+    frameSrc.value = pdfUrl.value
+  }
+}
+
+onBeforeUnmount(() => {
+  if (frameSrc.value.startsWith('blob:')) URL.revokeObjectURL(frameSrc.value)
+})
 
 const paymentLoading = ref(false)
 const paymentError = ref(false)
@@ -407,6 +430,7 @@ async function fetchInvoice() {
 onMounted(async () => {
   try {
     invoice.value = await fetchInvoice()
+    if (invoice.value.hasPdf) loadPdf()
 
     // Back from Stripe: the webhook records the payment a moment later, so poll until the
     // amount due changes or the attempts run out.
