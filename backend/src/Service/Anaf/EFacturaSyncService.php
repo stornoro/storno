@@ -122,12 +122,23 @@ class EFacturaSyncService
         $token = $this->tokenResolver->resolve($company);
         if (!$token) {
             $result->addError('No valid ANAF token found for company ' . $company->getName());
-            $this->notifySyncErrors($company, $result->getErrors());
+            // The scheduler comes back here every 30 minutes. The users are told once, then
+            // nothing more until a token works again.
+            if ($company->getAnafTokenMissingNotifiedAt() === null) {
+                $this->notifyTokenMissing($company);
+                $company->setAnafTokenMissingNotifiedAt(new \DateTimeImmutable());
+                $this->entityManager->flush();
+            }
             $this->centrifugo->publish($channel, [
                 'type' => 'sync.error',
                 'errors' => $result->getErrors(),
             ]);
             return $result;
+        }
+
+        if ($company->getAnafTokenMissingNotifiedAt() !== null) {
+            $company->setAnafTokenMissingNotifiedAt(null);
+            $this->entityManager->flush();
         }
 
         $days = $daysOverride ?? $this->calculateDaysBack($company);
@@ -1525,6 +1536,44 @@ class EFacturaSyncService
     private function stripUrls(string $text): string
     {
         return trim(preg_replace('/https?:\/\/[^\s"<>\)]+/', '', $text));
+    }
+
+    private function notifyTokenMissing(Company $company): void
+    {
+        try {
+            $companyId = $company->getId()->toRfc4122();
+            $companyName = $company->getName() ?? '—';
+
+            $this->webhookDispatcher->dispatchForCompany($company, 'sync.error', [
+                'errors' => ['No valid ANAF token found for company ' . $companyName],
+                'companyId' => $companyId,
+            ]);
+
+            foreach ($this->membershipRepository->findActiveUsersByCompany($company) as $user) {
+                $locale = $user->getLocale() ?? 'ro';
+                $params = $this->prefixParams(['company' => $companyName]);
+
+                $this->notificationService->createNotification(
+                    $user,
+                    'token.missing',
+                    $this->translator->trans(MessageKey::TITLE_TOKEN_MISSING, $params, 'notifications', $locale),
+                    $this->translator->trans(MessageKey::MSG_TOKEN_MISSING, $params, 'notifications', $locale),
+                    [
+                        'companyId' => $companyId,
+                        'companyName' => $companyName,
+                        'titleKey' => MessageKey::TITLE_TOKEN_MISSING,
+                        'titleParams' => ['company' => $companyName],
+                        'messageKey' => MessageKey::MSG_TOKEN_MISSING,
+                        'messageParams' => ['company' => $companyName],
+                    ],
+                );
+            }
+        } catch (\Throwable $e) {
+            $this->logger->error('Failed to send missing token notification', [
+                'company' => $company->getName(),
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     private function notifySyncErrors(Company $company, array $errors): void

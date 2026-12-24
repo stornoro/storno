@@ -78,7 +78,7 @@ const categories = [
   {
     key: 'tokens',
     label: $t('notificationPreferences.categories.tokens'),
-    events: ['token.expiring_soon', 'token.refresh_failed'],
+    events: ['token.expiring_soon', 'token.refresh_failed', 'token.missing'],
   },
   {
     key: 'fiscal',

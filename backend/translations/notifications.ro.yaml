@@ -25,6 +25,9 @@ notification:
   token_refresh_failed:
     title: '%token% — eroare reinnoire token ANAF'
     message: 'Tokenul ANAF (%token%) nu a putut fi reinnoit automat. Re-autorizeaza manual.'
+  token_missing:
+    title: '%company% — fara token ANAF'
+    message: 'Sincronizarea e-Factura este oprita pentru %company%: firma nu are un token ANAF valid. Autorizeaza din nou accesul in SPV ca sa reporneasca.'
   anaf_deadline:
     title: '%company%'
     message: 'Trimite factura %number% la ANAF pana maine. Emisa pe %date%.'

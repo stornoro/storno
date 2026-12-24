@@ -38,6 +38,7 @@ function channelIcon(notification: BackendNotification): string {
     'invoice.due_soon': 'i-lucide-calendar-clock',
     'token.expiring_soon': 'i-lucide-clock',
     'token.refresh_failed': 'i-lucide-key-round',
+    'token.missing': 'i-lucide-key-round',
     'payment.received': 'i-lucide-banknote',
     'proforma.expiring_soon': 'i-lucide-clock',
     'proforma.expired': 'i-lucide-calendar-x',
@@ -56,7 +57,7 @@ function channelIcon(notification: BackendNotification): string {
 
 function iconColor(notification: BackendNotification): string {
   if (notification.isRead) return 'text-(--ui-text-muted)'
-  const errorTypes = ['sync.error', 'invoice.rejected', 'token.refresh_failed', 'spv.unpaid_balance', 'declaration.rejected', 'declaration.retry_exhausted']
+  const errorTypes = ['sync.error', 'invoice.rejected', 'token.refresh_failed', 'token.missing', 'spv.unpaid_balance', 'declaration.rejected', 'declaration.retry_exhausted']
   const warnTypes = ['invoice.overdue', 'invoice.due_today', 'invoice.due_soon', 'token.expiring_soon', 'proforma.expiring_soon', 'proforma.expired', 'fiscal.deadline', 'declaration.payment_due', 'partner.status_changed', 'expiry.due']
   const successTypes = ['invoice.validated', 'payment.received', 'efactura.new_documents', 'sync.completed', 'declaration.accepted']
   if (errorTypes.includes(notification.type)) return 'text-error'
@@ -110,7 +111,7 @@ function notificationLink(n: BackendNotification): string | null {
     return documentId ? `/spv?document=${documentId}` : '/spv'
   }
   if (n.type === 'sync.error' || n.type === 'sync.completed') return '/efactura'
-  if (n.type === 'token.expiring_soon' || n.type === 'token.refresh_failed') return '/efactura'
+  if (n.type === 'token.expiring_soon' || n.type === 'token.refresh_failed' || n.type === 'token.missing') return '/efactura'
   if (n.type === 'fiscal.deadline') return '/fiscal-calendar'
   if (n.type === 'declaration.draft_ready' || n.type === 'declaration.payment_due') {
     const declarationId = n.data?.declarationId as string | undefined

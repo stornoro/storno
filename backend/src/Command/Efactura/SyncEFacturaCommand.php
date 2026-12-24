@@ -209,7 +209,7 @@ class SyncEFacturaCommand extends Command
      * Why a company is not synced on this run, or null when it is due. A company is due when its
      * organization's plan allows auto-sync, the plan's interval has elapsed since the last
      * successful sync and SPV access was not denied. A company without a token is still
-     * dispatched: the sync service reports the missing token to its users.
+     * dispatched: the sync service reports the missing token to its users, once.
      *
      * @param array<string, bool> $orgHasToken per-batch cache of "organization has a shared token"
      */

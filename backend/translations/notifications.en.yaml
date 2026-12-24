@@ -25,6 +25,9 @@ notification:
   token_refresh_failed:
     title: '%token% — ANAF token renewal failed'
     message: 'The ANAF token (%token%) could not be renewed automatically. Please re-authorize manually.'
+  token_missing:
+    title: '%company% — no ANAF token'
+    message: 'e-Factura sync is stopped for %company%: the company has no valid ANAF token. Authorize SPV access again to restart it.'
   anaf_deadline:
     title: '%company% — ANAF deadline expires tomorrow'
     message: 'Submit invoice %number% to ANAF by tomorrow. Issued on %date%.'

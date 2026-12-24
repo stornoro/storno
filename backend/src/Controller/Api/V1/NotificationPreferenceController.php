@@ -31,6 +31,7 @@ class NotificationPreferenceController extends AbstractController
         'spv.unpaid_balance',
         'token.expiring_soon',
         'token.refresh_failed',
+        'token.missing',
         'fiscal.deadline',
         'declaration.draft_ready',
         'declaration.payment_due',

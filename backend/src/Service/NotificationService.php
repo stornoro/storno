@@ -21,6 +21,7 @@ class NotificationService
         'partner.status_changed',
         'expiry.due',
         'token.expiring_soon',
+        'token.missing',
         'export_ready',
         'payment.received',
         'report.monthly_summary',

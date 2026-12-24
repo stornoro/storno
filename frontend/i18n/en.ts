@@ -5190,6 +5190,7 @@ export default defineI18nLocale(async () => {
     type: 'Type',
     file: 'File',
     size: 'Size',
+        missing: 'Company left without an ANAF token (sent once)',
   },
 
   importExport: {
@@ -7550,3 +7551,5 @@ export default defineI18nLocale(async () => {
   },
 }
 })
+    'notification.token_missing.title': '{company} — no ANAF token',
+    'notification.token_missing.message': 'e-Factura sync is stopped for {company}: the company has no valid ANAF token. Authorize SPV access again to restart it.',

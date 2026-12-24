@@ -434,6 +434,14 @@ class SendExternalNotificationHandler
                 "\u{1F517} {$frontendUrl}/efactura",
             ]),
 
+            'token.missing' => implode("\n", [
+                "\u{1F512} *Fara token ANAF*",
+                '',
+                $message,
+                '',
+                "\u{1F517} {$frontendUrl}/efactura",
+            ]),
+
             'spv.document_received' => implode("\n", array_filter([
                 "\u{1F6A8} *" . ($data['messageType'] ?? 'Document SPV') . "*",
                 '',
@@ -584,6 +592,8 @@ class SendExternalNotificationHandler
             'token.expiring_soon' => "Token ANAF expira curand. {$message}",
 
             'token.refresh_failed' => "Eroare reinnoire token ANAF. {$message}",
+
+            'token.missing' => $message,
 
             'backup_ready' => trim(implode(' | ', array_filter([
                 'Backup disponibil',

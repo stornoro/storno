@@ -5189,6 +5189,7 @@ export default defineI18nLocale(async () => {
       type: 'Tip',
       file: 'Fisier',
       size: 'Dimensiune',
+          missing: 'Firma a ramas fara token ANAF (o singura data)',
     },
 
     importExport: {
@@ -7551,3 +7552,5 @@ export default defineI18nLocale(async () => {
   },
   }
 })
+    'notification.token_missing.title': '{company} — fără token ANAF',
+    'notification.token_missing.message': 'Sincronizarea e-Factura este oprită pentru {company}: firma nu are un token ANAF valid. Autorizează din nou accesul în SPV ca să repornească.',

@@ -11,6 +11,7 @@ final class MessageKey
     const TITLE_TOKEN_EXPIRING = 'notification.token_expiring.title';
     const TITLE_TOKEN_EXPIRING_NO_REFRESH = 'notification.token_expiring_no_refresh.title';
     const TITLE_TOKEN_REFRESH_FAILED = 'notification.token_refresh_failed.title';
+    const TITLE_TOKEN_MISSING = 'notification.token_missing.title';
     const TITLE_EXPORT_READY = 'notification.export_ready.title';
     const TITLE_BACKUP_READY = 'notification.backup_ready.title';
     const TITLE_RESTORE_COMPLETED = 'notification.restore_completed.title';
@@ -31,6 +32,7 @@ final class MessageKey
     const MSG_TOKEN_EXPIRING = 'notification.token_expiring.message';
     const MSG_TOKEN_EXPIRING_NO_REFRESH = 'notification.token_expiring_no_refresh.message';
     const MSG_TOKEN_REFRESH_FAILED = 'notification.token_refresh_failed.message';
+    const MSG_TOKEN_MISSING = 'notification.token_missing.message';
     const MSG_EXPORT_READY = 'notification.export_ready.message';
     const MSG_BACKUP_READY = 'notification.backup_ready.message';
     const MSG_RESTORE_COMPLETED = 'notification.restore_completed.message';

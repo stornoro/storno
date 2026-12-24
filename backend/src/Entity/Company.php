@@ -214,6 +214,13 @@ class Company
     #[Groups(['company'])]
     private ?\DateTimeImmutable $spvAccessErrorAt = null;
 
+    /**
+     * Set when the users of the company were told that it has no usable ANAF token. The notice
+     * goes out once, then the scheduled sync stays quiet until a token works again.
+     */
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $anafTokenMissingNotifiedAt = null;
+
     /** Last successful SPV inbox sync (listaMesaje archived), whichever channel ran it: web app or agent monitor. */
     #[ORM\Column(nullable: true)]
     #[Groups(['company'])]
@@ -813,6 +820,18 @@ class Company
     {
         $this->spvAccessError = null;
         $this->spvAccessErrorAt = null;
+
+        return $this;
+    }
+
+    public function getAnafTokenMissingNotifiedAt(): ?\DateTimeImmutable
+    {
+        return $this->anafTokenMissingNotifiedAt;
+    }
+
+    public function setAnafTokenMissingNotifiedAt(?\DateTimeImmutable $at): static
+    {
+        $this->anafTokenMissingNotifiedAt = $at;
 
         return $this;
     }
