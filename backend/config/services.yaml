@@ -11,6 +11,7 @@ parameters:
     app.column_secret_key: '%env(default::STORAGE_ENCRYPTION_KEY)%'
     env(INVOICE_SEARCH_INDEXED_FROM): '20000'   # companies with at least this many invoices are searched through indexes; 0 = always
     env(GOOGLE_PLAY_SERVICE_ACCOUNT_JSON): ''   # path to a Play Console service-account key; empty = read the public listing
+    env(API_USAGE_TRACKING): '1'   # hourly request counters for the admin API usage page; 0 = stop counting
     env(PDFTOTEXT_BIN): ''   # optional path to poppler's pdftotext; auto-detected on PATH when empty
     env(AWS_ACCESS_KEY_ID): ''
     env(PUSH_RELAY_URL): ''      # push relay, tried before direct FCM; the SaaS has no Firebase key of its own and sends through the relay too. With this and FIREBASE_CREDENTIALS both empty, every push is recorded as not_configured

@@ -161,6 +161,7 @@ const links = computed(() => {
     children: [
       { label: $t('admin.title'), to: '/admin', exact: true, onSelect: close },
       { label: $t('admin.health.title'), to: '/admin/health', onSelect: close },
+      { label: $t('admin.apiUsage.title'), to: '/admin/api-usage', onSelect: close },
       { label: $t('admin.users'), to: '/admin/users', onSelect: close },
       { label: $t('admin.activity.title'), to: '/admin/activity', onSelect: close },
       { label: $t('admin.organizations'), to: '/admin/organizations', onSelect: close },

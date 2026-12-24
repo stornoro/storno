@@ -84,6 +84,8 @@ class AppScheduleProvider implements ScheduleProviderInterface
             // app:logs:purge (retention for webhook deliveries, telemetry, login history, lifecycle
             // email logs) is not scheduled: it deletes rows for good, so it runs only once the
             // retention periods are agreed. Run it by hand, or add it here at a quiet hour.
+            // API usage counters (admin API usage page) — keeps 90 days, daily
+            ->add(RecurringMessage::cron('50 3 * * *', new RunCommandMessage('app:api-usage:purge')))
             // Expired OAuth2 codes and tokens — daily
             ->add(RecurringMessage::cron('10 4 * * *', new RunCommandMessage('app:oauth2:cleanup')))
             // Monthly EU VAT rates refresh from GitHub — 1st of month
