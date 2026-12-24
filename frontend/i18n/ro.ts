@@ -7611,6 +7611,8 @@ export default defineI18nLocale(async () => {
     'notification.invoice_overdue.message': 'Factura {number} este scadentă din {date}',
     'notification.proforma_expiring_soon.message': 'Proforma {number} expiră în 3 zile ({date})',
     'notification.proforma_expired.message': 'Proforma {number} a expirat pe {date}',
+    'notification.token_missing.title': '{company} — fără token ANAF',
+    'notification.token_missing.message': 'Sincronizarea e-Factura este oprită pentru {company}: firma nu are un token ANAF valid. Autorizează din nou accesul în SPV ca să repornească.',
 
     // Sync errors
     'error.sync.internal_save': 'Eroare internă la salvarea datelor. Sincronizarea va fi reîncercată automat.',
@@ -7656,5 +7658,3 @@ export default defineI18nLocale(async () => {
   },
   }
 })
-    'notification.token_missing.title': '{company} — fără token ANAF',
-    'notification.token_missing.message': 'Sincronizarea e-Factura este oprită pentru {company}: firma nu are un token ANAF valid. Autorizează din nou accesul în SPV ca să repornească.',

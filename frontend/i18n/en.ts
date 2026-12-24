@@ -7610,6 +7610,8 @@ export default defineI18nLocale(async () => {
     'notification.invoice_overdue.message': 'Invoice {number} has been overdue since {date}',
     'notification.proforma_expiring_soon.message': 'Proforma {number} expires in 3 days ({date})',
     'notification.proforma_expired.message': 'Proforma {number} has expired on {date}',
+    'notification.token_missing.title': '{company} — no ANAF token',
+    'notification.token_missing.message': 'e-Factura sync is stopped for {company}: the company has no valid ANAF token. Authorize SPV access again to restart it.',
 
     // Sync errors
     'error.sync.internal_save': 'Internal error saving data. Sync will be retried automatically.',
@@ -7655,5 +7657,3 @@ export default defineI18nLocale(async () => {
   },
 }
 })
-    'notification.token_missing.title': '{company} — no ANAF token',
-    'notification.token_missing.message': 'e-Factura sync is stopped for {company}: the company has no valid ANAF token. Authorize SPV access again to restart it.',
