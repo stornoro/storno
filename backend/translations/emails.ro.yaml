@@ -273,6 +273,24 @@ notifications:
     hint: 'Fisa a fost ceruta automat de Storno prin agentul SPV. O plata facuta in ultimele zile poate sa nu apara inca.'
     cta: 'Deschide fisa de rol'
 
+  report_digest:
+    money: '%amount% RON'
+    quarter: 'Trimestru'
+    quarter_end: 'Se inchide la'
+    month: 'Luna'
+    invoiced: 'Facturat'
+    collected: 'Incasat'
+    profit_tax_quarter: 'Impozit pe profit estimat'
+    profit_tax_named: 'Impozit pe profit estimat %quarter%'
+    profit_tax_ytd: 'Impozit pe profit estimat, cumulat'
+    max_investment: 'Investitie acoperita de scutire'
+    sponsorship: 'Sponsorizari cu cost zero ramase'
+    hint: 'Estimarea porneste doar de la facturi. Costurile nefacturate lipsesc, deci impozitul real este mai mic. Decizia ramane la contabil.'
+    cta: 'Deschide analiza'
+
+  generic:
+    cta: 'Deschide in Storno'
+
   dosar_deadline:
     heading: 'Termen intr-un dosar peste %count% zile'
     heading_today: 'Termen intr-un dosar astazi'

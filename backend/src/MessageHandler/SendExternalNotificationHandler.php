@@ -60,7 +60,11 @@ class SendExternalNotificationHandler
         'declaration.retry_exhausted' => 'emails/notification_declaration_outcome.html.twig',
         'spv.unpaid_balance' => 'emails/notification_spv_unpaid_balance.html.twig',
         'partner.status_changed' => 'emails/notification_partner_status_changed.html.twig',
+        'report.monthly_summary' => 'emails/notification_report.html.twig',
     ];
+
+    /** Any type without a template of its own: no notification leaves as plain text. */
+    private const EMAIL_FALLBACK_TEMPLATE = 'emails/notification_generic.html.twig';
 
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
@@ -99,7 +103,8 @@ class SendExternalNotificationHandler
             'eventType' => $message->getEventType(),
         ]);
 
-        if ($preference?->isEmailEnabled() && $user->getEmail() && $this->mailer) {
+        // skipEmail: the caller sends its own e-mail for this event (the monthly report)
+        if ($preference?->isEmailEnabled() && $user->getEmail() && $this->mailer && empty($message->getData()['skipEmail'])) {
             $this->sendEmail($user->getEmail(), $message->getTitle(), $message->getMessage(), $message->getEventType(), $message->getData(), (string) $user->getId(), $user->getLocale() ?? 'ro');
         }
 
@@ -270,21 +275,15 @@ class SendExternalNotificationHandler
                 ->to($to)
                 ->subject($this->translateSubject($eventType, $title, $locale));
 
-            $template = self::EMAIL_TEMPLATES[$eventType] ?? null;
-
-            if ($template) {
-                $html = $this->twig->render($template, [
-                    'title' => $title,
-                    'message' => $body,
-                    'data' => $data,
-                    'frontendUrl' => rtrim($this->frontendUrl, '/'),
-                    'unsubscribeUrl' => $unsubscribeUrl,
-                    'locale' => $locale,
-                ]);
-                $email->html($html);
-            } else {
-                $email->text(sprintf("%s\n\n%s", $title, $body));
-            }
+            $html = $this->twig->render(self::EMAIL_TEMPLATES[$eventType] ?? self::EMAIL_FALLBACK_TEMPLATE, [
+                'title' => $title,
+                'message' => $body,
+                'data' => $data,
+                'frontendUrl' => rtrim($this->frontendUrl, '/'),
+                'unsubscribeUrl' => $unsubscribeUrl,
+                'locale' => $locale,
+            ]);
+            $email->html($html);
 
             if ($eventType === 'export_ready' && !empty($data['storagePath'])) {
                 $this->attachExport($email, $data['storagePath'], $data['filename'] ?? 'export.zip', $data);

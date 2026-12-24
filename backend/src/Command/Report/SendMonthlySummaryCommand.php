@@ -188,7 +188,7 @@ class SendMonthlySummaryCommand extends Command
                     continue;
                 }
 
-                $this->notifyDigest($user, $company, $monthLabel, $summary, $fiscal);
+                $this->notifyDigest($user, $company, $monthLabel, $summary, $fiscal, $wantsEmail);
                 if (!$wantsEmail) {
                     $sent++;
                     $io->text(sprintf('  [DIGEST] %s → %s (%s)', $companyName, $user->getEmail(), $monthLabel));
@@ -312,7 +312,7 @@ class SendMonthlySummaryCommand extends Command
         ];
     }
 
-    private function notifyDigest(User $user, Company $company, string $monthLabel, array $summary, ?array $fiscal): void
+    private function notifyDigest(User $user, Company $company, string $monthLabel, array $summary, ?array $fiscal, bool $emailSentHere = false): void
     {
         $locale = $user->getLocale() ?? 'ro';
         $fmt = static fn (?string $v): string => $v === null ? '—' : number_format((float) $v, 0, ',', '.');
@@ -337,6 +337,10 @@ class SendMonthlySummaryCommand extends Command
                 'companyId' => $company->getId()?->toRfc4122(),
                 'companyName' => $company->getName(),
                 'month' => $monthLabel,
+                'invoiced' => $summary['totalInvoicedFormatted'] . ' ' . $summary['currency'],
+                'collected' => $summary['totalCollectedFormatted'] . ' ' . $summary['currency'],
+                // The full monthly report goes out from this command; the notification must not mail a second one
+                'skipEmail' => $emailSentHere,
                 'fiscal' => $fiscal === null ? null : [
                     'quarter' => $fiscal['quarterLabel'],
                     'estimatedProfitTaxQuarter' => $fiscal['quarter']['estimatedProfitTax'] ?? null,

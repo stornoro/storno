@@ -1,0 +1,63 @@
+{% extends 'emails/notification_base.html.twig' %}
+
+{# The fallback for a notification type that has no template of its own: the title, the
+   message, the invoice and company when the payload names them, and a link when it has one. #}
+
+{% block icon_emoji %}
+    <div style="display: inline-block; width: 64px; height: 64px; border-radius: 50%; background: linear-gradient(135deg, #eef2ff 0%, #e0e7ff 100%); text-align: center; line-height: 64px; font-size: 30px; box-shadow: 0 4px 12px rgba(99,102,241,0.15);">
+        &#128276;
+    </div>
+{% endblock %}
+
+{% block heading %}{{ title }}{% endblock %}
+
+{% block content %}
+    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background-color: #eef2ff; border: 1px solid #c7d2fe; border-radius: 10px; margin-bottom: 20px;">
+        <tr>
+            <td style="padding: 18px 20px;">
+                <p style="margin: 0; font-size: 14px; color: #312e81; line-height: 1.6;">{{ message }}</p>
+            </td>
+        </tr>
+    </table>
+
+    {% set hasInvoice = data.invoiceNumber is defined and data.invoiceNumber %}
+    {% set hasCompany = data.companyName is defined and data.companyName %}
+    {% if hasInvoice or hasCompany %}
+    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border: 1px solid #e5e7eb; border-radius: 10px; overflow: hidden;">
+        {% if hasInvoice %}
+        <tr style="background-color: #f9fafb;">
+            <td style="padding: 13px 20px; font-size: 14px; color: #6b7280;">{{ 'notifications.invoice_number'|trans({}, 'emails', locale) }}</td>
+            <td style="padding: 13px 20px; font-size: 14px; color: #111827; font-weight: 600; text-align: right;">{{ data.invoiceNumber }}</td>
+        </tr>
+        {% endif %}
+        {% if hasCompany %}
+        <tr>
+            <td style="padding: 13px 20px; font-size: 14px; color: #6b7280;{% if hasInvoice %} border-top: 1px solid #e5e7eb;{% endif %}">{{ 'notifications.company'|trans({}, 'emails', locale) }}</td>
+            <td style="padding: 13px 20px; font-size: 14px; color: #111827; font-weight: 600; text-align: right;{% if hasInvoice %} border-top: 1px solid #e5e7eb;{% endif %}">{{ data.companyName }}</td>
+        </tr>
+        {% endif %}
+    </table>
+    {% endif %}
+{% endblock %}
+
+{% block cta %}
+    {% set companyQuery = data.companyId is defined and data.companyId ? '?company=' ~ data.companyId : '' %}
+    {% set target = null %}
+    {% set label = 'notifications.generic.cta' %}
+    {% if data.url is defined and data.url %}
+        {% set target = data.url %}
+    {% elseif data.invoiceId is defined and data.invoiceId %}
+        {% set target = '/invoices/' ~ data.invoiceId %}
+        {% set label = 'notifications.view_invoice' %}
+    {% endif %}
+    {% if target %}
+    <tr>
+        <td style="padding: 0 36px 32px 36px;" align="center">
+            <a href="{{ frontendUrl }}{{ target }}{{ companyQuery }}" target="_blank"
+               style="display: inline-block; background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%); color: #ffffff; font-size: 15px; font-weight: 600; text-decoration: none; padding: 14px 40px; border-radius: 8px; box-shadow: 0 2px 8px rgba(79,70,229,0.3);">
+                {{ label|trans({}, 'emails', locale) }}
+            </a>
+        </td>
+    </tr>
+    {% endif %}
+{% endblock %}

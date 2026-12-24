@@ -134,6 +134,98 @@ final class NotificationEmailTemplatesTest extends KernelTestCase
         self::assertStringNotContainsString('notifications.partner_status_changed.', $html);
     }
 
+    public function testQuarterPlanningShowsTheFiguresAndLinksToTheBalances(): void
+    {
+        $html = $this->render('emails/notification_report.html.twig', [
+            'companyId' => '00000000-0000-0000-0000-000000000001',
+            'companyName' => 'Firma Test SRL',
+            'quarter' => '2026-Q4',
+            'quarterLabel' => 'T4 2026',
+            'quarterEndLabel' => '31.12.2026',
+            'daysLeft' => 7,
+            'estimatedProfitTax' => '12345.67',
+            'maxInvestment' => '77160.00',
+            'sponsorshipHeadroom' => '2469.00',
+            'url' => '/reports/balances',
+        ], 'Impozit pe profit estimat din facturi pentru T4 2026: 12.346 RON.');
+
+        self::assertStringContainsString('T4 2026', $html);
+        self::assertStringContainsString('31.12.2026', $html);
+        self::assertStringContainsString('12.346 RON', $html);
+        self::assertStringContainsString('77.160 RON', $html);
+        self::assertStringContainsString('2.469 RON', $html);
+        self::assertStringContainsString('Firma Test SRL', $html);
+        self::assertStringContainsString('https://app.storno.ro/reports/balances?company=00000000-0000-0000-0000-000000000001', $html);
+        self::assertStringNotContainsString('notifications.report_digest.', $html);
+    }
+
+    public function testMonthlyDigestShowsTheMonthAndTheFiscalEstimate(): void
+    {
+        $html = $this->render('emails/notification_report.html.twig', [
+            'companyId' => '00000000-0000-0000-0000-000000000001',
+            'companyName' => 'Firma Test SRL',
+            'month' => 'noiembrie 2026',
+            'invoiced' => '10.000,00 RON',
+            'collected' => '8.000,00 RON',
+            'fiscal' => [
+                'quarter' => 'T4 2026',
+                'estimatedProfitTaxQuarter' => '1600.00',
+                'estimatedProfitTaxYtd' => '9100.40',
+                'sponsorshipHeadroom' => '750.00',
+            ],
+            'url' => '/reports/balances',
+        ], 'Facturat 10.000,00 RON, incasat 8.000,00 RON.');
+
+        self::assertStringContainsString('noiembrie 2026', $html);
+        self::assertStringContainsString('10.000,00 RON', $html);
+        self::assertStringContainsString('Impozit pe profit estimat T4 2026', $html);
+        self::assertStringContainsString('1.600 RON', $html);
+        self::assertStringContainsString('9.100 RON', $html);
+        self::assertStringNotContainsString('notifications.report_digest.', $html);
+    }
+
+    public function testMonthlyDigestWithoutAFiscalEstimateStillRenders(): void
+    {
+        $html = $this->render('emails/notification_report.html.twig', [
+            'companyId' => '00000000-0000-0000-0000-000000000001',
+            'month' => 'noiembrie 2026',
+            'fiscal' => null,
+        ], 'Facturat 0 RON.');
+
+        self::assertStringContainsString('noiembrie 2026', $html);
+        self::assertStringNotContainsString('notifications.report_digest.', $html);
+    }
+
+    public function testATypeWithoutItsOwnTemplateGetsTheGenericOne(): void
+    {
+        $html = $this->render('emails/notification_generic.html.twig', [
+            'invoiceId' => '00000000-0000-0000-0000-00000000000b',
+            'invoiceNumber' => 'TST0001',
+            'companyId' => '00000000-0000-0000-0000-000000000001',
+            'companyName' => 'Firma Test SRL',
+        ], 'Factura TST0001 nu poate fi trimisa: lipseste tokenul ANAF.');
+
+        self::assertStringContainsString('TST0001', $html);
+        self::assertStringContainsString('Firma Test SRL', $html);
+        self::assertStringContainsString('https://app.storno.ro/invoices/00000000-0000-0000-0000-00000000000b?company=00000000-0000-0000-0000-000000000001', $html);
+        self::assertStringContainsString('Vizualizeaza factura', $html);
+        self::assertStringNotContainsString('notifications.generic.', $html);
+
+        $bare = $this->render('emails/notification_generic.html.twig', ['platform' => 'ios', 'tier' => 'recommended'], 'Este disponibila o versiune noua.');
+        self::assertStringContainsString('Este disponibila o versiune noua.', $bare);
+        self::assertStringNotContainsString('Deschide in Storno', $bare, 'a payload without a link shows no button');
+    }
+
+    public function testNoNotificationLeavesAsPlainText(): void
+    {
+        $reflection = new \ReflectionClass(\App\MessageHandler\SendExternalNotificationHandler::class);
+        self::assertSame('emails/notification_generic.html.twig', $reflection->getConstant('EMAIL_FALLBACK_TEMPLATE'));
+        self::assertArrayHasKey('report.monthly_summary', $reflection->getConstant('EMAIL_TEMPLATES'));
+
+        $source = (string) file_get_contents((string) $reflection->getFileName());
+        self::assertStringNotContainsString('$email->text(', $source, 'a notification e-mail is sent without HTML');
+    }
+
     public function testEveryReminderTypeHasATemplate(): void
     {
         $reflection = new \ReflectionClass(\App\MessageHandler\SendExternalNotificationHandler::class);

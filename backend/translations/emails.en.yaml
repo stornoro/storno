@@ -290,6 +290,24 @@ notifications:
     hint: 'Storno requested the statement automatically through the SPV agent. A payment made in the last few days may not show yet.'
     cta: 'Open the statement'
 
+  report_digest:
+    money: '%amount% RON'
+    quarter: 'Quarter'
+    quarter_end: 'Closes on'
+    month: 'Month'
+    invoiced: 'Invoiced'
+    collected: 'Collected'
+    profit_tax_quarter: 'Estimated profit tax'
+    profit_tax_named: 'Estimated profit tax %quarter%'
+    profit_tax_ytd: 'Estimated profit tax, year to date'
+    max_investment: 'Investment covered by the exemption'
+    sponsorship: 'Zero-cost sponsorship left'
+    hint: 'The estimate starts from invoices only. Costs that were not invoiced are missing, so the real tax is lower. The decision stays with your accountant.'
+    cta: 'Open the analysis'
+
+  generic:
+    cta: 'Open in Storno'
+
   dosar_deadline:
     heading: 'A case file is due in %count% days'
     heading_today: 'A case file is due today'

@@ -133,6 +133,8 @@ final class QuarterPlanningReminderCommand extends Command
                             'companyId' => $company->getId()?->toRfc4122(),
                             'companyName' => $company->getName(),
                             'quarter' => sprintf('%04d-Q%d', $year, $quarter),
+                            'quarterLabel' => sprintf('T%d %d', $quarter, $year),
+                            'quarterEndLabel' => $quarterEnd->format('d.m.Y'),
                             'daysLeft' => $daysLeft,
                             'estimatedProfitTax' => $current['estimatedProfitTax'],
                             'maxInvestment' => $maxInvestment,

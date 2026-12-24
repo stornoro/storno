@@ -1,0 +1,96 @@
+{% extends 'emails/notification_base.html.twig' %}
+
+{# Two reports share the type report.monthly_summary: the reminder before a quarter closes
+   (data.daysLeft is set) and the monthly digest (data.month is set). #}
+{% set planning = data.daysLeft is defined %}
+{% set fiscal = data.fiscal is defined and data.fiscal is iterable ? data.fiscal : null %}
+{% set money = 'notifications.report_digest.money' %}
+
+{% block accent_gradient %}background: linear-gradient(90deg, #6366f1 0%, #818cf8 50%, #a5b4fc 100%);{% endblock %}
+
+{% block icon_emoji %}
+    <div style="display: inline-block; width: 64px; height: 64px; border-radius: 50%; background: linear-gradient(135deg, #eef2ff 0%, #e0e7ff 100%); text-align: center; line-height: 64px; font-size: 30px; box-shadow: 0 4px 12px rgba(99,102,241,0.15);">
+        &#128202;
+    </div>
+{% endblock %}
+
+{% block heading %}{{ title }}{% endblock %}
+
+{% block content %}
+    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background-color: #eef2ff; border: 1px solid #c7d2fe; border-radius: 10px; margin-bottom: 20px;">
+        <tr>
+            <td style="padding: 18px 20px;">
+                <p style="margin: 0; font-size: 14px; color: #312e81; line-height: 1.6;">{{ message }}</p>
+            </td>
+        </tr>
+    </table>
+
+    {% set rows = [] %}
+    {% if planning %}
+        {% if data.quarterLabel is defined and data.quarterLabel %}
+            {% set rows = rows|merge([{ label: 'notifications.report_digest.quarter'|trans({}, 'emails', locale), value: data.quarterLabel }]) %}
+        {% endif %}
+        {% if data.quarterEndLabel is defined and data.quarterEndLabel %}
+            {% set rows = rows|merge([{ label: 'notifications.report_digest.quarter_end'|trans({}, 'emails', locale), value: data.quarterEndLabel }]) %}
+        {% endif %}
+        {% if data.estimatedProfitTax is defined and data.estimatedProfitTax is not null %}
+            {% set rows = rows|merge([{ label: 'notifications.report_digest.profit_tax_quarter'|trans({}, 'emails', locale), value: money|trans({'%amount%': data.estimatedProfitTax|number_format(0, ',', '.')}, 'emails', locale), strong: true }]) %}
+        {% endif %}
+        {% if data.maxInvestment is defined and data.maxInvestment is not null %}
+            {% set rows = rows|merge([{ label: 'notifications.report_digest.max_investment'|trans({}, 'emails', locale), value: money|trans({'%amount%': data.maxInvestment|number_format(0, ',', '.')}, 'emails', locale) }]) %}
+        {% endif %}
+        {% if data.sponsorshipHeadroom is defined and data.sponsorshipHeadroom is not null %}
+            {% set rows = rows|merge([{ label: 'notifications.report_digest.sponsorship'|trans({}, 'emails', locale), value: money|trans({'%amount%': data.sponsorshipHeadroom|number_format(0, ',', '.')}, 'emails', locale) }]) %}
+        {% endif %}
+    {% else %}
+        {% if data.month is defined and data.month %}
+            {% set rows = rows|merge([{ label: 'notifications.report_digest.month'|trans({}, 'emails', locale), value: data.month }]) %}
+        {% endif %}
+        {% if data.invoiced is defined and data.invoiced %}
+            {% set rows = rows|merge([{ label: 'notifications.report_digest.invoiced'|trans({}, 'emails', locale), value: data.invoiced, strong: true }]) %}
+        {% endif %}
+        {% if data.collected is defined and data.collected %}
+            {% set rows = rows|merge([{ label: 'notifications.report_digest.collected'|trans({}, 'emails', locale), value: data.collected }]) %}
+        {% endif %}
+        {% if fiscal %}
+            {% if fiscal.estimatedProfitTaxQuarter is defined and fiscal.estimatedProfitTaxQuarter is not null %}
+                {% set rows = rows|merge([{ label: 'notifications.report_digest.profit_tax_named'|trans({'%quarter%': fiscal.quarter|default('')}, 'emails', locale), value: money|trans({'%amount%': fiscal.estimatedProfitTaxQuarter|number_format(0, ',', '.')}, 'emails', locale) }]) %}
+            {% endif %}
+            {% if fiscal.estimatedProfitTaxYtd is defined and fiscal.estimatedProfitTaxYtd is not null %}
+                {% set rows = rows|merge([{ label: 'notifications.report_digest.profit_tax_ytd'|trans({}, 'emails', locale), value: money|trans({'%amount%': fiscal.estimatedProfitTaxYtd|number_format(0, ',', '.')}, 'emails', locale) }]) %}
+            {% endif %}
+            {% if fiscal.sponsorshipHeadroom is defined and fiscal.sponsorshipHeadroom is not null %}
+                {% set rows = rows|merge([{ label: 'notifications.report_digest.sponsorship'|trans({}, 'emails', locale), value: money|trans({'%amount%': fiscal.sponsorshipHeadroom|number_format(0, ',', '.')}, 'emails', locale) }]) %}
+            {% endif %}
+        {% endif %}
+    {% endif %}
+    {% if data.companyName is defined and data.companyName %}
+        {% set rows = rows|merge([{ label: 'notifications.company'|trans({}, 'emails', locale), value: data.companyName }]) %}
+    {% endif %}
+
+    {% if rows|length > 0 %}
+    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border: 1px solid #e5e7eb; border-radius: 10px; overflow: hidden;">
+        {% for row in rows %}
+        <tr{% if loop.index0 is even %} style="background-color: #f9fafb;"{% endif %}>
+            <td style="padding: 13px 20px; font-size: 14px; color: #6b7280;{% if not loop.first %} border-top: 1px solid #e5e7eb;{% endif %}">{{ row.label }}</td>
+            <td style="padding: 13px 20px; font-size: 14px; color: #111827; font-weight: {{ row.strong|default(false) ? '700' : '600' }}; text-align: right;{% if not loop.first %} border-top: 1px solid #e5e7eb;{% endif %}">{{ row.value }}</td>
+        </tr>
+        {% endfor %}
+    </table>
+    {% endif %}
+
+    <p style="margin: 18px 0 0 0; font-size: 13px; color: #6b7280; line-height: 1.6;">{{ 'notifications.report_digest.hint'|trans({}, 'emails', locale) }}</p>
+{% endblock %}
+
+{% block cta %}
+    {% if data.companyId is defined and data.companyId %}
+    <tr>
+        <td style="padding: 0 36px 32px 36px;" align="center">
+            <a href="{{ frontendUrl }}{{ data.url|default('/reports/balances') }}?company={{ data.companyId }}" target="_blank"
+               style="display: inline-block; background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%); color: #ffffff; font-size: 15px; font-weight: 600; text-decoration: none; padding: 14px 40px; border-radius: 8px; box-shadow: 0 2px 8px rgba(79,70,229,0.3);">
+                {{ 'notifications.report_digest.cta'|trans({}, 'emails', locale) }}
+            </a>
+        </td>
+    </tr>
+    {% endif %}
+{% endblock %}
