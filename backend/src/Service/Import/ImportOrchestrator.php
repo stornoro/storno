@@ -448,6 +448,10 @@ class ImportOrchestrator
     private function downloadToTemp(ImportJob $job): string
     {
         $storagePath = $job->getStoragePath();
+        if ($storagePath === null || $storagePath === '') {
+            // A job restored from a backup has no source file.
+            throw new \RuntimeException('The source file of this import is no longer available.');
+        }
         $stream = $this->defaultStorage->readStream($storagePath);
 
         $ext = pathinfo($storagePath, PATHINFO_EXTENSION);

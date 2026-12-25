@@ -76,6 +76,19 @@ class CompanyRestoreService
         'user_id',
     ];
 
+    /**
+     * Columns that hold a storage key. A backup is user-uploaded, so a key taken from it could
+     * name another company's file in the shared bucket. They are always cleared on insert and
+     * only restoreFiles() fills them, with keys it builds under the target company.
+     */
+    private const STORAGE_PATH_COLUMNS = [
+        'xml_path',
+        'pdf_path',
+        'signature_path',
+        'storage_path',
+        'etransport_xml_path',
+    ];
+
     public function __construct(
         private readonly FilesystemOperator $defaultStorage,
         private readonly LoggerInterface $logger,
@@ -179,6 +192,13 @@ class CompanyRestoreService
 
                     // Nullify user FKs
                     foreach (self::USER_FK_COLUMNS as $column) {
+                        if (array_key_exists($column, $row)) {
+                            $row[$column] = null;
+                        }
+                    }
+
+                    // Never trust storage keys from the archive
+                    foreach (self::STORAGE_PATH_COLUMNS as $column) {
                         if (array_key_exists($column, $row)) {
                             $row[$column] = null;
                         }
@@ -364,9 +384,11 @@ class CompanyRestoreService
                 $parts = explode('/', $name);
                 if (count($parts) >= 4) {
                     $oldId = $parts[2];
-                    $filename = $parts[3];
+                    // The entry name comes from the archive: keep the last segment only, so it
+                    // cannot climb out of the attachment's folder.
+                    $filename = basename(str_replace('\\', '/', implode('/', array_slice($parts, 3))));
                     $newId = $attachmentMap[$oldId] ?? null;
-                    if ($newId && $filename) {
+                    if ($newId && $filename !== '' && $filename !== '.' && $filename !== '..') {
                         $content = $zip->getFromName($name);
                         if ($content !== false) {
                             try {
