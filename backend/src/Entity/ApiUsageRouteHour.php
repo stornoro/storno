@@ -9,9 +9,10 @@ use Symfony\Component\Uid\Uuid;
 
 /**
  * Requests one route received in one UTC hour, split by method, channel and response status.
- * `credential` holds the API key or OAuth client id for those two channels and is empty for
- * the rest, so the row count follows the number of routes and integrations, never the number
- * of users. Rows are written by ApiUsageRecorder with an upsert, not through the ORM.
+ * `credential` holds the caller: the API key or OAuth client id, the user id, or the IP address
+ * of an unauthenticated request. Rows from before 2.7.99 have it empty for users and IPs. The
+ * row count per hour follows the number of callers times the routes each one used.
+ * Rows are written by ApiUsageRecorder with an upsert, not through the ORM.
  */
 #[ORM\Entity]
 #[ORM\Table(name: 'api_usage_route_hour')]
@@ -35,7 +36,7 @@ class ApiUsageRouteHour
     #[ORM\Column(length: 12)]
     private string $channel;
 
-    #[ORM\Column(length: 36, options: ['default' => ''])]
+    #[ORM\Column(length: 45, options: ['default' => ''])]
     private string $credential = '';
 
     #[ORM\Column(type: Types::SMALLINT)]

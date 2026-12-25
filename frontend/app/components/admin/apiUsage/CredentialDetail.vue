@@ -28,7 +28,7 @@ async function load() {
   failed.value = false
   try {
     const { get } = useApi()
-    const data = await get<ApiUsageCredentialDetail>(`/v1/admin/api-usage/credentials/${current.id}`, { hours: props.hours })
+    const data = await get<ApiUsageCredentialDetail>(`/v1/admin/api-usage/actors/${current.type}/${encodeURIComponent(current.id)}`, { hours: props.hours })
     if (req === requestId) detail.value = data
   } catch {
     if (req === requestId) {
@@ -40,7 +40,7 @@ async function load() {
   }
 }
 
-watch(() => selected.value?.id, (id) => {
+watch(() => selected.value ? `${selected.value.type}:${selected.value.id}` : null, (id) => {
   detail.value = null
   if (id) load()
 })

@@ -57,8 +57,6 @@ class ApiUsageRecorder
         $at = $at->setTimezone(new \DateTimeZone('UTC'));
         $bucket = $at->format('Y-m-d H:00:00');
         $durationMs = max(0, $durationMs);
-        $credential = in_array($actorType, [self::ACTOR_API_KEY, self::ACTOR_OAUTH], true) ? $actorId : '';
-
         try {
             // A request that died inside a transaction leaves it open: a write here would sit in
             // it and be rolled back with it.
@@ -76,7 +74,8 @@ class ApiUsageRecorder
                     'route' => mb_substr($route, 0, 120),
                     'method' => substr($method, 0, 8),
                     'channel' => $channel,
-                    'credential' => $credential,
+                    // Every caller type: key or client id, user id, or the IP of an anonymous request.
+                    'credential' => substr($actorId, 0, 45),
                     'status' => $status,
                     'ms' => $durationMs,
                 ],

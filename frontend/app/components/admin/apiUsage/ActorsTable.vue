@@ -40,18 +40,12 @@ function shortId(id: string): string {
   <UTable :data="actors" :columns="columns" :loading="loading" :ui="{ td: 'align-top' }">
     <template #caller-cell="{ row }">
       <div class="min-w-48 max-w-xs whitespace-normal wrap-anywhere">
-        <component
-          :is="isCredentialActor(row.original) ? 'button' : 'span'"
-          v-bind="isCredentialActor(row.original) ? { type: 'button' } : {}"
-          class="text-left"
-          :class="isCredentialActor(row.original) ? 'text-primary hover:underline cursor-pointer' : ''"
-          @click="isCredentialActor(row.original) && emit('select', row.original)"
-        >
+        <button type="button" class="text-left text-primary hover:underline cursor-pointer" @click="emit('select', row.original)">
           <span v-if="L.actorIsDeleted(row.original)" class="italic text-muted">
             {{ L.actorName(row.original) }} <span class="font-mono not-italic text-xs" :title="row.original.id">{{ shortId(row.original.id) }}</span>
           </span>
           <span v-else class="font-medium select-text">{{ L.actorName(row.original) }}</span>
-        </component>
+        </button>
         <UBadge v-if="row.original.revoked" color="neutral" variant="subtle" size="sm" class="ml-1">{{ $t('admin.apiUsage.revoked') }}</UBadge>
         <div v-if="row.original.detail" class="text-xs text-muted font-mono select-text">{{ row.original.detail }}</div>
         <div v-if="row.original.flags.length" class="flex flex-wrap gap-1 mt-1">

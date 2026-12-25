@@ -19,6 +19,8 @@ final class AdminApiUsageTest extends ApiTestCase
         '/api/v1/admin/api-usage',
         '/api/v1/admin/api-usage/actors',
         '/api/v1/admin/api-usage/credentials/00000000-0000-7000-8000-000000000000',
+        '/api/v1/admin/api-usage/actors/user/00000000-0000-7000-8000-000000000000',
+        '/api/v1/admin/api-usage/actors/ip/203.0.113.41',
     ];
 
     private const PROBE_IP = '203.0.113.41';
@@ -114,6 +116,62 @@ final class AdminApiUsageTest extends ApiTestCase
         self::assertSame(1, (int) $row['hits']);
         self::assertSame(1, (int) $row['client_errors']);
         self::assertSame(self::PROBE_IP, $row['last_ip']);
+    }
+
+    public function testAnAnonymousIpHasItsRoutes(): void
+    {
+        $this->client->request('GET', '/api/v1/no-such-endpoint', [], [], ['REMOTE_ADDR' => self::PROBE_IP]);
+        $this->client->request('GET', '/api/v1/no-such-endpoint', [], [], ['REMOTE_ADDR' => self::PROBE_IP]);
+        $this->client->request('GET', '/api/v1/clients', [], [], ['REMOTE_ADDR' => self::PROBE_IP]);
+
+        $this->login('superadmin@storno.ro');
+        $detail = $this->apiGet('/api/v1/admin/api-usage/actors/ip/' . self::PROBE_IP);
+        self::assertResponseStatusCodeSame(200);
+        self::assertSame('ip', $detail['actor']['type']);
+        self::assertSame(self::PROBE_IP, $detail['actor']['label']);
+        self::assertSame(3, $detail['actor']['hits']);
+        self::assertCount(2, $detail['routes']);
+        self::assertSame('_unmatched', $detail['routes'][0]['route']);
+        self::assertSame(2, $detail['routes'][0]['hits']);
+        self::assertSame('/api/v1/clients', $detail['routes'][1]['path']);
+        self::assertSame(1, $detail['routes'][1]['clientErrors']);
+        self::assertSame(3, array_sum(array_column($detail['series'], 'hits')));
+    }
+
+    public function testASignedInUserHasItsRoutes(): void
+    {
+        $userId = (string) $this->db()->fetchOne("SELECT id FROM `user` WHERE email = 'user@localhost.com'");
+        $this->actorIds[] = $userId;
+        $this->db()->executeStatement('DELETE FROM api_usage_actor_hour WHERE actor_id = :id', ['id' => $userId]);
+        $this->db()->executeStatement('DELETE FROM api_usage_route_hour WHERE credential = :id', ['id' => $userId]);
+
+        $this->login('user@localhost.com');
+        $this->apiGet('/api/v1/me');
+        $this->apiGet('/api/v1/me');
+
+        $this->login('superadmin@storno.ro');
+        $detail = $this->apiGet('/api/v1/admin/api-usage/actors/user/' . $userId);
+        self::assertResponseStatusCodeSame(200);
+        self::assertSame('user', $detail['actor']['type']);
+        self::assertSame('user@localhost.com', $detail['actor']['label']);
+        $me = array_values(array_filter($detail['routes'], static fn (array $r): bool => $r['path'] === '/api/v1/me'));
+        self::assertCount(1, $me);
+        self::assertSame(2, $me[0]['hits']);
+        self::assertSame($detail['actor']['hits'], array_sum(array_column($detail['routes'], 'hits')));
+    }
+
+    public function testACallerIdMustMatchItsType(): void
+    {
+        $this->login('superadmin@storno.ro');
+        $this->apiGet('/api/v1/admin/api-usage/actors/user/203.0.113.41');
+        self::assertResponseStatusCodeSame(400);
+        $this->apiGet('/api/v1/admin/api-usage/actors/ip/00000000-0000-7000-8000-000000000000');
+        self::assertResponseStatusCodeSame(400);
+
+        $none = $this->apiGet('/api/v1/admin/api-usage/actors/ip/2001:db8::7');
+        self::assertResponseStatusCodeSame(200);
+        self::assertSame(0, $none['actor']['hits']);
+        self::assertSame([], $none['routes']);
     }
 
     public function testCallersThatLookLikeAbuseAreFlagged(): void

@@ -106,10 +106,6 @@ export interface ApiUsageCredentialDetail {
 
 export const API_USAGE_UNMATCHED_ROUTE = '_unmatched'
 
-export function isCredentialActor(actor: Pick<ApiUsageActor, 'type'>): boolean {
-  return actor.type === 'api_key' || actor.type === 'oauth'
-}
-
 export function useAdminApiUsageLabels() {
   const { t } = useI18n()
   const intlLocale = useIntlLocale()

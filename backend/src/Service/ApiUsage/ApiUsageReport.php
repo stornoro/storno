@@ -212,17 +212,36 @@ class ApiUsageReport
      */
     public function credential(string $id, int $hours): array
     {
+        return $this->detail(null, $id, $hours);
+    }
+
+    /**
+     * One caller of any type (API key, OAuth client, user, anonymous IP): its totals and the
+     * routes it calls. Routes of users and IPs are counted from 2.7.99 on.
+     *
+     * @return array<string, mixed>
+     */
+    public function actor(string $type, string $id, int $hours): array
+    {
+        return $this->detail($type, $id, $hours);
+    }
+
+    /** @return array<string, mixed> */
+    private function detail(?string $type, string $id, int $hours): array
+    {
         [$from, $to] = $this->window($hours);
-        $actor = $this->actors($hours, null, false, 1, $id)[0] ?? null;
+        $actor = $this->actors($hours, $type, false, 1, $id)[0] ?? null;
         if ($actor === null) {
-            // No traffic in the window: still say whose key it is.
+            // No traffic in the window: still say who it is.
             $actor = $this->withLabels([[
-                'type' => ApiUsageRecorder::ACTOR_API_KEY, 'id' => $id, 'channels' => [], 'hits' => 0, 'clientErrors' => 0,
+                'type' => $type ?? ApiUsageRecorder::ACTOR_API_KEY, 'id' => $id, 'channels' => [], 'hits' => 0, 'clientErrors' => 0,
                 'serverErrors' => 0, 'denied' => 0, 'throttled' => 0, 'avgMs' => 0, 'peakHourHits' => 0,
                 'lastSeenAt' => null, 'lastIp' => null, 'flags' => [],
             ]])[0];
-            if ($actor['label'] === null) {
-                $actor = $this->withLabels([['type' => ApiUsageRecorder::ACTOR_OAUTH] + $actor])[0];
+            if ($type === null && $actor['label'] === null) {
+                $actor = $this->withLabels([['type' => ApiUsageRecorder::ACTOR_OAUTH, 'id' => $id, 'channels' => [], 'hits' => 0,
+                    'clientErrors' => 0, 'serverErrors' => 0, 'denied' => 0, 'throttled' => 0, 'avgMs' => 0, 'peakHourHits' => 0,
+                    'lastSeenAt' => null, 'lastIp' => null, 'flags' => []]])[0];
             }
         }
 

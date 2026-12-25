@@ -73,6 +73,20 @@ class AdminApiUsageController extends AbstractController
         return $this->json($this->report->credential($id, $this->hours($request)));
     }
 
+    /** The routes one caller used. `id` is a UUID, or the IP address when `type` is `ip`. */
+    #[Route('/actors/{type}/{id}', methods: ['GET'], requirements: ['type' => 'api_key|oauth|user|ip', 'id' => '[0-9A-Fa-f:.\-]{2,45}'])]
+    public function actor(string $type, string $id, Request $request): JsonResponse
+    {
+        $valid = $type === ApiUsageRecorder::ACTOR_IP
+            ? filter_var($id, \FILTER_VALIDATE_IP) !== false
+            : preg_match('/^' . self::UUID . '$/', $id) === 1;
+        if (!$valid) {
+            return $this->json(['error' => 'Invalid id for this caller type.'], Response::HTTP_BAD_REQUEST);
+        }
+
+        return $this->json($this->report->actor($type, $id, $this->hours($request)));
+    }
+
     private function hours(Request $request): int
     {
         return ApiUsageReport::clampHours($request->query->getInt('hours', ApiUsageReport::DEFAULT_HOURS));
