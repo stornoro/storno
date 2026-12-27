@@ -60,15 +60,27 @@ class StripeAppWebhookController extends AbstractController
                 'invoice.paid' => $this->handleInvoicePaid($event),
                 default => $this->logger->info('Unhandled Stripe App event: ' . $event->type),
             };
+        } catch (\DomainException $e) {
+            // A business rule refused the invoice. A second delivery would be refused the
+            // same way, so Stripe is told the event was taken.
+            $this->logger->error('Stripe App webhook refused by a business rule', [
+                'type' => $event->type,
+                'id' => $event->id,
+                'error' => SafeError::message($e),
+            ]);
+
+            return new JsonResponse(['status' => 'error_logged']);
         } catch (\Throwable $e) {
             $this->logger->error('Error processing Stripe App webhook', [
                 'type' => $event->type,
+                'id' => $event->id,
                 'error' => SafeError::message($e),
                 'trace' => $e->getTraceAsString(),
             ]);
 
-            // Return 200 to prevent Stripe retries
-            return new JsonResponse(['status' => 'error_logged']);
+            // Stripe delivers the event again, for up to three days. Creating the invoice
+            // and recording the payment are both safe to repeat.
+            return new JsonResponse(['status' => 'retry'], Response::HTTP_INTERNAL_SERVER_ERROR);
         }
 
         return new JsonResponse(['status' => 'ok']);
@@ -96,7 +108,7 @@ class StripeAppWebhookController extends AbstractController
         }
 
         $invoiceData = json_decode(json_encode($stripeInvoice), true);
-        $this->invoiceService->createFromStripeInvoice($appToken, $invoiceData);
+        $this->invoiceService->createFromStripeInvoice($appToken, $invoiceData, true);
 
         $this->logger->info('Stripe App: created e-Factura from finalized Stripe invoice', [
             'stripeInvoiceId' => $stripeInvoice->id ?? null,

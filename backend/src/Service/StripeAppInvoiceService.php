@@ -7,6 +7,7 @@ use App\Entity\Company;
 use App\Entity\Invoice;
 use App\Entity\StripeAppToken;
 use App\Entity\User;
+use App\Enum\DocumentStatus;
 use App\Manager\InvoiceManager;
 use App\Repository\ClientRepository;
 use App\Repository\InvoiceRepository;
@@ -28,7 +29,13 @@ class StripeAppInvoiceService
         private readonly string $stripeSecretKey,
     ) {}
 
-    public function createFromStripeInvoice(StripeAppToken $token, array $stripeInvoice): Invoice
+    /**
+     * @param bool $fromWebhook the call comes from a Stripe event, not from the app: an
+     *                          unexpected failure in Auto mode is thrown, so Stripe delivers
+     *                          the event again, and a second delivery finishes what the
+     *                          first one left undone
+     */
+    public function createFromStripeInvoice(StripeAppToken $token, array $stripeInvoice, bool $fromWebhook = false): Invoice
     {
         $company = $token->getCompany();
         $user = $token->getUser();
@@ -42,15 +49,23 @@ class StripeAppInvoiceService
             'idempotencyKey' => $idempotencyKey,
         ]);
         if ($existing) {
+            if ($fromWebhook && $token->isAutoMode() && $existing->getDeletedAt() === null) {
+                // A second delivery of the event: the first one created the invoice and
+                // failed before it was issued or sent. A client the app created itself
+                // says nothing about the country, so only Stripe's data counts for it.
+                $existingClient = $existing->getClient();
+                $countryKnown = $this->countryFromStripe(
+                    $stripeInvoice['customer_tax_ids'] ?? [],
+                    $this->addressOf($stripeInvoice),
+                ) !== null || ($existingClient !== null && $existingClient->getSource() !== 'stripe');
+                $this->finishAutoMode($existing, $user, $stripeInvoiceId, $countryKnown, true);
+            }
+
             return $existing;
         }
 
         $taxIds = $stripeInvoice['customer_tax_ids'] ?? [];
-        $address = $stripeInvoice['customer_address'] ?? [];
-        // The shipping address stands in when the billing address has no country.
-        if (empty($address['country']) && !empty($stripeInvoice['customer_shipping']['address']['country'])) {
-            $address['country'] = $stripeInvoice['customer_shipping']['address']['country'];
-        }
+        $address = $this->addressOf($stripeInvoice);
 
         // The country decides the VAT treatment and whether the invoice goes to
         // ANAF. A client already in Storno keeps the country stored on it. For a
@@ -75,32 +90,20 @@ class StripeAppInvoiceService
 
         [$vatRate, $vatCategoryCode] = $this->sellerVat($company);
 
-        // Build invoice lines from Stripe invoice lines
+        // The Storno invoice has the total the customer was charged in Stripe. Each line
+        // carries its Stripe amount with discounts and taxes in it, as a price that includes
+        // VAT, and the VAT inside it is worked out by the rules of the seller and the client.
         $lines = [];
-        $stripeLines = $stripeInvoice['lines']['data'] ?? [];
-        foreach ($stripeLines as $line) {
-            $quantity = $line['quantity'] ?? 1;
-            $unitPrice = self::unitPrice($line);
-
+        foreach (self::grossLines($stripeInvoice) as $line) {
             $lines[] = [
-                'description' => $line['description'] ?? 'Stripe invoice line',
-                'quantity' => $quantity,
-                'unitPrice' => (string) $unitPrice,
+                'description' => $line['description']
+                    ?? $stripeInvoice['description']
+                    ?? 'Stripe invoice #' . ($stripeInvoice['number'] ?? $stripeInvoiceId),
+                'quantity' => $line['quantity'],
+                'unitPrice' => $line['unitPrice'],
                 'vatRate' => $vatRate,
                 'vatCategoryCode' => $vatCategoryCode,
-                'unitOfMeasure' => 'buc',
-            ];
-        }
-
-        if (empty($lines)) {
-            // Fallback: create single line from total
-            $total = ($stripeInvoice['amount_due'] ?? $stripeInvoice['total'] ?? 0) / 100;
-            $lines[] = [
-                'description' => $stripeInvoice['description'] ?? 'Stripe invoice #' . ($stripeInvoice['number'] ?? $stripeInvoiceId),
-                'quantity' => 1,
-                'unitPrice' => (string) round($total / (1 + (float) $vatRate / 100), 2),
-                'vatRate' => $vatRate,
-                'vatCategoryCode' => $vatCategoryCode,
+                'vatIncluded' => true,
                 'unitOfMeasure' => 'buc',
             ];
         }
@@ -162,31 +165,57 @@ class StripeAppInvoiceService
 
         $invoice = $this->invoiceManager->create($company, $invoiceData, $user);
 
-        // Auto mode issues the invoice and, for a Romanian client, sends it to
-        // ANAF. With no country to go on, the invoice stays a draft: issuing
-        // would number it under a guessed VAT treatment.
-        if ($token->isAutoMode() && (!$client || !$countryKnown)) {
+        if ($token->isAutoMode()) {
+            $this->finishAutoMode($invoice, $user, $stripeInvoiceId, $client !== null && $countryKnown, $fromWebhook);
+        }
+
+        return $invoice;
+    }
+
+    /**
+     * Auto mode issues the invoice and, for a Romanian client, sends it to ANAF. With no
+     * country to go on, the invoice stays a draft: issuing would number it under a guessed
+     * VAT treatment.
+     *
+     * A refusal by a business rule (no series, no ANAF token, a client outside Romania) is
+     * logged and the invoice stays where it is, since trying again gives the same answer.
+     * Any other failure is thrown again when $rethrow is set, so the caller can ask Stripe
+     * to deliver the event once more.
+     */
+    private function finishAutoMode(Invoice $invoice, User $user, ?string $stripeInvoiceId, bool $countryKnown, bool $rethrow): void
+    {
+        if (!$countryKnown) {
             $this->logger->warning('Stripe App: client country unknown, invoice left as draft', [
                 'invoiceId' => $invoice->getId()->toRfc4122(),
                 'stripeInvoiceId' => $stripeInvoiceId,
             ]);
 
-            return $invoice;
+            return;
         }
 
-        if ($token->isAutoMode()) {
-            try {
+        try {
+            if ($invoice->getStatus() === DocumentStatus::DRAFT) {
                 $this->invoiceManager->issue($invoice, $user);
+            }
+            if ($invoice->getStatus() === DocumentStatus::ISSUED && !$invoice->getAnafUploadId()) {
                 $this->invoiceManager->submitToAnaf($invoice, $user);
-            } catch (\Exception $e) {
-                $this->logger->warning('Stripe App: auto-submit to ANAF failed', [
-                    'invoiceId' => $invoice->getId()->toRfc4122(),
-                    'error' => $e->getMessage(),
-                ]);
+            }
+        } catch (\DomainException $e) {
+            $this->logger->warning('Stripe App: auto mode stopped by a business rule', [
+                'invoiceId' => $invoice->getId()->toRfc4122(),
+                'status' => $invoice->getStatus()->value,
+                'error' => $e->getMessage(),
+            ]);
+        } catch (\Exception $e) {
+            $this->logger->error('Stripe App: auto mode failed', [
+                'invoiceId' => $invoice->getId()->toRfc4122(),
+                'status' => $invoice->getStatus()->value,
+                'error' => $e->getMessage(),
+            ]);
+            if ($rethrow) {
+                throw $e;
             }
         }
-
-        return $invoice;
     }
 
     public function createFromStripeInvoiceId(StripeAppToken $token, string $stripeInvoiceId): Invoice
@@ -220,30 +249,53 @@ class StripeAppInvoiceService
             return;
         }
 
-        $amountPaid = ($stripeInvoice['amount_paid'] ?? 0) / 100;
+        $amountPaid = number_format(((int) ($stripeInvoice['amount_paid'] ?? 0)) / 100, 2, '.', '');
+        $balance = $invoice->getBalance();
 
-        if ($amountPaid <= 0) {
+        // Nothing was charged, or the invoice is already settled (a second delivery).
+        if (bccomp($amountPaid, '0', 2) <= 0 || bccomp($balance, '0', 2) <= 0) {
             return;
         }
 
-        // Don't record if already fully paid
-        if ((float) $invoice->getAmountPaid() >= (float) $invoice->getTotal()) {
-            return;
+        // An invoice edited in Storno after it was created can be smaller than the charge.
+        if (bccomp($amountPaid, $balance, 2) > 0) {
+            $this->logger->warning('Stripe App: paid amount above the invoice balance, recorded up to the balance', [
+                'invoiceId' => $invoice->getId()->toRfc4122(),
+                'paid' => $amountPaid,
+                'balance' => $balance,
+            ]);
+            $amountPaid = $balance;
         }
+
+        $paidAt = $stripeInvoice['status_transitions']['paid_at'] ?? null;
 
         try {
             $this->paymentService->recordPayment($invoice, [
-                'amount' => (string) $amountPaid,
+                'amount' => $amountPaid,
                 'paymentMethod' => 'stripe',
                 'reference' => 'stripe_invoice_' . $stripeInvoiceId,
-                'paidAt' => (new \DateTimeImmutable())->format('Y-m-d'),
+                'paymentDate' => date('Y-m-d', is_numeric($paidAt) ? (int) $paidAt : time()),
             ]);
-        } catch (\Exception $e) {
+        } catch (\DomainException $e) {
             $this->logger->warning('Stripe App: payment recording failed', [
                 'invoiceId' => $invoice->getId()->toRfc4122(),
                 'error' => $e->getMessage(),
             ]);
         }
+    }
+
+    /**
+     * Billing address of the Stripe customer. The shipping address stands in when the
+     * billing address has no country.
+     */
+    private function addressOf(array $stripeInvoice): array
+    {
+        $address = $stripeInvoice['customer_address'] ?? [];
+        if (empty($address['country']) && !empty($stripeInvoice['customer_shipping']['address']['country'])) {
+            $address['country'] = $stripeInvoice['customer_shipping']['address']['country'];
+        }
+
+        return $address;
     }
 
     public function resolveOrCreateClient(
@@ -372,28 +424,81 @@ class StripeAppInvoiceService
     }
 
     /**
-     * Price of one unit of a Stripe invoice line, in the invoice currency.
+     * The lines of a Stripe invoice as quantity and unit price, tax and discounts included,
+     * adding up to the total of the Stripe invoice.
      *
-     * The app posts a line with `unit_amount` already set. A webhook event carries the raw
-     * Stripe line, where `amount` is the total of the line: taking it as the unit price
-     * multiplied the line by its quantity once more. The per-unit price is read from where the
-     * API version puts it, and otherwise worked out from the line total.
+     * A Stripe line holds its amount before discounts, its discounts, and its taxes, which
+     * are either inside the amount or on top of it. What the customer pays for the line is
+     * amount - discounts + taxes on top. The app posts lines without discounts and taxes, so
+     * whenever the lines do not add up to the invoice total they are scaled to it, and the
+     * last line takes the rounding.
+     *
+     * A line keeps its quantity when its amount divides into whole minor units, and becomes
+     * one unit otherwise: the Stripe description already names the quantity.
+     *
+     * @return list<array{description: ?string, quantity: string, unitPrice: string}>
      */
-    public static function unitPrice(array $line): float
+    public static function grossLines(array $stripeInvoice): array
     {
-        $cents = $line['unit_amount']
-            ?? $line['price']['unit_amount']
-            ?? $line['pricing']['unit_amount_decimal']
-            ?? $line['unit_amount_excluding_tax']
-            ?? null;
-        if ($cents !== null && is_numeric($cents)) {
-            return (float) $cents / 100;
+        $total = $stripeInvoice['total'] ?? $stripeInvoice['amount_due'] ?? null;
+        $total = is_numeric($total) ? (int) $total : null;
+
+        $rows = [];
+        foreach ($stripeInvoice['lines']['data'] ?? [] as $line) {
+            $gross = (int) ($line['amount'] ?? 0);
+            foreach ($line['discount_amounts'] ?? [] as $discount) {
+                $gross -= (int) ($discount['amount'] ?? 0);
+            }
+            foreach ($line['tax_amounts'] ?? $line['taxes'] ?? [] as $tax) {
+                $onTop = array_key_exists('inclusive', $tax)
+                    ? $tax['inclusive'] === false
+                    : ($tax['tax_behavior'] ?? null) === 'exclusive';
+                if ($onTop) {
+                    $gross += (int) ($tax['amount'] ?? 0);
+                }
+            }
+            $rows[] = [
+                'description' => $line['description'] ?? null,
+                'quantity' => (int) ($line['quantity'] ?? 1),
+                'gross' => $gross,
+            ];
         }
 
-        $quantity = (float) ($line['quantity'] ?? 1);
-        $amount = (float) ($line['amount'] ?? 0) / 100;
+        if ($rows === []) {
+            return $total === null ? [] : [['description' => null, 'quantity' => '1', 'unitPrice' => self::money($total)]];
+        }
 
-        return $quantity > 0 ? round($amount / $quantity, 4) : $amount;
+        $sum = array_sum(array_column($rows, 'gross'));
+        if ($total !== null && $total >= 0 && $sum > 0 && $sum !== $total) {
+            $left = $total;
+            $last = count($rows) - 1;
+            foreach ($rows as $i => $row) {
+                $share = $i === $last ? $left : (int) round($row['gross'] * $total / $sum);
+                $rows[$i]['gross'] = $share;
+                $left -= $share;
+            }
+        }
+
+        $lines = [];
+        foreach ($rows as $row) {
+            $quantity = $row['quantity'];
+            if ($quantity < 1 || $row['gross'] % $quantity !== 0) {
+                $quantity = 1;
+            }
+            $lines[] = [
+                'description' => $row['description'],
+                'quantity' => (string) $quantity,
+                'unitPrice' => self::money(intdiv($row['gross'], $quantity)),
+            ];
+        }
+
+        return $lines;
+    }
+
+    /** Minor units (bani, cents) as a decimal string. */
+    private static function money(int $minor): string
+    {
+        return number_format($minor / 100, 2, '.', '');
     }
 
     private function extractCif(array $taxIds): ?string
