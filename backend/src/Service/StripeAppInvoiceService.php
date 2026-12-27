@@ -440,12 +440,20 @@ class StripeAppInvoiceService
      */
     public static function grossLines(array $stripeInvoice): array
     {
-        $total = $stripeInvoice['total'] ?? $stripeInvoice['amount_due'] ?? null;
+        // amount_due is what is left after the customer's balance, so it stands in for the
+        // total only on an invoice that has no lines to add up.
+        $total = $stripeInvoice['total'] ?? null;
         $total = is_numeric($total) ? (int) $total : null;
 
         $rows = [];
         foreach ($stripeInvoice['lines']['data'] ?? [] as $line) {
-            $gross = (int) ($line['amount'] ?? 0);
+            $quantity = (int) ($line['quantity'] ?? 1);
+            // A line always has its amount in Stripe. One that comes with a unit price alone
+            // is worth that price times its quantity.
+            $unit = $line['unit_amount'] ?? $line['price']['unit_amount'] ?? $line['pricing']['unit_amount_decimal'] ?? null;
+            $gross = isset($line['amount']) && is_numeric($line['amount'])
+                ? (int) $line['amount']
+                : (int) round((float) ($unit ?? 0) * $quantity);
             foreach ($line['discount_amounts'] ?? [] as $discount) {
                 $gross -= (int) ($discount['amount'] ?? 0);
             }
@@ -459,13 +467,17 @@ class StripeAppInvoiceService
             }
             $rows[] = [
                 'description' => $line['description'] ?? null,
-                'quantity' => (int) ($line['quantity'] ?? 1),
+                'quantity' => $quantity,
                 'gross' => $gross,
             ];
         }
 
         if ($rows === []) {
-            return $total === null ? [] : [['description' => null, 'quantity' => '1', 'unitPrice' => self::money($total)]];
+            $whole = $total ?? $stripeInvoice['amount_due'] ?? null;
+
+            return is_numeric($whole)
+                ? [['description' => null, 'quantity' => '1', 'unitPrice' => self::money((int) $whole)]]
+                : [];
         }
 
         $sum = array_sum(array_column($rows, 'gross'));

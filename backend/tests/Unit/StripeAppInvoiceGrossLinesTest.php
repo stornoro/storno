@@ -144,7 +144,18 @@ class StripeAppInvoiceGrossLinesTest extends TestCase
             [['description' => null, 'quantity' => '1', 'unitPrice' => '72.00']],
             StripeAppInvoiceService::grossLines(['total' => 7200, 'amount_due' => 0]),
         );
+        self::assertSame('72.00', StripeAppInvoiceService::grossLines(['amount_due' => 7200])[0]['unitPrice']);
         self::assertSame([], StripeAppInvoiceService::grossLines([]));
+    }
+
+    public function testLineWithUnitPriceAndNoAmount(): void
+    {
+        $lines = StripeAppInvoiceService::grossLines([
+            'amount_due' => 11900,
+            'lines' => ['data' => [['description' => 'Service', 'unit_amount' => 2500, 'quantity' => 4]]],
+        ]);
+
+        self::assertSame([['description' => 'Service', 'quantity' => '4', 'unitPrice' => '25.00']], $lines);
     }
 
     public function testProrationCreditLine(): void
