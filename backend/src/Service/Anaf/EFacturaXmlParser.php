@@ -196,22 +196,39 @@ class EFacturaXmlParser
             $cif = $vatCode;
         }
 
-        // Fallback: CIF from PartyIdentification/ID
-        if (!$cif) {
-            $partyIdEl = $this->getFirstElement($party, self::NS_CAC, 'PartyIdentification');
-            if ($partyIdEl) {
-                $cif = $this->getElementValue($partyIdEl, self::NS_CBC, 'ID');
-            }
+        $partyIdEl = $this->getFirstElement($party, self::NS_CAC, 'PartyIdentification');
+        $partyId = $partyIdEl ? $this->getElementValue($partyIdEl, self::NS_CBC, 'ID') : null;
+
+        $legalEl = $this->getFirstElement($party, self::NS_CAC, 'PartyLegalEntity');
+        $legalId = $legalEl ? $this->getElementValue($legalEl, self::NS_CBC, 'CompanyID') : null;
+        $legalForm = $legalEl ? $this->getElementValue($legalEl, self::NS_CBC, 'CompanyLegalForm') : null;
+        if ($legalEl && !$name) {
+            $name = $this->getElementValue($legalEl, self::NS_CBC, 'RegistrationName');
         }
 
-        // Registration number from PartyLegalEntity
+        // A party not registered for VAT has no PartyTaxScheme. Its fiscal code is then the legal
+        // registration identifier (PartyLegalEntity/CompanyID), and PartyIdentification/ID often
+        // holds the trade register number. Whichever of the two reads as a fiscal code wins;
+        // PartyIdentification stays the last resort, as before.
+        if (!$cif) {
+            $cif = match (true) {
+                self::looksLikeFiscalCode($legalId) => $legalId,
+                self::looksLikeFiscalCode($partyId) => $partyId,
+                default => $partyId ?: $legalId,
+            };
+        }
+
+        // Registration number: the value written like a trade register number, wherever the
+        // issuer put it. Otherwise the legal identifier, unless that is the fiscal code again.
         $regNumber = null;
-        $legalEl = $this->getFirstElement($party, self::NS_CAC, 'PartyLegalEntity');
-        if ($legalEl) {
-            $regNumber = $this->getElementValue($legalEl, self::NS_CBC, 'CompanyID');
-            if (!$name) {
-                $name = $this->getElementValue($legalEl, self::NS_CBC, 'RegistrationName');
+        foreach ([$legalId, $partyId, $legalForm] as $candidate) {
+            if (self::looksLikeTradeRegisterNumber($candidate)) {
+                $regNumber = trim((string) $candidate);
+                break;
             }
+        }
+        if ($regNumber === null && $legalId && self::fiscalDigits($legalId) !== self::fiscalDigits($cif)) {
+            $regNumber = $legalId;
         }
 
         // Postal address
@@ -262,6 +279,25 @@ class EFacturaXmlParser
             phone: $phone,
             email: $email,
         );
+    }
+
+    /** A Romanian CUI (2 to 10 digits, with or without RO) or a CNP (13 digits). */
+    private static function looksLikeFiscalCode(?string $value): bool
+    {
+        return $value !== null && preg_match('/^(RO)?\s*(\d{2,10}|\d{13})$/i', trim($value)) === 1;
+    }
+
+    /** J40/1234/2020 and the like, or the 2024 format J2024012345678. */
+    private static function looksLikeTradeRegisterNumber(?string $value): bool
+    {
+        return $value !== null
+            && preg_match('/^[JFC]\s*(\d{1,2}\s*\/\s*\d+\s*\/\s*\d{4}|\d{10,14})$/i', trim($value)) === 1;
+    }
+
+    /** Digits of a fiscal code, so that RO123 and 123 compare equal. */
+    private static function fiscalDigits(?string $value): string
+    {
+        return preg_replace('/\D/', '', (string) $value);
     }
 
     /**
