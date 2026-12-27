@@ -103,7 +103,8 @@ COPY deploy/docker/php-fpm.conf /usr/local/etc/php-fpm.d/zz-storno.conf
 COPY deploy/docker/nginx.conf /etc/nginx/http.d/default.conf
 COPY deploy/docker/supervisord.conf /etc/supervisord.conf
 COPY deploy/docker/entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
+COPY deploy/docker/run-worker.sh /usr/local/bin/run-worker.sh
+RUN chmod +x /entrypoint.sh /usr/local/bin/run-worker.sh
 
 WORKDIR /app
 
