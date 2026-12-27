@@ -79,8 +79,8 @@ class StripeAppInvoiceService
         $lines = [];
         $stripeLines = $stripeInvoice['lines']['data'] ?? [];
         foreach ($stripeLines as $line) {
-            $unitPrice = ($line['unit_amount'] ?? $line['amount'] ?? 0) / 100;
             $quantity = $line['quantity'] ?? 1;
+            $unitPrice = self::unitPrice($line);
 
             $lines[] = [
                 'description' => $line['description'] ?? 'Stripe invoice line',
@@ -369,6 +369,31 @@ class StripeAppInvoiceService
         return $default
             ? [$default->getRate(), $default->getCategoryCode()]
             : ['21.00', 'S'];
+    }
+
+    /**
+     * Price of one unit of a Stripe invoice line, in the invoice currency.
+     *
+     * The app posts a line with `unit_amount` already set. A webhook event carries the raw
+     * Stripe line, where `amount` is the total of the line: taking it as the unit price
+     * multiplied the line by its quantity once more. The per-unit price is read from where the
+     * API version puts it, and otherwise worked out from the line total.
+     */
+    public static function unitPrice(array $line): float
+    {
+        $cents = $line['unit_amount']
+            ?? $line['price']['unit_amount']
+            ?? $line['pricing']['unit_amount_decimal']
+            ?? $line['unit_amount_excluding_tax']
+            ?? null;
+        if ($cents !== null && is_numeric($cents)) {
+            return (float) $cents / 100;
+        }
+
+        $quantity = (float) ($line['quantity'] ?? 1);
+        $amount = (float) ($line['amount'] ?? 0) / 100;
+
+        return $quantity > 0 ? round($amount / $quantity, 4) : $amount;
     }
 
     private function extractCif(array $taxIds): ?string
