@@ -655,4 +655,92 @@ class StripeAppDataTest extends ApiTestCase
 
         $this->assertSame('FR', $invoice->getClient()->getCountry());
     }
+
+    // ─── series picked by a Stripe metadata value ─────────────────────────────
+
+    private function seriesFor(\App\Entity\Company $company, string $prefix): \App\Entity\DocumentSeries
+    {
+        /** @var EntityManagerInterface $em */
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        $series = (new \App\Entity\DocumentSeries())
+            ->setCompany($company)
+            ->setPrefix($prefix)
+            ->setType('invoice')
+            ->setActive(true);
+        $em->persist($series);
+        $em->flush();
+
+        return $series;
+    }
+
+    public function testMetadataValuePicksTheMappedSeries(): void
+    {
+        $tokens = $this->linkAccount();
+        $token = $this->getAppTokenEntity($tokens['access_token']);
+        /** @var EntityManagerInterface $em */
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        $series = $this->seriesFor($token->getCompany(), 'TA' . random_int(100, 999));
+
+        $token->setSeriesMetadataKey('app');
+        $token->setSeriesMap(['alpha' => $series->getId()->toRfc4122()]);
+        $em->flush();
+
+        try {
+            /** @var \App\Service\StripeAppInvoiceService $service */
+            $service = self::getContainer()->get(\App\Service\StripeAppInvoiceService::class);
+            $payload = fn (array $metadata) => $this->usCustomer() + [
+                'id' => 'in_test_' . uniqid(),
+                'currency' => 'eur',
+                'created' => 1735689600,
+                'total' => 10000,
+                'lines' => ['data' => [
+                    ['description' => 'Service', 'amount' => 10000, 'quantity' => 1, 'metadata' => $metadata],
+                ]],
+            ];
+
+            $mapped = $service->createFromStripeInvoice($token, $payload(['app' => 'Alpha']));
+            $this->assertTrue($series->getId()->equals($mapped->getDocumentSeries()?->getId()));
+
+            $other = $service->createFromStripeInvoice($token, $payload(['app' => 'unmapped']));
+            $this->assertFalse($series->getId()->equals($other->getDocumentSeries()?->getId()));
+        } finally {
+            $token->setSeriesMetadataKey(null);
+            $token->setSeriesMap([]);
+            $em->flush();
+        }
+    }
+
+    public function testSettingsStoreTheSeriesMap(): void
+    {
+        $tokens = $this->linkAccount();
+        $token = $this->getAppTokenEntity($tokens['access_token']);
+        $series = $this->seriesFor($token->getCompany(), 'TB' . random_int(100, 999));
+        $seriesId = $series->getId()->toRfc4122();
+
+        $previous = $this->token;
+        $this->token = null;
+        $headers = ['X-Stripe-App-Token' => $tokens['access_token']];
+
+        $resp = $this->apiPut('/api/v1/stripe-app/settings', [
+            'seriesMetadataKey' => ' app ',
+            'seriesMap' => [' Beta ' => $seriesId],
+        ], $headers);
+        $this->assertResponseStatusCodeSame(200);
+        $this->assertSame('app', $resp['seriesMetadataKey']);
+        $this->assertSame(['beta' => $seriesId], $resp['seriesMap']);
+        $this->assertContains($seriesId, array_column($resp['series'], 'id'));
+
+        $this->apiPut('/api/v1/stripe-app/settings', [
+            'seriesMap' => ['beta' => '01a2b8cf-0000-7000-8000-000000000001'],
+        ], $headers);
+        $this->assertResponseStatusCodeSame(422);
+
+        $resp = $this->apiPut('/api/v1/stripe-app/settings', [
+            'seriesMetadataKey' => '',
+            'seriesMap' => [],
+        ], $headers);
+        $this->assertResponseStatusCodeSame(200);
+        $this->assertNull($resp['seriesMetadataKey']);
+        $this->token = $previous;
+    }
 }

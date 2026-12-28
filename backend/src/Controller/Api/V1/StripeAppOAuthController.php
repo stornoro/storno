@@ -9,6 +9,7 @@ use App\Entity\StripeAppToken;
 use App\Enum\DocumentStatus;
 use App\Manager\InvoiceManager;
 use App\Repository\CompanyRepository;
+use App\Repository\DocumentSeriesRepository;
 use App\Repository\InvoiceRepository;
 use App\Repository\OrganizationMembershipRepository;
 use App\Repository\StripeAppDeviceCodeRepository;
@@ -34,6 +35,7 @@ class StripeAppOAuthController extends AbstractController
         private readonly CompanyRepository $companyRepository,
         private readonly OrganizationMembershipRepository $membershipRepository,
         private readonly InvoiceRepository $invoiceRepository,
+        private readonly DocumentSeriesRepository $documentSeriesRepository,
         private readonly EntityManagerInterface $em,
         private readonly JWTEncoderInterface $jwtEncoder,
         private readonly UserProviderInterface $userProvider,
@@ -220,6 +222,7 @@ class StripeAppOAuthController extends AbstractController
 
         return $this->json([
             'autoMode' => $appToken->isAutoMode(),
+            ...$this->seriesSettings($appToken),
             'company' => [
                 'id' => $company->getId()->toRfc4122(),
                 'name' => $company->getName(),
@@ -245,8 +248,28 @@ class StripeAppOAuthController extends AbstractController
 
         $data = json_decode($request->getContent(), true);
 
+        if (!is_array($data)) {
+            $data = [];
+        }
+
         if (isset($data['autoMode'])) {
             $appToken->setAutoMode((bool) $data['autoMode']);
+        }
+
+        if (array_key_exists('seriesMetadataKey', $data)) {
+            $key = is_string($data['seriesMetadataKey']) ? trim($data['seriesMetadataKey']) : '';
+            if (mb_strlen($key) > 64) {
+                return $this->json(['error' => 'invalid_request', 'message' => 'The metadata key has more than 64 characters.'], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+            $appToken->setSeriesMetadataKey($key === '' ? null : $key);
+        }
+
+        if (array_key_exists('seriesMap', $data)) {
+            $map = $this->validSeriesMap($appToken, $data['seriesMap']);
+            if ($map === null) {
+                return $this->json(['error' => 'invalid_request', 'message' => 'The series map holds a value or a series that cannot be used.'], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+            $appToken->setSeriesMap($map);
         }
 
         $appToken->setUpdatedAt(new \DateTimeImmutable());
@@ -254,12 +277,76 @@ class StripeAppOAuthController extends AbstractController
 
         return $this->json([
             'autoMode' => $appToken->isAutoMode(),
+            ...$this->seriesSettings($appToken),
             'company' => [
                 'id' => $appToken->getCompany()->getId()->toRfc4122(),
                 'name' => $appToken->getCompany()->getName(),
                 'cif' => $appToken->getCompany()->getCif(),
             ],
         ]);
+    }
+
+    /**
+     * The series part of the settings: the metadata key, the value to series map and the
+     * invoice series of the company the map can point to.
+     *
+     * @return array{seriesMetadataKey: ?string, seriesMap: object, series: list<array{id: string, prefix: ?string, isDefault: bool}>}
+     */
+    private function seriesSettings(StripeAppToken $appToken): array
+    {
+        $series = [];
+        foreach ($this->documentSeriesRepository->findBy(
+            ['company' => $appToken->getCompany(), 'type' => 'invoice', 'active' => true],
+            ['prefix' => 'ASC'],
+        ) as $row) {
+            $series[] = [
+                'id' => $row->getId()->toRfc4122(),
+                'prefix' => $row->getPrefix(),
+                'isDefault' => $row->isDefault(),
+            ];
+        }
+
+        // A series deleted or deactivated after it was mapped is left out of the answer.
+        $known = array_column($series, 'id');
+        $map = array_filter($appToken->getSeriesMap(), static fn ($id) => in_array($id, $known, true));
+
+        return [
+            'seriesMetadataKey' => $appToken->getSeriesMetadataKey(),
+            'seriesMap' => (object) $map,
+            'series' => $series,
+        ];
+    }
+
+    /**
+     * @return array<string, string>|null the cleaned map, or null when an entry is not valid
+     */
+    private function validSeriesMap(StripeAppToken $appToken, mixed $raw): ?array
+    {
+        if ($raw === null) {
+            return [];
+        }
+        if (!is_array($raw) || count($raw) > 50) {
+            return null;
+        }
+
+        $map = [];
+        foreach ($raw as $value => $seriesId) {
+            $value = mb_strtolower(trim((string) $value));
+            if ($value === '' || mb_strlen($value) > 100 || !is_string($seriesId) || !Uuid::isValid($seriesId)) {
+                return null;
+            }
+            $series = $this->documentSeriesRepository->find(Uuid::fromString($seriesId));
+            if ($series === null
+                || !$series->isActive()
+                || $series->getType() !== 'invoice'
+                || !$series->getCompany()?->getId()->equals($appToken->getCompany()->getId())
+            ) {
+                return null;
+            }
+            $map[$value] = $series->getId()->toRfc4122();
+        }
+
+        return $map;
     }
 
     #[Route('/dashboard', name: 'stripe_app_dashboard', methods: ['GET'])]

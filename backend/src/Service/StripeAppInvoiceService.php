@@ -10,6 +10,7 @@ use App\Entity\User;
 use App\Enum\DocumentStatus;
 use App\Manager\InvoiceManager;
 use App\Repository\ClientRepository;
+use App\Repository\DocumentSeriesRepository;
 use App\Repository\InvoiceRepository;
 use App\Repository\VatRateRepository;
 use Doctrine\ORM\EntityManagerInterface;
@@ -23,6 +24,7 @@ class StripeAppInvoiceService
         private readonly ClientRepository $clientRepository,
         private readonly InvoiceRepository $invoiceRepository,
         private readonly VatRateRepository $vatRateRepository,
+        private readonly DocumentSeriesRepository $documentSeriesRepository,
         private readonly EntityManagerInterface $em,
         private readonly PaymentService $paymentService,
         private readonly LoggerInterface $logger,
@@ -120,6 +122,13 @@ class StripeAppInvoiceService
             // invoices every client outside the scope of VAT (category O).
             'autoApplyVatRules' => $company->isVatPayer(),
         ];
+
+        // A series chosen by a Stripe metadata value, when the merchant set that up. With no
+        // match the invoice takes the default series, as before.
+        $seriesId = $this->seriesFor($token, $stripeInvoice);
+        if ($seriesId !== null) {
+            $invoiceData['documentSeriesId'] = $seriesId;
+        }
 
         // Map Stripe's effective_at (or created) to issueDate so the invoice
         // reflects when Stripe finalised the bill, not whatever clock the
@@ -288,6 +297,75 @@ class StripeAppInvoiceService
      * Billing address of the Stripe customer. The shipping address stands in when the
      * billing address has no country.
      */
+    /**
+     * The id of the invoice series mapped to this Stripe invoice, or null for the default.
+     * A mapped series that was deleted, deactivated or belongs to another document type is
+     * skipped with a warning.
+     */
+    private function seriesFor(StripeAppToken $token, array $stripeInvoice): ?string
+    {
+        $key = $token->getSeriesMetadataKey();
+        $map = $token->getSeriesMap();
+        if ($key === null || $key === '' || $map === []) {
+            return null;
+        }
+
+        $value = self::metadataValue($stripeInvoice, $key);
+        if ($value === null) {
+            return null;
+        }
+
+        $seriesId = $map[mb_strtolower($value)] ?? null;
+        if (!is_string($seriesId) || !\Symfony\Component\Uid\Uuid::isValid($seriesId)) {
+            return null;
+        }
+
+        $series = $this->documentSeriesRepository->find(\Symfony\Component\Uid\Uuid::fromString($seriesId));
+        $usable = $series !== null
+            && $series->isActive()
+            && $series->getType() === 'invoice'
+            && $series->getCompany()?->getId()->equals($token->getCompany()->getId());
+        if (!$usable) {
+            $this->logger->warning('Stripe App: mapped series is not usable, default series taken', [
+                'stripeInvoiceId' => $stripeInvoice['id'] ?? null,
+                'seriesId' => $seriesId,
+            ]);
+
+            return null;
+        }
+
+        return $seriesId;
+    }
+
+    /**
+     * The value of a metadata key on a Stripe invoice. Looked up on the lines first (Stripe
+     * copies the subscription's metadata onto its lines), then on the subscription details,
+     * then on the invoice. Metadata set only on the product is not part of an invoice and is
+     * not read.
+     */
+    public static function metadataValue(array $stripeInvoice, string $key): ?string
+    {
+        $sources = [];
+        foreach ($stripeInvoice['lines']['data'] ?? [] as $line) {
+            $sources[] = $line['metadata'] ?? null;
+        }
+        $sources[] = $stripeInvoice['subscription_details']['metadata'] ?? null;
+        $sources[] = $stripeInvoice['parent']['subscription_details']['metadata'] ?? null;
+        $sources[] = $stripeInvoice['metadata'] ?? null;
+
+        foreach ($sources as $metadata) {
+            if (!is_array($metadata)) {
+                continue;
+            }
+            $value = $metadata[$key] ?? null;
+            if (is_scalar($value) && trim((string) $value) !== '') {
+                return trim((string) $value);
+            }
+        }
+
+        return null;
+    }
+
     private function addressOf(array $stripeInvoice): array
     {
         $address = $stripeInvoice['customer_address'] ?? [];
