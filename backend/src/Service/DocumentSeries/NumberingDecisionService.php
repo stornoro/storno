@@ -24,7 +24,7 @@ class NumberingDecisionService
         'proforma' => 'Factură proformă',
         'delivery_note' => 'Aviz de însoțire a mărfii',
         'receipt' => 'Chitanță',
-        'voucher' => 'Bon fiscal',
+        'voucher' => 'Bon',
     ];
 
     /** Display order of the document types in the decision table. */

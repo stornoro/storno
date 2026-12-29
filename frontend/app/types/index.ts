@@ -1041,6 +1041,8 @@ export interface VatReport {
   to: string
   filters: VatReportFilters
   currencies: string[]
+  /** The company's configured rates legal in the period plus the rates in use, highest first ("21.00"). */
+  availableVatRates: string[]
   outgoing: Record<string, VatBucket>
   incoming: Record<string, VatBucket>
   totals: {
@@ -1120,10 +1122,15 @@ export interface SalesKpiPeriodBlock {
   count: number
 }
 
+/** Payments received in the period: count is the invoices they settle, paymentCount the payments. */
+export interface SalesKpiCollectedBlock extends SalesKpiPeriodBlock {
+  paymentCount: number
+}
+
 export interface SalesKpiSummary {
   annualTotal: SalesKpiAnnualTotal
   periodInvoiced: SalesKpiPeriodBlock
-  periodCollected: SalesKpiPeriodBlock
+  periodCollected: SalesKpiCollectedBlock
   periodOutstanding: SalesKpiPeriodBlock
 }
 
@@ -1939,6 +1946,13 @@ export interface LicenseKey {
     invoicesThisMonth: number
   } | null
   lastViolations: string[] | null
+}
+
+/** Signed licence token from POST /v1/licensing/keys/{id}/jwt, checked offline by the instance. */
+export interface LicenseJwt {
+  jwt: string
+  expiresAt: string
+  plan: string
 }
 
 export interface WebhookDelivery {

@@ -918,6 +918,9 @@ onMounted(async () => {
               class="w-full"
             />
           </UFormField>
+          <p class="col-span-3 -mt-1 text-xs text-muted">
+            {{ $t('products.defaultPriceHint') }}
+          </p>
         </div>
 
         <!-- VAT + Unit row -->

@@ -317,11 +317,11 @@ MD;
         $body = <<<'MD'
 Stimate/Stimata **[[client_name]]**,
 
-Va transmitem alaturat bonul fiscal **nr. [[receipt_number]]** emis in data de **[[issue_date]]**, in valoare totala de **[[total]] [[currency]]**.
+Va transmitem alaturat bonul **nr. [[receipt_number]]** emis in data de **[[issue_date]]**, in valoare totala de **[[total]] [[currency]]**.
 
 ---
 
-### Detalii bon fiscal
+### Detalii bon
 
 - **Numar bon:** [[receipt_number]]
 - **Data emitere:** [[issue_date]]
@@ -329,7 +329,7 @@ Va transmitem alaturat bonul fiscal **nr. [[receipt_number]]** emis in data de *
 
 ---
 
-Pentru orice intrebare legata de acest bon fiscal, nu ezitati sa ne contactati.
+Pentru orice intrebare legata de acest bon, nu ezitati sa ne contactati.
 
 Cu stima,
 **[[company_name]]**
@@ -338,7 +338,7 @@ MD;
         $template = new EmailTemplate();
         $template->setCompany($company);
         $template->setName('Sablon standard bon');
-        $template->setSubject('Bon fiscal [[receipt_number]] - [[company_name]]');
+        $template->setSubject('Bon [[receipt_number]] - [[company_name]]');
         $template->setBody($body);
         $template->setCategory('receipt');
         $template->setIsDefault(true);

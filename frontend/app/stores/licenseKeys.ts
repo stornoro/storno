@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import type { LicenseKey } from '~/types'
+import type { LicenseJwt, LicenseKey } from '~/types'
 
 export const useLicenseKeyStore = defineStore('licenseKeys', () => {
   const items = ref<LicenseKey[]>([])
@@ -54,6 +54,19 @@ export const useLicenseKeyStore = defineStore('licenseKeys', () => {
     }
   }
 
+  // The token is signed on each call and is not stored, so the owner can fetch it again at any time.
+  async function generateLicenseJwt(id: string): Promise<LicenseJwt | null> {
+    const { post } = useApi()
+    error.value = null
+    try {
+      return await post<LicenseJwt>(`/v1/licensing/keys/${id}/jwt`, {})
+    }
+    catch (err: any) {
+      error.value = err?.data?.error ? translateApiError(err.data.error) : err?.data?.message ?? 'Eroare la generarea cheii JWT.'
+      return null
+    }
+  }
+
   function $reset() {
     items.value = []
     loading.value = false
@@ -62,6 +75,6 @@ export const useLicenseKeyStore = defineStore('licenseKeys', () => {
 
   return {
     items, loading, error,
-    fetchLicenseKeys, createLicenseKey, revokeLicenseKey, $reset,
+    fetchLicenseKeys, createLicenseKey, revokeLicenseKey, generateLicenseJwt, $reset,
   }
 })

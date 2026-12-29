@@ -124,7 +124,7 @@ class ReceiptManager
     public function update(Receipt $receipt, array $data, User $user): Receipt
     {
         if (!$receipt->isEditable()) {
-            throw new \DomainException('Bonul fiscal nu poate fi editat.');
+            throw new \DomainException('Bonul nu poate fi editat.');
         }
 
         // Update scalar fields
@@ -224,7 +224,7 @@ class ReceiptManager
     public function delete(Receipt $receipt): void
     {
         if (!$receipt->isDeletable()) {
-            throw new \DomainException('Bonul fiscal nu poate fi sters.');
+            throw new \DomainException('Bonul nu poate fi sters.');
         }
 
         $receipt->setDeletedAt(new \DateTimeImmutable());

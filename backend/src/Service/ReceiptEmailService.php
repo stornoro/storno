@@ -52,9 +52,9 @@ class ReceiptEmailService
             $body = $body ?? $template->getBody();
         }
 
-        $subject = $subject ?? sprintf('Bon fiscal %s - %s', $receiptNumber, $companyName);
+        $subject = $subject ?? sprintf('Bon %s - %s', $receiptNumber, $companyName);
         $body = $body ?? sprintf(
-            "Buna ziua,\n\nVa trimitem atasat bonul fiscal %s.\n\nCu stima,\n%s",
+            "Buna ziua,\n\nVa trimitem atasat bonul %s.\n\nCu stima,\n%s",
             $receiptNumber,
             $companyName,
         );
@@ -217,7 +217,7 @@ class ReceiptEmailService
         $receiptNumber = $receipt->getNumber() ?? 'N/A';
         $companyName = $receipt->getCompany()?->getName() ?? '';
 
-        return sprintf('Bon fiscal %s - %s', $receiptNumber, $companyName);
+        return sprintf('Bon %s - %s', $receiptNumber, $companyName);
     }
 
     public function getDefaultBody(Receipt $receipt): string
@@ -226,7 +226,7 @@ class ReceiptEmailService
         $companyName = $receipt->getCompany()?->getName() ?? '';
 
         return sprintf(
-            "Buna ziua,\n\nVa trimitem atasat bonul fiscal %s.\n\nCu stima,\n%s",
+            "Buna ziua,\n\nVa trimitem atasat bonul %s.\n\nCu stima,\n%s",
             $receiptNumber,
             $companyName,
         );

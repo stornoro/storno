@@ -41,7 +41,7 @@ const generalLabels: LabelDef[] = [
   { key: 'proforma_title', label: 'FACTURA PROFORMA', hideable: false },
   { key: 'credit_note_title', label: 'FACTURA DE RAMBURSARE', hideable: false },
   { key: 'delivery_note_title', label: 'AVIZ DE INSOTIRE A MARFII', hideable: false },
-  { key: 'receipt_title', label: 'BON FISCAL', hideable: false },
+  { key: 'receipt_title', label: 'BON', hideable: false },
   { key: 'date_label', label: 'Data', hideable: false },
   { key: 'due_date', label: 'Scadenta', hideable: false },
   { key: 'subtotal', label: 'Subtotal', hideable: false },

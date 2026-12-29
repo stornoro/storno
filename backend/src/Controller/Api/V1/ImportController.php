@@ -64,7 +64,7 @@ class ImportController extends AbstractController
         'invoices_received'    => 'Facturi primite',
         'recurring_invoices'   => 'Facturi recurente',
         'platform_sales'       => 'Vânzări prin platforme (Uber, Bolt, Glovo, Tazz)',
-        'receipts'             => 'Bonuri fiscale (casă de marcat)',
+        'receipts'             => 'Bonuri (casă de marcat)',
         'payments'             => 'Încasări (facturi emise)',
     ];
 

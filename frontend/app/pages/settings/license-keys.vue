@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { LicenseKey } from '~/types'
+import type { LicenseJwt, LicenseKey } from '~/types'
 
 definePageMeta({ middleware: ['auth', 'permissions'] })
 
@@ -16,6 +16,11 @@ const slideoverOpen = ref(false)
 const secretOpen = ref(false)
 const saving = ref(false)
 const createdKey = ref<string | null>(null)
+// The JWT shown in the secret modal, after a create or a fetch for an existing key.
+const issuedJwt = ref<LicenseJwt | null>(null)
+// Set when the key was created but the server could not sign a JWT for it.
+const jwtError = ref<string | null>(null)
+const jwtLoadingId = ref<string | null>(null)
 const instanceName = ref('')
 const expandedViolations = ref<string | null>(null)
 
@@ -37,7 +42,7 @@ function getStatusLabel(key: LicenseKey): string {
   return $t('licenseKeys.active')
 }
 
-const { formatRelative } = useDate()
+const { formatRelative, formatDate } = useDate()
 
 function formatRelativeDate(date: string | null): string {
   if (!date) return $t('licenseKeys.never')
@@ -66,6 +71,8 @@ const columns = [
 
 function openCreate() {
   createdKey.value = null
+  issuedJwt.value = null
+  jwtError.value = null
   instanceName.value = ''
   slideoverOpen.value = true
 }
@@ -75,8 +82,11 @@ async function onCreate() {
   const result = await store.createLicenseKey(instanceName.value.trim() || undefined)
   if (result) {
     createdKey.value = result.licenseKey ?? null
+    issuedJwt.value = await store.generateLicenseJwt(result.id)
+    // Without a JWT the online key is the only way in, and the server shows it only now.
+    jwtError.value = issuedJwt.value ? null : store.error
     slideoverOpen.value = false
-    if (createdKey.value) {
+    if (issuedJwt.value || createdKey.value) {
       secretOpen.value = true
     }
     else {
@@ -88,6 +98,35 @@ async function onCreate() {
   }
   saving.value = false
 }
+
+async function onShowJwt(key: LicenseKey) {
+  jwtLoadingId.value = key.id
+  const result = await store.generateLicenseJwt(key.id)
+  jwtLoadingId.value = null
+  if (!result) {
+    toast.add({ title: store.error ?? $t('licenseKeys.jwtError'), color: 'error' })
+    return
+  }
+  createdKey.value = null
+  jwtError.value = null
+  issuedJwt.value = result
+  secretOpen.value = true
+}
+
+const secretRows = computed(() => {
+  if (issuedJwt.value) return [{ label: $t('licenseKeys.jwtLabel'), value: issuedJwt.value.jwt }]
+  if (createdKey.value) return [{ label: $t('licenseKeys.onlineKeyLabel'), value: createdKey.value }]
+  return []
+})
+
+const secretTitle = computed(() => createdKey.value ? $t('licenseKeys.createSuccess') : $t('licenseKeys.jwtTitle'))
+
+const secretDescription = computed(() => issuedJwt.value ? $t('licenseKeys.jwtDescription') : undefined)
+
+const secretWarning = computed(() => {
+  if (issuedJwt.value) return $t('licenseKeys.jwtWarning', { date: formatDate(issuedJwt.value.expiresAt) })
+  return $t('licenseKeys.tokenWarning')
+})
 
 const revokeModalOpen = ref(false)
 const revokingKey = ref<LicenseKey | null>(null)
@@ -127,6 +166,15 @@ onMounted(() => {
         @click="openCreate"
       />
     </SettingsPageHeader>
+
+    <UAlert
+      color="info"
+      variant="subtle"
+      icon="i-lucide-info"
+      class="mb-4"
+      :title="$t('licenseKeys.howToTitle')"
+      :description="$t('licenseKeys.howToDescription')"
+    />
 
     <SettingsTableCard>
       <UTable
@@ -190,6 +238,16 @@ onMounted(() => {
           <div class="flex justify-end gap-1">
             <UButton
               v-if="row.original.active && can(P.ORG_MANAGE_BILLING)"
+              icon="i-lucide-file-key"
+              variant="ghost"
+              size="xs"
+              color="neutral"
+              :label="$t('licenseKeys.showJwt')"
+              :loading="jwtLoadingId === row.original.id"
+              @click="onShowJwt(row.original)"
+            />
+            <UButton
+              v-if="row.original.active && can(P.ORG_MANAGE_BILLING)"
               icon="i-lucide-ban"
               variant="ghost"
               size="xs"
@@ -234,9 +292,37 @@ onMounted(() => {
 
     <SettingsSecretModal
       v-model:open="secretOpen"
-      :title="$t('licenseKeys.createSuccess')"
-      :secrets="createdKey ? [{ value: createdKey }] : []"
-      :warning="$t('licenseKeys.tokenWarning')"
-    />
+      :title="secretTitle"
+      :description="secretDescription"
+      :secrets="secretRows"
+      :warning="secretWarning"
+    >
+      <UAlert
+        v-if="jwtError"
+        color="error"
+        variant="subtle"
+        icon="i-lucide-circle-alert"
+        :title="$t('licenseKeys.jwtError')"
+        :description="`${jwtError} ${$t('licenseKeys.jwtFallback')}`"
+      />
+      <div class="space-y-2 text-[13px] text-muted">
+        <p class="font-semibold text-highlighted">{{ $t('licenseKeys.usageTitle') }}</p>
+        <ol class="list-decimal space-y-2 pl-5">
+          <li>
+            {{ $t('licenseKeys.usageEnv') }}
+            <code class="mt-1 block rounded bg-elevated px-2 py-1 font-mono text-xs">LICENSE_KEY=...</code>
+          </li>
+          <li>
+            {{ $t('licenseKeys.usageRestart') }}
+            <code class="mt-1 block rounded bg-elevated px-2 py-1 font-mono text-xs">docker compose up -d backend</code>
+          </li>
+          <li>
+            {{ $t('licenseKeys.usageSync') }}
+            <code class="mt-1 block break-all rounded bg-elevated px-2 py-1 font-mono text-xs">docker compose exec -T backend php bin/console app:license:sync</code>
+          </li>
+        </ol>
+        <p>{{ issuedJwt ? $t('licenseKeys.usageJwtNote') : $t('licenseKeys.usageOnlineNote') }}</p>
+      </div>
+    </SettingsSecretModal>
   </div>
 </template>

@@ -93,7 +93,7 @@ supplier_signature: 'Semnatura furnizor'
 client_signature: 'Semnatura client'
 
 # Receipt (bon fiscal)
-receipt_title: 'BON FISCAL'
+receipt_title: 'BON'
 refund_title: 'BON DE RAMBURSARE'
 refund_of: 'Rambursare pentru'
 fiscal_number: 'Nr. fiscal'

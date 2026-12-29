@@ -220,6 +220,9 @@ const exactMap: Record<string, string> = {
 
   // ── Licensing / Plans ────────────────────────────────────────────
   'Invalid or revoked license key': 'Cheie de licenta invalida sau revocata.',
+  'License key is revoked': 'Cheia de licenta este revocata.',
+  'JWT signing is not configured on this server': 'Serverul nu poate semna chei JWT momentan.',
+  'Failed to load signing key': 'Serverul nu poate semna chei JWT momentan.',
   'Self-hosting license is not available on your current plan. Please upgrade to Business.': 'Licenta self-hosting nu este disponibila pe planul curent. Va rugam sa faceti upgrade la Business.',
   'Your current plan does not include self-hosting. Please upgrade to Business.': 'Planul curent nu include self-hosting. Va rugam sa faceti upgrade la Business.',
   'Self-hosted instances support a single organization. Ask the admin to invite you.': 'Instantele self-hosted suporta o singura organizatie. Cereti administratorului sa va invite.',

@@ -100,7 +100,7 @@ export const useReceiptStore = defineStore('receipts', () => {
       distinctCurrencies.value = response.distinctCurrencies ?? []
     }
     catch (err: any) {
-      error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-au putut incarca bonurile fiscale.'
+      error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-au putut incarca bonurile.'
       items.value = []
     }
     finally {
@@ -115,7 +115,7 @@ export const useReceiptStore = defineStore('receipts', () => {
       return await get<Receipt>(`/v1/receipts/${uuid}`)
     }
     catch (err: any) {
-      error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-a putut incarca bonul fiscal.'
+      error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-a putut incarca bonul.'
       return null
     }
   }
@@ -126,7 +126,7 @@ export const useReceiptStore = defineStore('receipts', () => {
       return await post<Receipt>('/v1/receipts', payload)
     }
     catch (err: any) {
-      error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-a putut crea bonul fiscal.'
+      error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-a putut crea bonul.'
       return null
     }
   }
@@ -137,7 +137,7 @@ export const useReceiptStore = defineStore('receipts', () => {
       return await put<Receipt>(`/v1/receipts/${uuid}`, payload)
     }
     catch (err: any) {
-      error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-a putut actualiza bonul fiscal.'
+      error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-a putut actualiza bonul.'
       return null
     }
   }
@@ -151,7 +151,7 @@ export const useReceiptStore = defineStore('receipts', () => {
       return true
     }
     catch (err: any) {
-      error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-a putut sterge bonul fiscal.'
+      error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-a putut sterge bonul.'
       return false
     }
   }
@@ -162,7 +162,7 @@ export const useReceiptStore = defineStore('receipts', () => {
       return await post<Receipt>(`/v1/receipts/${uuid}/issue`)
     }
     catch (err: any) {
-      error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-a putut emite bonul fiscal.'
+      error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-a putut emite bonul.'
       return null
     }
   }
@@ -173,7 +173,7 @@ export const useReceiptStore = defineStore('receipts', () => {
       return await post<Receipt>(`/v1/receipts/${uuid}/cancel`)
     }
     catch (err: any) {
-      error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-a putut anula bonul fiscal.'
+      error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-a putut anula bonul.'
       return null
     }
   }
@@ -184,7 +184,7 @@ export const useReceiptStore = defineStore('receipts', () => {
       return await post<Receipt>(`/v1/receipts/${uuid}/restore`)
     }
     catch (err: any) {
-      error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-a putut restaura bonul fiscal.'
+      error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-a putut restaura bonul.'
       return null
     }
   }
@@ -195,7 +195,7 @@ export const useReceiptStore = defineStore('receipts', () => {
       return await post<Invoice>(`/v1/receipts/${uuid}/convert`)
     }
     catch (err: any) {
-      error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-a putut converti bonul fiscal.'
+      error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-a putut converti bonul.'
       return null
     }
   }

@@ -93,7 +93,7 @@ supplier_signature: 'Supplier signature'
 client_signature: 'Client signature'
 
 # Receipt
-receipt_title: 'FISCAL RECEIPT'
+receipt_title: 'RECEIPT'
 refund_title: 'REFUND RECEIPT'
 refund_of: 'Refund of'
 fiscal_number: 'Fiscal no.'

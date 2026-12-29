@@ -205,7 +205,7 @@ if [ "${IS_FIRST_INSTALL}" = true ]; then
   # ── License key ──────────────────────────────────────────────────
   echo ""
   echo "  License key — leave empty for Community Edition (free forever)."
-  echo "  Get a key at: https://app.storno.ro/settings/billing"
+  echo "  Get a key (Business plan) at: https://app.storno.ro/settings/license-keys"
   read -r -p "  License key [community]: " LICENSE_KEY
   LICENSE_KEY="${LICENSE_KEY:-}"
 
@@ -486,9 +486,11 @@ echo ""
 
 if [ -z "${LICENSE_KEY:-}" ] && [ "${IS_FIRST_INSTALL}" = true ]; then
   echo -e "  ${YELLOW}Running Community Edition — Starter features, free forever.${NC}"
-  echo -e "  Upgrade anytime at: https://app.storno.ro/settings/billing"
+  echo -e "  A Business license key activates the Business plan: https://app.storno.ro/settings/license-keys"
   echo ""
 fi
 
-echo -e "  Create your first account by visiting the app URL above."
+echo -e "  Create the first account (asks for email and password):"
+echo -e "    docker compose -f ${STORNO_DIR}/docker-compose.yml exec backend php bin/console app:user:create --super-admin"
+echo -e "  Sign-up on the web page needs TURNSTILE_SECRET_KEY and MAILER_DSN set in .env."
 echo ""
