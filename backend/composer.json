@@ -87,6 +87,8 @@
                 "PKSA-73fb-bh12-j3mr": "api-platform/core 3.x: needs the 4.4 upgrade. Property-level security is not used.",
                 "PKSA-4tv9-q4tx-dtbw": "api-platform/core 3.x: needs the 4.4 upgrade. securityPostDenormalize is not used; no write operation.",
                 "PKSA-6qnp-f1m6-z5rd": "api-platform/core 3.x: needs the 4.4 upgrade. GraphQL is not installed.",
+                "PKSA-18x2-3py2-6t3d": "api-platform/core 3.x: needs the 4.4 upgrade. securityPostDenormalize is not used; no write operation.",
+                "PKSA-y368-ctxy-f5hd": "api-platform/core 3.x: needs the 4.4 upgrade. No operation takes a request body: the only one is a GET collection.",
                 "PKSA-gnn4-pxdg-q76m": "GraphQL is not installed. Fixed in 3.4.17, which is locked; the published range is wrong.",
                 "PKSA-gs8r-6kz6-pp56": "GraphQL is not installed. Fixed in 3.4.17, which is locked; the published range is wrong.",
                 "PKSA-jms4-fggn-5mmn": "GraphQL is not installed.",
