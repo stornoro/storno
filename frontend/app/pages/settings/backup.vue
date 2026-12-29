@@ -40,11 +40,18 @@ async function startBackup() {
 }
 
 watch(() => companyStore.currentCompanyId, () => {
+  // The job on screen belonged to the previous company.
+  backupStore.$reset()
   backupStore.fetchHistory()
 })
 
 onMounted(() => {
+  backupStore.enablePolling()
   backupStore.fetchHistory()
+})
+
+onUnmounted(() => {
+  backupStore.stopPolling()
 })
 </script>
 

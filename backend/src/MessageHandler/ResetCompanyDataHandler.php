@@ -32,18 +32,21 @@ class ResetCompanyDataHandler
             return;
         }
 
-        $this->purger->purge($this->em->getConnection(), $message->companyId);
+        // One transaction: a failure while recreating the defaults brings the purged data back.
+        $this->em->wrapInTransaction(function () use ($company, $message): void {
+            $this->purger->purge($this->em->getConnection(), $message->companyId);
 
-        // Reset sync timestamp so next sync re-fetches everything
-        $company->setLastSyncedAt(null);
-        $company->setSyncEnabled(false);
+            // Reset sync timestamp so next sync re-fetches everything
+            $company->setLastSyncedAt(null);
+            $company->setSyncEnabled(false);
 
-        // Recreate default data (same as company creation)
-        $this->documentSeriesManager->ensureDefaultSeries($company);
-        $this->companyManager->ensureDefaultEmailTemplates($company);
-        $this->companyManager->ensureDefaultVatRates($company);
+            // Recreate default data (same as company creation)
+            $this->documentSeriesManager->ensureDefaultSeries($company);
+            $this->companyManager->ensureDefaultEmailTemplates($company);
+            $this->companyManager->ensureDefaultVatRates($company);
 
-        $this->em->flush();
+            $this->em->flush();
+        });
 
         $this->logger->info('ResetCompanyData: Reset completed.', ['companyId' => $message->companyId]);
     }

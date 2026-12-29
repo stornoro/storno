@@ -208,6 +208,49 @@ final class InsightsAggregator
         }
     }
 
+    /**
+     * Rewrites every summary row of one company from its invoices, for invoices written with
+     * plain SQL that the listener never saw (a backup restore). Lines without an item get one
+     * first; the rest is the same work as app:insights:rebuild --company, without the progress.
+     */
+    public function rebuildCompany(string $companyId): void
+    {
+        $after = '';
+        while (true) {
+            $invoices = $this->conn->fetchAllAssociativeIndexed(
+                'SELECT i.id, i.company_id, i.direction, i.sender_cif, i.supplier_id FROM invoice i
+                 WHERE i.company_id = :company AND i.id > :after ORDER BY i.id LIMIT ' . self::TAG_BATCH,
+                ['company' => $companyId, 'after' => $after],
+            );
+            if ($invoices === []) {
+                break;
+            }
+            $lines = $this->conn->fetchAllAssociative(
+                'SELECT il.id, il.invoice_id, il.description, il.unit_of_measure FROM invoice_line il WHERE il.invoice_id IN (:ids) AND il.item_hash IS NULL',
+                ['ids' => array_map('strval', array_keys($invoices))],
+                ['ids' => ArrayParameterType::STRING],
+            );
+            $rows = array_map(static fn (array $line): array => $line + $invoices[$line['invoice_id']], $lines);
+            if ($rows !== []) {
+                $this->conn->transactional(fn () => $this->tagRows($rows));
+            }
+            $after = (string) array_key_last($invoices);
+        }
+
+        $this->purge($companyId);
+
+        $buckets = $this->conn->fetchAllAssociative(
+            "SELECT i.direction, DATE_FORMAT(i.issue_date, '%Y-%m-01') AS month FROM invoice i
+             WHERE i.company_id = :company AND i.direction IS NOT NULL AND i.issue_date IS NOT NULL
+             GROUP BY i.direction, DATE_FORMAT(i.issue_date, '%Y-%m-01')",
+            ['company' => $companyId],
+        );
+        foreach ($buckets as $bucket) {
+            $type = $bucket['direction'] === 'incoming' ? self::SUPPLIER : self::CLIENT;
+            $this->refreshMonth($companyId, $type, $bucket['month']);
+        }
+    }
+
     /** Removes every summary row of a company (company deletion, or before a rebuild from scratch). */
     public function purge(string $companyId): void
     {

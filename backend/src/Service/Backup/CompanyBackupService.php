@@ -6,46 +6,12 @@ use Doctrine\DBAL\Connection;
 use League\Flysystem\FilesystemOperator;
 use Psr\Log\LoggerInterface;
 
+/**
+ * Writes a company backup: the tables listed in BackupScope as JSON, plus the invoice and
+ * attachment files. What the archive does not hold is listed there too.
+ */
 class CompanyBackupService
 {
-    /**
-     * Tables with company_id column — matches CompanyDataPurger exactly.
-     */
-    private const COMPANY_TABLES = [
-        'document_series',
-        'bank_account',
-        'vat_rate',
-        'email_template',
-        'product',
-        'client',
-        'supplier',
-        'invoice',
-        'payment',
-        'efactura_message',
-        'proforma_invoice',
-        'recurring_invoice',
-        'delivery_note',
-        'email_log',
-        'anaf_token_link',
-        'import_job',
-        'borderou_transaction',
-    ];
-
-    /**
-     * Child tables joined through a parent table.
-     * [childTable, fkColumn, parentTable]
-     */
-    private const JOIN_TABLES = [
-        ['invoice_line', 'invoice_id', 'invoice'],
-        ['invoice_attachment', 'invoice_id', 'invoice'],
-        ['invoice_share_token', 'invoice_id', 'invoice'],
-        ['document_event', 'invoice_id', 'invoice'],
-        ['proforma_invoice_line', 'proforma_invoice_id', 'proforma_invoice'],
-        ['recurring_invoice_line', 'recurring_invoice_id', 'recurring_invoice'],
-        ['delivery_note_line', 'delivery_note_id', 'delivery_note'],
-        ['email_event', 'email_log_id', 'email_log'],
-    ];
-
     public function __construct(
         private readonly FilesystemOperator $defaultStorage,
         private readonly LoggerInterface $logger,
@@ -77,7 +43,7 @@ class CompanyBackupService
         $currentStepIndex = 0;
 
         // ── Export company-level tables ──────────────────────────────
-        foreach (self::COMPANY_TABLES as $table) {
+        foreach (BackupScope::COMPANY_TABLES as $table) {
             $this->reportProgress($progressCallback, $currentStepIndex, $totalSteps, "Exporting {$table}");
 
             $rows = $conn->fetchAllAssociative(
@@ -91,7 +57,7 @@ class CompanyBackupService
         }
 
         // ── Export child tables (joined through parent) ─────────────
-        foreach (self::JOIN_TABLES as [$child, $fk, $parent]) {
+        foreach (BackupScope::CHILD_TABLES as [$child, $fk, $parent]) {
             $this->reportProgress($progressCallback, $currentStepIndex, $totalSteps, "Exporting {$child}");
 
             $rows = $conn->fetchAllAssociative(
@@ -213,11 +179,7 @@ class CompanyBackupService
      */
     private function getAllTableNames(): array
     {
-        $tables = self::COMPANY_TABLES;
-        foreach (self::JOIN_TABLES as [$child]) {
-            $tables[] = $child;
-        }
-        return $tables;
+        return BackupScope::restoreOrder();
     }
 
     private function reportProgress(?callable $callback, int $current, int $total, string $step): void

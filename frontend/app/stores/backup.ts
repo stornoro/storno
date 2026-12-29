@@ -25,6 +25,17 @@ interface BackupProgress {
   entityCounts?: Record<string, number>
 }
 
+/** How often a pending job is asked about when no realtime event arrives. */
+const POLL_INTERVAL_MS = 4000
+/** Polling gives up after this many failed status calls in a row. */
+const POLL_MAX_FAILURES = 5
+/** Polling gives up when the job shows no change (status, progress, step) for this long. */
+const POLL_STALL_MS = 10 * 60 * 1000
+
+function isActive(job: BackupJob | null): boolean {
+  return !!job && (job.status === 'pending' || job.status === 'processing')
+}
+
 export const useBackupStore = defineStore('backup', () => {
   // ── State ──────────────────────────────────────────────────────────
   const history = ref<BackupJob[]>([])
@@ -34,6 +45,16 @@ export const useBackupStore = defineStore('backup', () => {
   const uploading = ref(false)
   const error = ref<string | null>(null)
 
+  // Centrifugo pushes progress and the end of a job, but a dropped socket or a blocked
+  // websocket would leave the page waiting forever. While a job runs, its status is also polled.
+  let pollTimer: ReturnType<typeof setTimeout> | null = null
+  let pollFailures = 0
+  // Bumped by $reset and stopPolling: an answer that arrives after either is dropped.
+  let pollGeneration = 0
+  // Only the backup page polls. It turns polling on when mounted and off when unmounted, so a
+  // request still in flight at unmount cannot start it again.
+  let pollingEnabled = false
+
   // ── Actions ────────────────────────────────────────────────────────
   async function createBackup(includeFiles: boolean = true): Promise<BackupJob | null> {
     const { post } = useApi()
@@ -42,6 +63,7 @@ export const useBackupStore = defineStore('backup', () => {
     try {
       const res = await post<{ job: BackupJob }>('/v1/backup', { includeFiles })
       currentJob.value = res.job
+      startPolling()
       return res.job
     }
     catch (err: any) {
@@ -53,23 +75,119 @@ export const useBackupStore = defineStore('backup', () => {
     }
   }
 
-  async function fetchStatus(jobId: string): Promise<void> {
+  async function requestStatus(jobId: string): Promise<BackupJob | null> {
     const { get } = useApi()
     try {
       const res = await get<{ job: BackupJob }>(`/v1/backup/${jobId}/status`)
-      currentJob.value = res.job
+      return res.job
     }
     catch (err: any) {
       error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-a putut incarca statusul.'
+      return null
     }
+  }
+
+  // A restore writes its progress inside its transaction, so the stored progress can lag behind
+  // what Centrifugo already showed. Never move the bar backwards.
+  function applyStatus(job: BackupJob): void {
+    const local = currentJob.value
+    if (local && local.id === job.id && isActive(local) && isActive(job) && local.progress > job.progress) {
+      job.progress = local.progress
+      job.currentStep = local.currentStep
+    }
+    currentJob.value = job
+  }
+
+  async function fetchStatus(jobId: string): Promise<boolean> {
+    const generation = pollGeneration
+    const job = await requestStatus(jobId)
+    if (!job || generation !== pollGeneration) return false
+    applyStatus(job)
+    return true
+  }
+
+  function cancelPolling(): void {
+    pollGeneration++
+    if (pollTimer) {
+      clearTimeout(pollTimer)
+      pollTimer = null
+    }
+  }
+
+  /** Turns polling on (the backup page, when mounted) and follows a running job if there is one. */
+  function enablePolling(): void {
+    pollingEnabled = true
+    startPolling()
+  }
+
+  /** Turns polling off (the backup page, when unmounted) and drops any answer still on its way. */
+  function stopPolling(): void {
+    pollingEnabled = false
+    cancelPolling()
+  }
+
+  function startPolling(): void {
+    if (!import.meta.client || !pollingEnabled || pollTimer || !isActive(currentJob.value)) return
+    pollFailures = 0
+    const generation = pollGeneration
+    const signature = (job: BackupJob) => `${job.status}|${job.progress}|${job.currentStep ?? ''}`
+    let lastSignature = signature(currentJob.value!)
+    let lastChangeAt = Date.now()
+
+    const tick = async () => {
+      pollTimer = null
+      const job = currentJob.value
+      if (generation !== pollGeneration || !job || !isActive(job)) return
+
+      const fresh = await requestStatus(job.id)
+      // Reset, unmounted, another job on screen, or Centrifugo already reported the end: drop it.
+      if (generation !== pollGeneration) return
+      const current = currentJob.value
+      if (!current || current.id !== job.id || !isActive(current)) return
+
+      pollFailures = fresh ? 0 : pollFailures + 1
+      if (fresh) {
+        applyStatus(fresh)
+      }
+      const updated = currentJob.value!
+
+      if (!isActive(updated)) {
+        if (updated.status === 'failed' && updated.errorMessage) {
+          error.value = updated.errorMessage
+        }
+        fetchHistory()
+        return
+      }
+
+      if (signature(updated) !== lastSignature) {
+        lastSignature = signature(updated)
+        lastChangeAt = Date.now()
+      }
+      if (pollFailures < POLL_MAX_FAILURES && Date.now() - lastChangeAt < POLL_STALL_MS) {
+        pollTimer = setTimeout(tick, POLL_INTERVAL_MS)
+      }
+    }
+
+    pollTimer = setTimeout(tick, POLL_INTERVAL_MS)
   }
 
   async function fetchHistory(): Promise<void> {
     const { get } = useApi()
+    const generation = pollGeneration
     loading.value = true
     try {
       const res = await get<{ data: BackupJob[] }>('/v1/backup/history')
+      // The company changed while the list was on its way.
+      if (generation !== pollGeneration) return
       history.value = res.data
+      // After a reload the running job is only known from the history: pick it up and follow it.
+      if (!isActive(currentJob.value)) {
+        const running = res.data.find(job => isActive(job))
+        if (running) {
+          currentJob.value = { ...running }
+          startPolling()
+        }
+      }
     }
     catch (err: any) {
       error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-a putut incarca istoricul.'
@@ -112,6 +230,7 @@ export const useBackupStore = defineStore('backup', () => {
         body: formData,
       })
       currentJob.value = res.job
+      startPolling()
       return res.job
     }
     catch (err: any) {
@@ -152,6 +271,7 @@ export const useBackupStore = defineStore('backup', () => {
   }
 
   function $reset(): void {
+    cancelPolling()
     history.value = []
     currentJob.value = null
     loading.value = false
@@ -176,6 +296,8 @@ export const useBackupStore = defineStore('backup', () => {
     downloadBackup,
     uploadRestore,
     handleProgress,
+    enablePolling,
+    stopPolling,
     $reset,
   }
 })

@@ -9,7 +9,6 @@ use App\Repository\CompanyRepository;
 use App\Repository\UserRepository;
 use App\Service\Backup\CompanyRestoreService;
 use App\Service\Centrifugo\CentrifugoService;
-use App\Service\CompanyDataPurger;
 use App\Service\NotificationService;
 use App\Service\Storage\OrganizationStorageResolver;
 use Doctrine\ORM\EntityManagerInterface;
@@ -25,7 +24,6 @@ class RestoreBackupHandler
         private readonly CompanyRepository $companyRepository,
         private readonly UserRepository $userRepository,
         private readonly CompanyRestoreService $restoreService,
-        private readonly CompanyDataPurger $dataPurger,
         private readonly FilesystemOperator $defaultStorage,
         private readonly OrganizationStorageResolver $storageResolver,
         private readonly NotificationService $notificationService,
@@ -66,36 +64,25 @@ class RestoreBackupHandler
             $zipContent = $storage->read($storagePath);
             $conn = $this->entityManager->getConnection();
 
-            // Optionally purge existing data first
-            if ($message->purgeExisting) {
-                $this->centrifugo->publish($channel, [
-                    'event' => 'restore_progress',
-                    'jobId' => (string) $job->getId(),
-                    'progress' => 5,
-                    'step' => 'Purging existing data',
-                ]);
-
-                $this->dataPurger->purge($conn, $message->companyId);
-            }
-
+            // The purge, when asked for, runs inside the restore's transaction: a failure at any
+            // point leaves the company as it was.
             $entityCounts = $this->restoreService->restore(
                 conn: $conn,
                 targetCompanyId: $message->companyId,
                 zipContent: $zipContent,
                 progressCallback: function (int $percent, string $step) use ($job, $channel) {
-                    // Scale progress: purge takes 0-10%, restore takes 10-100%
-                    $scaledPercent = 10 + (int) ($percent * 0.9);
-                    $job->setProgress($scaledPercent);
+                    $job->setProgress($percent);
                     $job->setCurrentStep($step);
                     $this->entityManager->flush();
 
                     $this->centrifugo->publish($channel, [
                         'event' => 'restore_progress',
                         'jobId' => (string) $job->getId(),
-                        'progress' => $scaledPercent,
+                        'progress' => $percent,
                         'step' => $step,
                     ]);
                 },
+                purgeExisting: $message->purgeExisting,
             );
 
             $job->setStatus('completed');

@@ -5,6 +5,7 @@ namespace App\MessageHandler;
 use App\Message\DeleteCompanyDataMessage;
 use App\Repository\CompanyRepository;
 use App\Service\CompanyDataPurger;
+use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
@@ -44,10 +45,13 @@ class DeleteCompanyDataHandler
 
             $conn = $this->em->getConnection();
 
-            $this->purger->purge($conn, $message->companyId);
+            // One transaction: when the company row cannot go, the purged data comes back.
+            $conn->transactional(function (Connection $conn) use ($message): void {
+                $this->purger->purge($conn, $message->companyId);
 
-            // Finally delete the company itself
-            $conn->executeStatement('DELETE FROM company WHERE id = ?', [$message->companyId]);
+                // Finally delete the company itself
+                $conn->executeStatement('DELETE FROM company WHERE id = ?', [$message->companyId]);
+            });
 
             $this->logger->info('DeleteCompanyData: Deletion completed.', ['companyId' => $message->companyId]);
         } finally {

@@ -4,6 +4,9 @@ namespace App\Tests\Unit;
 
 use App\Service\Backup\CompanyRestoreService;
 use App\Service\Cache\CompanyStatsCache;
+use App\Service\CompanyDataPurger;
+use App\Service\ExchangeRateService;
+use App\Service\Insights\InsightsAggregator;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Schema\AbstractSchemaManager;
 use Doctrine\DBAL\Schema\Column;
@@ -103,7 +106,13 @@ class CompanyRestoreStoragePathTest extends TestCase
             return 1;
         });
 
-        $service = new CompanyRestoreService($this->storage, new NullLogger(), $this->createMock(CompanyStatsCache::class));
+        $service = new CompanyRestoreService(
+            $this->storage,
+            new NullLogger(),
+            $this->createMock(CompanyStatsCache::class),
+            $this->createMock(CompanyDataPurger::class),
+            new InsightsAggregator($conn, $this->createMock(ExchangeRateService::class)),
+        );
         $service->restore($conn, self::TARGET, $zipContent);
     }
 

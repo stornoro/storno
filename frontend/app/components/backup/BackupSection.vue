@@ -38,26 +38,37 @@ watch(channel, (newChannel, oldChannel) => {
   if (newChannel) {
     subscribe(newChannel, (data: any) => {
       backupStore.handleProgress(data)
-
-      if (data.event === 'backup_completed') {
-        toast.add({
-          title: $t('backup.backupReady'),
-          description: $t('backup.backupReadyDesc'),
-          color: 'success',
-          icon: 'i-lucide-check-circle',
-        })
-      }
-      if (data.event === 'backup_error') {
-        toast.add({
-          title: $t('backup.backupFailed'),
-          description: data.error,
-          color: 'error',
-          icon: 'i-lucide-alert-circle',
-        })
-      }
     })
   }
 }, { immediate: true })
+
+// Toasts follow the job's status, so they show whether Centrifugo or the status poll saw the end.
+watch(
+  () => backupStore.currentJob ? `${backupStore.currentJob.id}|${backupStore.currentJob.status}` : '',
+  (now, before) => {
+    const [id, status] = now.split('|')
+    const [beforeId, beforeStatus] = (before ?? '').split('|')
+    const job = backupStore.currentJob
+    if (!job || id !== beforeId || (beforeStatus !== 'pending' && beforeStatus !== 'processing')) return
+
+    if (status === 'completed' && job.type === 'backup') {
+      toast.add({
+        title: $t('backup.backupReady'),
+        description: $t('backup.backupReadyDesc'),
+        color: 'success',
+        icon: 'i-lucide-check-circle',
+      })
+    }
+    if (status === 'failed') {
+      toast.add({
+        title: $t('backup.backupFailed'),
+        description: job.errorMessage ?? backupStore.error ?? undefined,
+        color: 'error',
+        icon: 'i-lucide-alert-circle',
+      })
+    }
+  },
+)
 
 onUnmounted(() => {
   if (channel.value) unsubscribe(channel.value)
