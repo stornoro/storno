@@ -144,7 +144,7 @@
         <template v-if="events.total > eventsLimit" #footer>
           <div class="flex justify-center">
             <UPagination
-              v-model="eventsPage"
+              v-model:page="eventsPage"
               :total="events.total"
               :items-per-page="eventsLimit"
             />
