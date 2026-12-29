@@ -1611,6 +1611,14 @@ class InvoiceController extends AbstractController
         if (!in_array($direction, ['outgoing', 'incoming'], true)) {
             return $this->json(['error' => 'Field "direction" must be "outgoing" or "incoming".'], Response::HTTP_BAD_REQUEST);
         }
+        foreach (['dateFrom' => $dateFrom, 'dateTo' => $dateTo] as $field => $value) {
+            if ($value !== null && $value !== '' && (!is_string($value) || \DateTimeImmutable::createFromFormat('!Y-m-d', $value)?->format('Y-m-d') !== $value)) {
+                return $this->json(['error' => sprintf('Field "%s" must be a date in YYYY-MM-DD format.', $field)], Response::HTTP_BAD_REQUEST);
+            }
+        }
+        if ($dateFrom && $dateTo && $dateFrom > $dateTo) {
+            return $this->json(['error' => 'dateFrom must be before or equal to dateTo.'], Response::HTTP_BAD_REQUEST);
+        }
 
         $filters = ['direction' => $direction, 'excludeCancelled' => true];
         if ($dateFrom) {
@@ -1652,7 +1660,8 @@ class InvoiceController extends AbstractController
         // Synchronous ZIP generation, written to a temporary file that is streamed and then deleted.
         $zipFile = $this->zipExportService->generateToFile($exportQueries->iterate($company, $filters));
         $label = $direction === 'outgoing' ? 'clienti' : 'furnizori';
-        $dateSuffix = date('Y-m-d');
+        // Named after the exported period when there is one, else after today.
+        $dateSuffix = $dateFrom && $dateTo ? $dateFrom . '_' . $dateTo : date('Y-m-d');
 
         $response = new \Symfony\Component\HttpFoundation\BinaryFileResponse($zipFile, 200, [
             'Content-Type' => 'application/zip',

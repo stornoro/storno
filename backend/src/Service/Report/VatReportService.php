@@ -5,7 +5,9 @@ namespace App\Service\Report;
 use App\Entity\Company;
 use App\Enum\DocumentStatus;
 use App\Enum\InvoiceDirection;
+use App\Entity\VatRate;
 use App\Repository\InvoiceRepository;
+use App\Repository\VatRateRepository;
 use App\Service\ExchangeRateService;
 
 class VatReportService
@@ -29,9 +31,20 @@ class VatReportService
         'currency' => 'EUR',
     ];
 
+    /**
+     * Romanian VAT rates in force, by date. Law 141/2025 replaced 19 / 9 / 5 % with 21 / 11 %
+     * on 2025-08-01. A VatRate row has no validity dates, so this schedule decides which of a
+     * company's configured rates belong to a period.
+     */
+    private const LEGAL_RATES = [
+        ['from' => null, 'to' => '2025-07-31', 'rates' => ['19.00', '9.00', '5.00', '0.00']],
+        ['from' => '2025-08-01', 'to' => null, 'rates' => ['21.00', '11.00', '0.00']],
+    ];
+
     public function __construct(
         private readonly InvoiceRepository $invoiceRepository,
         private readonly ExchangeRateService $exchangeRates,
+        private readonly VatRateRepository $vatRateRepository,
     ) {}
 
     /**
@@ -194,6 +207,10 @@ class VatReportService
      * `documentType` (invoice | credit_note), `finalOnly` (leave drafts, rejected and
      * converted documents out; cancelled ones are always out).
      *
+     * The rate rows are the company's active configured rates that were legal in the period,
+     * plus every rate the period's documents actually use; with a `vatRate` filter, only that
+     * rate. `availableVatRates` lists the same rates without the filter, for a rate picker.
+     *
      * @param array{from: \DateTimeInterface, to: \DateTimeInterface, period?: string, direction?: string|null, clientId?: string|null, supplierId?: string|null, currency?: string|null, vatRate?: string|float|null, documentType?: string|null, finalOnly?: bool} $options
      */
     public function generateFor(Company $company, array $options): array
@@ -238,8 +255,8 @@ class VatReportService
                 'documentType' => $options['documentType'] ?? null,
                 'finalOnly' => $finalOnly,
             ],
-            'outgoing' => $this->initVatBuckets(),
-            'incoming' => $this->initVatBuckets(),
+            'outgoing' => [],
+            'incoming' => [],
             'totals' => [
                 'outgoing' => ['taxableBase' => '0.00', 'vatAmount' => '0.00', 'total' => '0.00'],
                 'incoming' => ['taxableBase' => '0.00', 'vatAmount' => '0.00', 'total' => '0.00'],
@@ -269,6 +286,34 @@ class VatReportService
             }
         }
 
+        // Rows: the configured rates of the period plus the rates in use, highest first.
+        $usedRates = [];
+        foreach (['outgoing', 'incoming'] as $dir) {
+            foreach (array_keys($summary[$dir]) as $rate) {
+                $usedRates[(string) $rate] = true;
+            }
+        }
+        if ($vatRate !== null) {
+            // The sums above only hold the filtered rate; the picker still needs every rate of the period.
+            $usedRates = [];
+            foreach ($this->invoiceRepository->findUsedVatRates($company, $repoFilters) as $rate) {
+                $usedRates[$this->normalizeRate((string) $rate)] = true;
+            }
+        }
+        $available = array_fill_keys($this->configuredRatesFor($company, $from, $to), true) + $usedRates;
+        $available = array_map('strval', array_keys($available));
+        usort($available, static fn (string $a, string $b) => bccomp($b, $a, 2));
+        $summary['availableVatRates'] = $available;
+
+        $rows = $vatRate !== null ? [$vatRate] : $available;
+        foreach (['outgoing', 'incoming'] as $dir) {
+            $buckets = [];
+            foreach ($rows as $rate) {
+                $buckets[$rate] = $summary[$dir][$rate] ?? ['taxableBase' => '0.00', 'vatAmount' => '0.00'];
+            }
+            $summary[$dir] = $buckets;
+        }
+
         // Compute net VAT position
         $summary['netVat'] = bcsub(
             $summary['totals']['outgoing']['vatAmount'],
@@ -283,26 +328,37 @@ class VatReportService
         return $summary;
     }
 
-    private function initVatBuckets(): array
+    /**
+     * The company's active configured rates that were legal on at least one day of the period,
+     * normalized to two decimals. A company without configured rates gets the legal ones.
+     *
+     * @return list<string>
+     */
+    private function configuredRatesFor(Company $company, \DateTimeImmutable $from, \DateTimeImmutable $to): array
     {
-        return [
-            '21.00' => ['taxableBase' => '0.00', 'vatAmount' => '0.00'],
-            '9.00' => ['taxableBase' => '0.00', 'vatAmount' => '0.00'],
-            '5.00' => ['taxableBase' => '0.00', 'vatAmount' => '0.00'],
-            '0.00' => ['taxableBase' => '0.00', 'vatAmount' => '0.00'],
-        ];
+        $legal = [];
+        foreach (self::LEGAL_RATES as $period) {
+            if (($period['from'] === null || $to->format('Y-m-d') >= $period['from'])
+                && ($period['to'] === null || $from->format('Y-m-d') <= $period['to'])) {
+                foreach ($period['rates'] as $rate) {
+                    $legal[$rate] = true;
+                }
+            }
+        }
+
+        $configured = array_map(
+            fn (VatRate $r) => $this->normalizeRate((string) $r->getRate()),
+            $this->vatRateRepository->findActiveByCompany($company),
+        );
+        if ($configured === []) {
+            return array_keys($legal);
+        }
+
+        return array_values(array_unique(array_filter($configured, static fn (string $r) => isset($legal[$r]))));
     }
 
     private function normalizeRate(string $rate): string
     {
-        $numericRate = number_format((float) $rate, 2, '.', '');
-
-        return match (true) {
-            $numericRate === '21.00' => '21.00',
-            $numericRate === '9.00' => '9.00',
-            $numericRate === '5.00' => '5.00',
-            $numericRate === '0.00' => '0.00',
-            default => $numericRate,
-        };
+        return number_format((float) $rate, 2, '.', '');
     }
 }

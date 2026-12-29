@@ -5,7 +5,8 @@ nelmio_cors:
         allow_credentials: true
         allow_methods: ['GET', 'OPTIONS', 'POST', 'PUT', 'PATCH', 'DELETE']
         allow_headers: ['Content-Type', 'Authorization', 'X-Stripe-App-Token', 'X-Company', 'X-Organization']
-        expose_headers: ['Link']
+        # Content-Disposition: the app saves downloads under the name the API gives them.
+        expose_headers: ['Link', 'Content-Disposition']
         max_age: 3600
     paths:
         # Paths the Stripe extension iframe (Origin: null, X-Stripe-App-Token)

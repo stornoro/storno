@@ -680,6 +680,24 @@ class InvoiceRepository extends ServiceEntityRepository
     }
 
     /**
+     * The distinct line VAT rates of the invoices that match the filters, highest first.
+     *
+     * @return list<string>
+     */
+    public function findUsedVatRates(Company $company, array $filters = []): array
+    {
+        $rows = $this->filteredQueryBuilder($company, $filters)
+            ->innerJoin('i.lines', 'l')
+            ->select('DISTINCT l.vatRate AS vatRate')
+            ->resetDQLPart('orderBy')
+            ->orderBy('l.vatRate', 'DESC')
+            ->getQuery()
+            ->getArrayResult();
+
+        return array_map(static fn (array $row) => (string) $row['vatRate'], $rows);
+    }
+
+    /**
      * One page of ids (with their issue date, for the keyset cursor) in the export order:
      * issueDate DESC, id DESC.
      *

@@ -3,8 +3,10 @@
 namespace App\Tests\Unit;
 
 use App\Entity\Company;
+use App\Entity\VatRate;
 use App\Enum\DocumentStatus;
 use App\Repository\InvoiceRepository;
+use App\Repository\VatRateRepository;
 use App\Service\ExchangeRateService;
 use App\Service\Report\VatReportService;
 use PHPUnit\Framework\TestCase;
@@ -20,7 +22,16 @@ class VatReportServiceFiltersTest extends TestCase
      * Here it returns a fixed summary, so these tests cover what the service still does: the
      * filters it passes down and the report it assembles from the sums.
      */
-    private function service(array $summary): VatReportService
+    private array $usedRateFilters = [];
+
+    /** The rates a new company gets (CompanyManager::ensureDefaultVatRates). */
+    private const DEFAULT_RATES = ['21.00', '11.00', '9.00', '8.00', '5.00', '0.00'];
+
+    /**
+     * @param list<string> $configured active VatRate rows of the company
+     * @param list<string> $used       what findUsedVatRates returns (only asked with a vatRate filter)
+     */
+    private function service(array $summary, array $configured = self::DEFAULT_RATES, array $used = []): VatReportService
     {
         $repo = $this->createMock(InvoiceRepository::class);
         $repo->method('summarizeVatByCompanyFiltered')->willReturnCallback(function (Company $c, array $filters, ?string $vatRate) use ($summary) {
@@ -29,8 +40,16 @@ class VatReportServiceFiltersTest extends TestCase
 
             return $summary;
         });
+        $repo->method('findUsedVatRates')->willReturnCallback(function (Company $c, array $filters) use ($used) {
+            $this->usedRateFilters = $filters;
 
-        return new VatReportService($repo, $this->createMock(ExchangeRateService::class));
+            return $used;
+        });
+
+        $vatRates = $this->createMock(VatRateRepository::class);
+        $vatRates->method('findActiveByCompany')->willReturn(array_map(static fn (string $r) => (new VatRate())->setRate($r), $configured));
+
+        return new VatReportService($repo, $this->createMock(ExchangeRateService::class), $vatRates);
     }
 
     /** Two outgoing invoices (one a draft) in RON and one incoming in EUR. */
@@ -87,7 +106,7 @@ class VatReportServiceFiltersTest extends TestCase
         self::assertSame('110.00', $report['outgoing']['21.00']['taxableBase']);
         self::assertSame('23.10', $report['outgoing']['21.00']['vatAmount']);
         self::assertSame('4.50', $report['outgoing']['9.00']['vatAmount']);
-        self::assertSame('0.00', $report['outgoing']['5.00']['vatAmount']);
+        self::assertArrayNotHasKey('5.00', $report['outgoing']);
         self::assertSame('42.00', $report['totals']['incoming']['vatAmount']);
         self::assertSame('-14.40', $report['netVat']);
         self::assertSame(['outgoing' => 2, 'incoming' => 1], $report['invoiceCount']);
@@ -109,6 +128,69 @@ class VatReportServiceFiltersTest extends TestCase
         self::assertSame('9.00', $this->lastVatRate);
         self::assertSame('9.00', $report['filters']['vatRate']);
         self::assertSame(['outgoing' => 0, 'incoming' => 0], $report['invoiceCount']);
+    }
+
+    public function testRowsAreTheConfiguredRatesOfThePeriodPlusTheUsedOnes(): void
+    {
+        // 2026: 21 / 11 / 0 are legal; 9 % was abrogated in 2025 but an invoice still uses it.
+        $report = $this->service($this->summary())->generateFor(new Company(), ['from' => new \DateTimeImmutable('2026-09-01'), 'to' => new \DateTimeImmutable('2026-09-30')]);
+
+        self::assertSame(['21.00', '11.00', '9.00', '0.00'], array_keys($report['outgoing']));
+        self::assertSame(['21.00', '11.00', '9.00', '0.00'], array_keys($report['incoming']));
+        self::assertSame(['21.00', '11.00', '9.00', '0.00'], $report['availableVatRates']);
+        self::assertSame('0.00', $report['outgoing']['11.00']['taxableBase']);
+        self::assertSame('0.00', $report['incoming']['9.00']['vatAmount']);
+    }
+
+    public function testAbrogatedRatesWithoutUseGetNoRow(): void
+    {
+        $report = $this->service([])->generateFor(new Company(), ['from' => new \DateTimeImmutable('2026-01-01'), 'to' => new \DateTimeImmutable('2026-03-31')]);
+
+        self::assertSame(['21.00', '11.00', '0.00'], array_keys($report['outgoing']));
+        self::assertSame(['21.00', '11.00', '0.00'], $report['availableVatRates']);
+    }
+
+    public function testPeriodBeforeTheRateChangeKeepsTheOldRates(): void
+    {
+        $report = $this->service([], ['21.00', '19.00', '11.00', '9.00', '5.00', '0.00'])->generateFor(new Company(), ['from' => new \DateTimeImmutable('2025-03-01'), 'to' => new \DateTimeImmutable('2025-03-31')]);
+
+        self::assertSame(['19.00', '9.00', '5.00', '0.00'], $report['availableVatRates']);
+    }
+
+    public function testPeriodAcrossTheRateChangeKeepsBothSets(): void
+    {
+        $report = $this->service([], ['21.00', '19.00', '11.00', '9.00', '5.00', '0.00'])->generateFor(new Company(), ['from' => new \DateTimeImmutable('2025-01-01'), 'to' => new \DateTimeImmutable('2025-12-31')]);
+
+        self::assertSame(['21.00', '19.00', '11.00', '9.00', '5.00', '0.00'], $report['availableVatRates']);
+    }
+
+    public function testCompanyWithoutConfiguredRatesGetsTheLegalOnes(): void
+    {
+        $report = $this->service([], [])->generateFor(new Company(), ['from' => new \DateTimeImmutable('2026-09-01'), 'to' => new \DateTimeImmutable('2026-09-30')]);
+
+        self::assertSame(['21.00', '11.00', '0.00'], $report['availableVatRates']);
+    }
+
+    public function testRateFilterShowsOneRowAndStillListsEveryRateForThePicker(): void
+    {
+        $summary = ['outgoing' => [
+            'rates' => ['9.00' => ['taxableBase' => '50.00', 'vatAmount' => '4.50']],
+            'totals' => ['taxableBase' => '50.00', 'vatAmount' => '4.50', 'total' => '54.50', 'count' => 1],
+            'currencies' => ['RON'],
+        ]];
+        $report = $this->service($summary, self::DEFAULT_RATES, ['21.00', '9.00', '20'])->generateFor(new Company(), [
+            'from' => new \DateTimeImmutable('2026-09-01'),
+            'to' => new \DateTimeImmutable('2026-09-30'),
+            'vatRate' => '9',
+            'direction' => 'outgoing',
+        ]);
+
+        self::assertSame(['9.00'], array_keys($report['outgoing']));
+        self::assertSame(['9.00'], array_keys($report['incoming']));
+        self::assertSame('4.50', $report['outgoing']['9.00']['vatAmount']);
+        self::assertSame(['21.00', '20.00', '11.00', '9.00', '0.00'], $report['availableVatRates']);
+        // The picker lookup uses the same filters as the sums, the rate aside.
+        self::assertSame('outgoing', $this->usedRateFilters['direction']);
     }
 
     public function testMonthlyShortcutIsUnchanged(): void

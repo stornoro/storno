@@ -236,7 +236,8 @@ const filterSupplierId = ref('')
 const filterCurrency = ref('')
 const filterVatRate = ref('')
 const filterDocumentType = ref<'' | 'invoice' | 'credit_note'>('')
-const filterFinalOnly = ref<'all' | 'final'>('all')
+// Drafts stay out of the VAT summary unless asked for.
+const filterFinalOnly = ref<'all' | 'final'>('final')
 
 const loading = ref(false)
 const report = ref<VatReport | null>(null)
@@ -284,10 +285,16 @@ const currencyOptions = computed(() => {
   return [{ label: $t('common.all'), value: '' }, ...codes.map(c => ({ label: c, value: c }))]
 })
 
-const vatRateOptions = computed(() => [
-  { label: $t('common.all'), value: '' },
-  ...['21', '19', '11', '9', '5', '0'].map(r => ({ label: `${r}%`, value: r })),
-])
+// The rates the API lists for the period: the company's configured rates still legal then,
+// plus any rate its documents use. A picked rate stays listed when the period changes.
+const vatRateOptions = computed(() => {
+  const rates = (report.value?.availableVatRates ?? []).map(r => String(Number(r)))
+  if (filterVatRate.value && !rates.includes(filterVatRate.value)) rates.push(filterVatRate.value)
+  return [
+    { label: $t('common.all'), value: '' },
+    ...rates.map(r => ({ label: `${r}%`, value: r })),
+  ]
+})
 
 const documentTypeOptions = computed(() => [
   { label: $t('common.all'), value: '' },
@@ -296,8 +303,8 @@ const documentTypeOptions = computed(() => [
 ])
 
 const statusOptions = computed(() => [
-  { label: $t('reports.filters.statusAll'), value: 'all' },
   { label: $t('reports.filters.statusFinal'), value: 'final' },
+  { label: $t('reports.filters.statusAll'), value: 'all' },
 ])
 
 // Partners for the client / supplier filters, loaded once when a picker opens
@@ -331,7 +338,7 @@ const supplierOptions = computed(() => [
 
 const activeFilterCount = computed(() =>
   [filterDirection.value, filterClientId.value, filterSupplierId.value, filterCurrency.value, filterVatRate.value, filterDocumentType.value].filter(Boolean).length
-  + (filterFinalOnly.value === 'final' ? 1 : 0),
+  + (filterFinalOnly.value === 'all' ? 1 : 0),
 )
 
 function resetFilters() {
@@ -341,7 +348,7 @@ function resetFilters() {
   filterCurrency.value = ''
   filterVatRate.value = ''
   filterDocumentType.value = ''
-  filterFinalOnly.value = 'all'
+  filterFinalOnly.value = 'final'
 }
 
 const vatColumns = [
@@ -417,7 +424,8 @@ async function fetchReport() {
   if (filterCurrency.value) params.currency = filterCurrency.value
   if (filterVatRate.value) params.vatRate = filterVatRate.value
   if (filterDocumentType.value) params.documentType = filterDocumentType.value
-  if (filterFinalOnly.value === 'final') params.finalOnly = '1'
+  // The API counts final documents only unless told otherwise.
+  params.finalOnly = filterFinalOnly.value === 'final' ? '1' : '0'
 
   const { get } = useApi()
   loading.value = true

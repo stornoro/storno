@@ -99,6 +99,20 @@ class VatReportTest extends ApiTestCase
         $this->assertArrayHasKey('period', $data);
     }
 
+    public function testVatReportCountsOnlyFinalDocumentsByDefault(): void
+    {
+        $this->login();
+        $companyId = $this->getFirstCompanyId();
+
+        $data = $this->apiGet('/api/v1/reports/vat?year=2026&month=1', ['X-Company' => $companyId]);
+        $this->assertResponseStatusCodeSame(200);
+        $this->assertTrue($data['filters']['finalOnly']);
+
+        $data = $this->apiGet('/api/v1/reports/vat?year=2026&month=1&finalOnly=0', ['X-Company' => $companyId]);
+        $this->assertResponseStatusCodeSame(200);
+        $this->assertFalse($data['filters']['finalOnly']);
+    }
+
     public function testVatReportInvalidMonth(): void
     {
         $this->login();
@@ -118,11 +132,12 @@ class VatReportTest extends ApiTestCase
 
         $this->assertResponseStatusCodeSame(200);
 
-        // Check VAT rate buckets exist
+        // The configured rates legal in 2026 always get a row; the abrogated ones only when used.
         $this->assertArrayHasKey('21.00', $data['outgoing']);
-        $this->assertArrayHasKey('9.00', $data['outgoing']);
-        $this->assertArrayHasKey('5.00', $data['outgoing']);
+        $this->assertArrayHasKey('11.00', $data['outgoing']);
         $this->assertArrayHasKey('0.00', $data['outgoing']);
+        $this->assertContains('21.00', $data['availableVatRates']);
+        $this->assertSame(array_keys($data['outgoing']), $data['availableVatRates']);
 
         // Check structure of each bucket
         $this->assertArrayHasKey('taxableBase', $data['outgoing']['21.00']);

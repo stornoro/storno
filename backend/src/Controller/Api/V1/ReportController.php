@@ -106,7 +106,8 @@ class ReportController extends AbstractController
             'currency' => $currency ?: null,
             'vatRate' => $vatRate !== '' ? $vatRate : null,
             'documentType' => $documentType ?: null,
-            'finalOnly' => $q->getBoolean('finalOnly', false),
+            // Drafts, rejected and converted documents stay out unless finalOnly=0 asks for them.
+            'finalOnly' => $q->getBoolean('finalOnly', true),
         ]);
 
         return $this->json($report);

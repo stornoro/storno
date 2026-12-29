@@ -90,18 +90,25 @@ class SalesAnalysisService
             array_merge($amountBase, ['dateFrom' => $dateFrom, 'dateTo' => $dateTo])
         );
 
-        // Period collected
+        // Period collected: every payment received in the period on an outgoing invoice, partial
+        // ones included, whatever the invoice's issue date. Converted at the invoice's rate, as the
+        // payment is recorded in the invoice currency. The VAT part is the invoice's VAT share.
+        $pConvert = "CASE WHEN i.currency = :defaultCurrency THEN p.amount ELSE p.amount * COALESCE(i.exchange_rate, $fallbackRateSqlI) / :defaultRate END";
+        $paymentWhere = "p.company_id = :companyId AND i.company_id = :companyId AND i.direction = 'outgoing'
+               AND i.status NOT IN ('draft', 'cancelled') AND i.deleted_at IS NULL
+               AND p.payment_date >= :dateFrom AND p.payment_date <= :dateTo";
         $periodCollected = $conn->fetchAssociative(
-            "SELECT COALESCE(SUM($convertSubtotal), 0) AS subtotal,
-                    COALESCE(SUM($convertVat), 0) AS vat_total,
-                    COALESCE(SUM($convertTotal), 0) AS total,
-                    COUNT(*) AS cnt
-             FROM invoice
-             WHERE {$baseWhere}
-               AND issue_date >= :dateFrom AND issue_date <= :dateTo
-               AND paid_at IS NOT NULL",
+            "SELECT COALESCE(SUM($pConvert), 0) AS total,
+                    COALESCE(SUM(($pConvert) * i.vat_total / NULLIF(i.total, 0)), 0) AS vat_total,
+                    COUNT(DISTINCT p.invoice_id) AS cnt,
+                    COUNT(p.id) AS payment_cnt
+             FROM payment p
+             INNER JOIN invoice i ON i.id = p.invoice_id
+             WHERE {$paymentWhere}",
             array_merge($amountBase, ['dateFrom' => $dateFrom, 'dateTo' => $dateTo])
         );
+        // Floats: the conversion can make MySQL return a DOUBLE, which bcmath does not parse in every form.
+        $periodCollected['subtotal'] = number_format((float) $periodCollected['total'] - (float) $periodCollected['vat_total'], 2, '.', '');
 
         // Period outstanding
         $periodOutstanding = $conn->fetchAssociative(
@@ -116,11 +123,10 @@ class SalesAnalysisService
             array_merge($amountBase, ['dateFrom' => $dateFrom, 'dateTo' => $dateTo])
         );
 
-        // Monthly revenue
+        // Monthly revenue: invoiced by issue month, collected by payment month.
         $monthlyRows = $conn->fetchAllAssociative(
             "SELECT DATE_FORMAT(issue_date, '%Y-%m') AS month,
-                    COALESCE(SUM($convertTotal), 0) AS invoiced,
-                    COALESCE(SUM(CASE WHEN paid_at IS NOT NULL THEN ($convertTotal) ELSE 0 END), 0) AS collected
+                    COALESCE(SUM($convertTotal), 0) AS invoiced
              FROM invoice
              WHERE {$baseWhere}
                AND issue_date >= :dateFrom AND issue_date <= :dateTo
@@ -128,6 +134,24 @@ class SalesAnalysisService
              ORDER BY month",
             array_merge($amountBase, ['dateFrom' => $dateFrom, 'dateTo' => $dateTo])
         );
+        $monthlyCollected = $conn->fetchAllKeyValue(
+            "SELECT DATE_FORMAT(p.payment_date, '%Y-%m') AS month,
+                    COALESCE(SUM($pConvert), 0) AS collected
+             FROM payment p
+             INNER JOIN invoice i ON i.id = p.invoice_id
+             WHERE {$paymentWhere}
+             GROUP BY month",
+            array_merge($amountBase, ['dateFrom' => $dateFrom, 'dateTo' => $dateTo])
+        );
+        $monthly = [];
+        foreach ($monthlyRows as $row) {
+            $monthly[$row['month']] = ['month' => $row['month'], 'invoiced' => $row['invoiced'], 'collected' => '0'];
+        }
+        foreach ($monthlyCollected as $month => $collected) {
+            $monthly[$month] ??= ['month' => $month, 'invoiced' => '0'];
+            $monthly[$month]['collected'] = $collected;
+        }
+        ksort($monthly);
 
         // Recent invoices (last 10) — individual rows, no conversion needed
         $recentInvoices = $conn->fetchAllAssociative(
@@ -193,11 +217,13 @@ class SalesAnalysisService
                     'total' => $periodInvoiced['total'],
                     'count' => (int) $periodInvoiced['cnt'],
                 ],
+                // count = invoices with a payment in the period; paymentCount = the payments themselves.
                 'periodCollected' => [
                     'subtotal' => $periodCollected['subtotal'],
                     'vatTotal' => $periodCollected['vat_total'],
                     'total' => $periodCollected['total'],
                     'count' => (int) $periodCollected['cnt'],
+                    'paymentCount' => (int) $periodCollected['payment_cnt'],
                 ],
                 'periodOutstanding' => [
                     'subtotal' => $periodOutstanding['subtotal'],
@@ -206,11 +232,7 @@ class SalesAnalysisService
                     'count' => (int) $periodOutstanding['cnt'],
                 ],
             ],
-            'monthlyRevenue' => array_map(fn ($row) => [
-                'month' => $row['month'],
-                'invoiced' => $row['invoiced'],
-                'collected' => $row['collected'],
-            ], $monthlyRows),
+            'monthlyRevenue' => array_values($monthly),
             'recentInvoices' => array_map(fn ($row) => [
                 'id' => $row['id'],
                 'number' => $row['number'],

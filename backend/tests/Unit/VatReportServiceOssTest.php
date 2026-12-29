@@ -8,6 +8,7 @@ use App\Entity\Invoice;
 use App\Entity\InvoiceLine;
 use App\Enum\InvoiceDirection;
 use App\Repository\InvoiceRepository;
+use App\Repository\VatRateRepository;
 use App\Service\ExchangeRateService;
 use App\Service\Report\VatReportService;
 use PHPUnit\Framework\TestCase;
@@ -41,7 +42,7 @@ class VatReportServiceOssTest extends TestCase
             default => null,
         });
 
-        return new VatReportService($repo, $rates);
+        return new VatReportService($repo, $rates, $this->createMock(VatRateRepository::class));
     }
 
     private function company(): Company

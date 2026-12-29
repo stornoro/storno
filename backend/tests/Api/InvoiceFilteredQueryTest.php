@@ -150,7 +150,8 @@ class InvoiceFilteredQueryTest extends KernelTestCase
         self::assertSame('110.00', $report['outgoing']['21.00']['taxableBase']);
         self::assertSame('23.10', $report['outgoing']['21.00']['vatAmount']);
         self::assertSame('4.50', $report['outgoing']['9.00']['vatAmount']);
-        self::assertSame('0.00', $report['outgoing']['5.00']['vatAmount']);
+        // 5 % was abrogated before 2031 and nothing uses it, so it gets no row.
+        self::assertArrayNotHasKey('5.00', $report['outgoing']);
         self::assertSame('42.00', $report['totals']['incoming']['vatAmount']);
         self::assertSame('-6.00', $report['netVat']);
         self::assertSame(['outgoing' => 3, 'incoming' => 1], $report['invoiceCount']);
@@ -165,7 +166,9 @@ class InvoiceFilteredQueryTest extends KernelTestCase
         self::assertSame('50.00', $nine['totals']['outgoing']['taxableBase']);
         self::assertSame('4.50', $nine['totals']['outgoing']['vatAmount']);
         self::assertSame('54.50', $nine['totals']['outgoing']['total']);
-        self::assertSame('0.00', $nine['outgoing']['21.00']['vatAmount']);
+        self::assertSame(['9.00'], array_keys($nine['outgoing']));
+        self::assertContains('21.00', $nine['availableVatRates']);
+        self::assertContains('9.00', $nine['availableVatRates']);
         self::assertSame(['outgoing' => 1, 'incoming' => 0], $nine['invoiceCount']);
         self::assertSame(['RON'], $nine['currencies']);
 

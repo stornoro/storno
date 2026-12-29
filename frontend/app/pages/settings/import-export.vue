@@ -186,31 +186,54 @@ async function handleRevert(jobId: string) {
 const accountingExportOpen = ref(false)
 
 // ── e-Factura Export ──────────────────────────────────────────────
+// Same period picker and default (last month) as the accounting export.
+const {
+  selectedPreset: efacturaPreset,
+  customDateFrom: efacturaDateFrom,
+  customDateTo: efacturaDateTo,
+  presets: efacturaPresets,
+  resolvedRange: efacturaRange,
+  isCustom: efacturaIsCustom,
+} = usePeriodSelector('lastMonth')
+const efacturaRangeLabel = computed(() => {
+  const { dateFrom, dateTo } = efacturaRange.value
+  const show = (d: string) => d ? new Date(d).toLocaleDateString(intlLocale, { day: '2-digit', month: 'short', year: 'numeric' }) : '...'
+  return `${$t('accountingExport.selectedRange')}: ${show(dateFrom)} - ${show(dateTo)}`
+})
 const efacturaExportingKey = ref<string | null>(null)
 
 async function runEfacturaExport(direction: 'outgoing' | 'incoming') {
+  const { dateFrom, dateTo } = efacturaRange.value
+  if (!dateFrom || !dateTo || dateFrom > dateTo) {
+    toast.add({ title: $t('accountingExport.efacturaTitle'), description: $t('accountingExport.invalidDateRange'), color: 'error' })
+    return
+  }
   const { apiFetch } = useApi()
   efacturaExportingKey.value = direction
+  // The API answers with the ZIP, or with 202 and a JSON body when it builds a large one in the background.
+  const meta = { status: 0, disposition: null as string | null }
   try {
-    // Default to current month. Format from local components — toISOString()
-    // would shift the boundary back a day in positive-UTC offsets.
-    const now = new Date()
-    const y = now.getFullYear()
-    const m = now.getMonth()
-    const fmt = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-    const dateFrom = fmt(new Date(y, m, 1))
-    const dateTo = fmt(new Date(y, m + 1, 0))
-
     const blob = await apiFetch<Blob>('/v1/invoices/export/efactura-zip', {
       method: 'POST',
       body: { direction, dateFrom, dateTo },
       responseType: 'blob',
+      onResponse({ response }) {
+        meta.status = response.status
+        meta.disposition = response.headers.get('content-disposition')
+      },
     })
+    if (meta.status === 202) {
+      toast.add({ title: $t('invoices.exportZipStarted'), description: $t('invoices.exportZipStartedDescription'), color: 'info', icon: 'i-lucide-clock' })
+      return
+    }
     const label = direction === 'outgoing' ? 'clienti' : 'furnizori'
-    downloadBlob(blob, `efactura-${label}_${dateFrom}.zip`)
+    downloadBlob(blob, filenameFromContentDisposition(meta.disposition, `efactura-${label}_${dateFrom}_${dateTo}.zip`))
   }
   catch (err: any) {
-    const msg = err?.data?.error || $t('importExport.exportError')
+    // A blob response type also turns the error body into a Blob.
+    const data = err?.data instanceof Blob ? await err.data.text().then((t: string) => { try { return JSON.parse(t) } catch { return null } }) : err?.data
+    const key = data?.messageKey ? `backendMessages.${data.messageKey}` : null
+    const msg = key && $t(key) !== key ? $t(key) : (data?.error ? translateApiError(data.error) : $t('importExport.exportError'))
     toast.add({ title: $t('accountingExport.efacturaTitle'), description: msg, color: 'error' })
   }
   finally {
@@ -541,6 +564,15 @@ onUnmounted(() => {
         :description="$t('accountingExport.efacturaDescription')"
       >
         <SettingsCard rows>
+          <SettingsRow :title="$t('accountingExport.intervalLabel')" :description="efacturaRangeLabel" icon="i-lucide-calendar">
+            <div class="flex flex-wrap items-center justify-end gap-2">
+              <USelectMenu v-model="efacturaPreset" :items="efacturaPresets" value-key="value" size="sm" class="w-44" />
+              <template v-if="efacturaIsCustom">
+                <UInput v-model="efacturaDateFrom" type="date" size="sm" class="w-36" :aria-label="$t('period.dateFrom')" />
+                <UInput v-model="efacturaDateTo" type="date" size="sm" class="w-36" :aria-label="$t('period.dateTo')" />
+              </template>
+            </div>
+          </SettingsRow>
           <SettingsRow :title="$t('accountingExport.efacturaClientsLabel')" icon="i-lucide-send">
             <UButton
               :label="$t('accountingExport.efacturaExport')"

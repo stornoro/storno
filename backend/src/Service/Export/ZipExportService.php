@@ -54,10 +54,12 @@ class ZipExportService
                 $zip->addFromString("{$prefix}/{$prefix}.xml", $xml);
             }
 
-            // Add signature
+            // Add the ANAF signature, under the extension it was stored with (the e-Factura
+            // download holds an XML signature, archived as .sig.xml).
             $sigPath = $invoice->getSignaturePath();
             if ($sigPath && $this->defaultStorage->fileExists($sigPath)) {
-                $zip->addFromString("{$prefix}/{$prefix}.p7s", $this->defaultStorage->read($sigPath));
+                $sigExt = str_ends_with(strtolower($sigPath), '.xml') ? 'sig.xml' : 'p7s';
+                $zip->addFromString("{$prefix}/{$prefix}.{$sigExt}", $this->defaultStorage->read($sigPath));
             }
 
             // Add PDF (generate from XML if not cached)

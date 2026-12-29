@@ -136,4 +136,21 @@ class InvoiceExportTest extends ApiTestCase
 
         $this->assertResponseStatusCodeSame(400);
     }
+
+    public function testEfacturaZipValidatesThePeriod(): void
+    {
+        $this->login();
+        $headers = ['X-Company' => $this->getFirstCompanyId()];
+
+        $this->apiPost('/api/v1/invoices/export/efactura-zip', ['direction' => 'outgoing', 'dateFrom' => '2026-13-01', 'dateTo' => '2026-12-31'], $headers);
+        $this->assertResponseStatusCodeSame(400);
+
+        $this->apiPost('/api/v1/invoices/export/efactura-zip', ['direction' => 'outgoing', 'dateFrom' => '2026-12-01', 'dateTo' => '2026-11-30'], $headers);
+        $this->assertResponseStatusCodeSame(400);
+
+        // A valid period without invoices: nothing to archive.
+        $data = $this->apiPost('/api/v1/invoices/export/efactura-zip', ['direction' => 'outgoing', 'dateFrom' => '2033-01-01', 'dateTo' => '2033-01-31'], $headers);
+        $this->assertResponseStatusCodeSame(404);
+        $this->assertSame('error.invoice.no_invoices_for_period', $data['messageKey']);
+    }
 }

@@ -162,6 +162,8 @@ async function handleExport() {
         ? { ...winmentorOptions }
         : { ...cielOptions }
 
+    // The archive is saved under the name the API gives it (saga-export_<cif>_<date>.zip).
+    const meta = { disposition: null as string | null }
     const blob = await apiFetch<Blob>('/v1/accounting-export/zip', {
       method: 'POST',
       body: {
@@ -171,9 +173,12 @@ async function handleExport() {
         options,
       },
       responseType: 'blob',
+      onResponse({ response }) {
+        meta.disposition = response.headers.get('content-disposition')
+      },
     })
 
-    downloadBlob(blob, `saga-export_${dateFrom}_${dateTo}.zip`)
+    downloadBlob(blob, filenameFromContentDisposition(meta.disposition, `saga-export_${dateFrom}_${dateTo}.zip`))
     toast.add({ title: $t('accountingExport.exportSuccess'), color: 'success', icon: 'i-lucide-check-circle' })
     open.value = false
   }

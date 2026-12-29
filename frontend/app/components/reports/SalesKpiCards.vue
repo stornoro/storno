@@ -1,9 +1,10 @@
 <template>
-  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+  <!-- Four columns only from xl: next to the sidebar a 1024 px screen leaves each card too narrow for the amounts. -->
+  <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
     <!-- Annual Total -->
     <UCard :ui="{ root: 'overflow-hidden', body: 'relative' }">
       <div class="absolute inset-y-0 left-0 w-1 bg-(--ui-primary) rounded-l-lg" />
-      <div class="pl-3">
+      <div class="pl-3 min-w-0 @container">
         <div class="flex items-start justify-between mb-3">
           <div class="size-9 rounded-lg bg-(--ui-primary)/10 flex items-center justify-center shrink-0">
             <UIcon name="i-lucide-calendar" class="size-4.5 text-(--ui-primary)" />
@@ -13,8 +14,8 @@
         <div class="text-[11px] font-medium text-(--ui-text-muted) uppercase tracking-wide mb-1">
           {{ $t('reports.salesAnalysis.annualTotal') }} {{ data.annualTotal.year }}
         </div>
-        <div class="text-2xl font-bold tabular-nums text-(--ui-text-highlighted) leading-tight">
-          {{ formatMoney(data.annualTotal.amount) }}
+        <div class="text-lg @[12rem]:text-xl @[15rem]:text-2xl font-bold tabular-nums break-words text-(--ui-text-highlighted) leading-tight">
+          {{ formatAmount(data.annualTotal.amount) }}
         </div>
         <div class="text-xs text-(--ui-text-muted) mt-1">
           {{ $t('reports.salesAnalysis.annualTotal') }} {{ data.annualTotal.prevYear }}: {{ formatMoney(data.annualTotal.prevAmount) }}
@@ -25,7 +26,7 @@
     <!-- Period Invoiced -->
     <UCard :ui="{ root: 'overflow-hidden', body: 'relative' }">
       <div class="absolute inset-y-0 left-0 w-1 bg-(--ui-info) rounded-l-lg" />
-      <div class="pl-3">
+      <div class="pl-3 min-w-0 @container">
         <div class="flex items-start justify-between mb-3">
           <div class="size-9 rounded-lg bg-(--ui-info)/10 flex items-center justify-center shrink-0">
             <UIcon name="i-lucide-file-text" class="size-4.5 text-(--ui-info)" />
@@ -37,8 +38,8 @@
         <div class="text-[11px] font-medium text-(--ui-text-muted) uppercase tracking-wide mb-1">
           {{ $t('reports.salesAnalysis.periodInvoiced') }}
         </div>
-        <div class="text-2xl font-bold tabular-nums text-(--ui-text-highlighted) leading-tight">
-          {{ formatMoney(data.periodInvoiced.total) }}
+        <div class="text-lg @[12rem]:text-xl @[15rem]:text-2xl font-bold tabular-nums break-words text-(--ui-text-highlighted) leading-tight">
+          {{ formatAmount(data.periodInvoiced.total) }}
         </div>
         <div class="text-xs text-(--ui-text-muted) mt-1">
           {{ $t('reports.salesAnalysis.vatLabel') }}: {{ formatMoney(data.periodInvoiced.vatTotal) }}
@@ -49,7 +50,7 @@
     <!-- Period Collected -->
     <UCard :ui="{ root: 'overflow-hidden', body: 'relative' }">
       <div class="absolute inset-y-0 left-0 w-1 bg-(--ui-success) rounded-l-lg" />
-      <div class="pl-3">
+      <div class="pl-3 min-w-0 @container">
         <div class="flex items-start justify-between mb-3">
           <div class="size-9 rounded-lg bg-(--ui-success)/10 flex items-center justify-center shrink-0">
             <UIcon name="i-lucide-circle-check" class="size-4.5 text-(--ui-success)" />
@@ -58,16 +59,24 @@
             {{ data.periodCollected.count }} {{ $t('reports.salesAnalysis.invoices') }}
           </span>
         </div>
-        <div class="text-[11px] font-medium text-(--ui-text-muted) uppercase tracking-wide mb-1">
+        <div class="flex items-center gap-1 text-[11px] font-medium text-(--ui-text-muted) uppercase tracking-wide mb-1">
           {{ $t('reports.salesAnalysis.periodCollected') }}
+          <UTooltip :text="$t('reports.salesAnalysis.periodCollectedHint')">
+            <UIcon name="i-lucide-info" class="size-3.5 shrink-0" />
+          </UTooltip>
         </div>
-        <div class="text-2xl font-bold tabular-nums text-(--ui-success) leading-tight">
-          {{ formatMoney(data.periodCollected.total) }}
+        <div class="text-lg @[12rem]:text-xl @[15rem]:text-2xl font-bold tabular-nums break-words text-(--ui-success) leading-tight">
+          {{ formatAmount(data.periodCollected.total) }}
         </div>
         <!-- Collection rate progress bar -->
         <div class="mt-2 space-y-1">
           <div class="flex items-center justify-between">
-            <span class="text-[10px] text-(--ui-text-muted)">{{ $t('reports.salesAnalysis.collectionRate') }}</span>
+            <span class="flex items-center gap-1 text-[10px] text-(--ui-text-muted)">
+              {{ $t('reports.salesAnalysis.collectionRate') }}
+              <UTooltip :text="$t('reports.salesAnalysis.collectionRateHint')">
+                <UIcon name="i-lucide-info" class="size-3 shrink-0" />
+              </UTooltip>
+            </span>
             <span class="text-[10px] font-semibold text-(--ui-success)">{{ collectionRate.toFixed(0) }}%</span>
           </div>
           <div class="h-1.5 rounded-full bg-(--ui-border) overflow-hidden">
@@ -83,7 +92,7 @@
     <!-- Outstanding -->
     <UCard :ui="{ root: 'overflow-hidden', body: 'relative' }">
       <div class="absolute inset-y-0 left-0 w-1 bg-(--ui-warning) rounded-l-lg" />
-      <div class="pl-3">
+      <div class="pl-3 min-w-0 @container">
         <div class="flex items-start justify-between mb-3">
           <div class="size-9 rounded-lg bg-(--ui-warning)/10 flex items-center justify-center shrink-0">
             <UIcon name="i-lucide-circle-alert" class="size-4.5 text-(--ui-warning)" />
@@ -95,8 +104,8 @@
         <div class="text-[11px] font-medium text-(--ui-text-muted) uppercase tracking-wide mb-1">
           {{ $t('reports.salesAnalysis.periodOutstanding') }}
         </div>
-        <div class="text-2xl font-bold tabular-nums text-(--ui-warning) leading-tight">
-          {{ formatMoney(data.periodOutstanding.total) }}
+        <div class="text-lg @[12rem]:text-xl @[15rem]:text-2xl font-bold tabular-nums break-words text-(--ui-warning) leading-tight">
+          {{ formatAmount(data.periodOutstanding.total) }}
         </div>
         <!-- Outstanding rate progress bar -->
         <div class="mt-2 space-y-1">
@@ -126,6 +135,12 @@ const props = defineProps<{
 
 const { t: $t } = useI18n()
 const { formatMoney } = useMoney()
+
+// A plain space between the number and the currency, so a card too narrow for both
+// moves the currency to the next line instead of cutting it off.
+function formatAmount(value: string | number | null | undefined): string {
+  return formatMoney(value).replace(/[\u00A0\u202F]/g, ' ')
+}
 
 // Without a previous year there is nothing to compare with, so no percent is shown.
 const yoyDelta = computed<DeltaResult>(() => {
