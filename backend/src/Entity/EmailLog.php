@@ -20,6 +20,7 @@ use Symfony\Component\Uid\Uuid;
 #[ORM\Index(name: 'idx_emaillog_ses_msg_id', columns: ['ses_message_id'])]
 #[ORM\Index(name: 'idx_emaillog_category_sent', columns: ['category', 'sent_at'])]
 #[ORM\Index(name: 'idx_emaillog_sent_by_sent', columns: ['sent_by_id', 'sent_at'])]
+#[ORM\Index(name: 'idx_emaillog_batch', columns: ['batch_id'])]
 class EmailLog
 {
     #[ORM\Id]
@@ -95,6 +96,11 @@ class EmailLog
     #[Groups(['email_log:list', 'email_log:detail'])]
     private ?string $fromName = null;
 
+    /** Set on emails queued by one bulk request, so the request can be followed. */
+    #[ORM\Column(length: 36, nullable: true)]
+    #[Groups(['email_log:list', 'email_log:detail'])]
+    private ?string $batchId = null;
+
     /**
      * @var Collection<int, EmailEvent>
      */
@@ -113,6 +119,18 @@ class EmailLog
     public function getId(): ?Uuid
     {
         return $this->id;
+    }
+
+    public function getBatchId(): ?string
+    {
+        return $this->batchId;
+    }
+
+    public function setBatchId(?string $batchId): static
+    {
+        $this->batchId = $batchId;
+
+        return $this;
     }
 
     public function getInvoice(): ?Invoice

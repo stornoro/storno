@@ -16,6 +16,8 @@ services:
       REDIS_URL: redis://redis:6379
       LOCK_DSN: redis://redis:6379
       MESSENGER_TRANSPORT_DSN: redis://redis:6379/messages
+      # Queue of document emails. Empty: the DSN above plus "_email".
+      MESSENGER_EMAIL_TRANSPORT_DSN: ${MESSENGER_EMAIL_TRANSPORT_DSN:-}
       CENTRIFUGO_API_URL: http://centrifugo:8000/api
       CENTRIFUGO_API_KEY: ${CENTRIFUGO_API_KEY}
       CENTRIFUGO_TOKEN_HMAC_SECRET: ${CENTRIFUGO_TOKEN_HMAC_SECRET}

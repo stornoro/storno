@@ -8,6 +8,7 @@ use App\Entity\User;
 use App\Exception\EmailSendBlockedException;
 use App\Repository\ClientRepository;
 use App\Repository\EmailLogRepository;
+use App\Repository\EmailSuppressionRepository;
 use App\Service\LicenseManager;
 use App\Service\MailerConfigResolver;
 use App\Service\OutboundEmailGuard;
@@ -31,6 +32,7 @@ class OutboundEmailGuardTest extends TestCase
         bool $burstAccepted = true,
         int $sentLast24h = 0,
         array $clientEmails = ['client@example.com', 'a@x.ro', 'b@x.ro', 'c@x.ro', 'd@x.ro', 'e@x.ro'],
+        array $suppressed = [],
     ): OutboundEmailGuard {
         $license = $this->createMock(LicenseManager::class);
         $license->method('canSendEmails')->willReturn($canSend);
@@ -47,6 +49,11 @@ class OutboundEmailGuardTest extends TestCase
             static fn (Company $c, array $emails) => array_values(array_intersect(array_map('mb_strtolower', $emails), $clientEmails)),
         );
 
+        $suppressions = $this->createMock(EmailSuppressionRepository::class);
+        $suppressions->method('findSuppressed')->willReturnCallback(
+            static fn (array $emails) => array_values(array_intersect(array_map('mb_strtolower', $emails), $suppressed)),
+        );
+
         $limit = new RateLimit(
             $burstAccepted ? 5 : 0,
             new \DateTimeImmutable('+300 seconds'),
@@ -58,13 +65,13 @@ class OutboundEmailGuardTest extends TestCase
         $factory = $this->createMock(RateLimiterFactoryInterface::class);
         $factory->method('create')->willReturn($limiter);
 
-        return new OutboundEmailGuard($license, $resolver, $repo, $clients, $factory, $factory, new NullLogger());
+        return new OutboundEmailGuard($license, $resolver, $repo, $clients, $suppressions, $factory, $factory, new NullLogger());
     }
 
-    private function send(OutboundEmailGuard $guard, string $subject = 'Factura FCT0001 - Acme SRL', string $body = "Buna ziua,\n\nVa trimitem atasat factura FCT0001.", ?array $cc = null, ?array $bcc = null, string $to = 'client@example.com'): void
+    private function send(OutboundEmailGuard $guard, string $subject = 'Factura FCT0001 - Acme SRL', string $body = "Buna ziua,\n\nVa trimitem atasat factura FCT0001.", ?array $cc = null, ?array $bcc = null, string $to = 'client@example.com', ?Organization $org = null, bool $queued = false): void
     {
-        $company = (new Company())->setOrganization(new Organization());
-        $guard->assertCanSend($company, (new User())->setEmail('me@storno.ro'), 'invoice', $to, $cc, $bcc, $subject, $body);
+        $company = (new Company())->setOrganization($org ?? new Organization());
+        $guard->assertCanSend($company, (new User())->setEmail('me@storno.ro'), 'invoice', $to, $cc, $bcc, $subject, $body, $queued);
     }
 
     public function testOrdinaryInvoiceEmailPasses(): void
@@ -99,8 +106,117 @@ class OutboundEmailGuardTest extends TestCase
 
     public function testOwnSmtpSkipsWordingAndVolumeChecks(): void
     {
-        $this->send($this->makeGuard(ownSmtp: true, burstAccepted: false, sentLast24h: 99999), 'Wallet reminder');
+        $this->send($this->makeGuard(ownSmtp: true, burstAccepted: false, sentLast24h: 40000), 'Wallet reminder');
         $this->addToAssertionCount(1);
+    }
+
+    public function testOwnSmtpKeepsAHighDailyCap(): void
+    {
+        try {
+            $this->send($this->makeGuard(ownSmtp: true, sentLast24h: OutboundEmailGuard::OWN_SENDER_DAILY_LIMIT));
+            self::fail('expected block');
+        } catch (EmailSendBlockedException $e) {
+            self::assertSame(EmailSendBlockedException::CODE_DAILY_LIMIT, $e->errorCode);
+            self::assertStringNotContainsString('own domain', $e->getMessage());
+        }
+    }
+
+    public function testSuppressedRecipientIsBlockedOnEverySender(): void
+    {
+        foreach ([false, true] as $ownSmtp) {
+            try {
+                $this->send($this->makeGuard(ownSmtp: $ownSmtp, suppressed: ['client@example.com']), to: 'Client@Example.com');
+                self::fail('expected block');
+            } catch (EmailSendBlockedException $e) {
+                self::assertSame(EmailSendBlockedException::CODE_RECIPIENT_SUPPRESSED, $e->errorCode);
+                self::assertSame(422, $e->httpStatus);
+                self::assertFalse($e->isOrganizationWide());
+            }
+        }
+    }
+
+    public function testSuppressedCopyRecipientIsBlocked(): void
+    {
+        $this->expectException(EmailSendBlockedException::class);
+        $this->expectExceptionMessageMatches('/a@x\.ro rejected an earlier email/');
+        $this->send($this->makeGuard(suppressed: ['a@x.ro']), cc: ['a@x.ro']);
+    }
+
+    public function testPausedOrganizationCannotSendThroughThePlatformSender(): void
+    {
+        $org = (new Organization())->pauseEmailSending('9 of 100 emails bounced');
+        try {
+            $this->send($this->makeGuard(plan: LicenseManager::PLAN_BUSINESS), org: $org);
+            self::fail('expected block');
+        } catch (EmailSendBlockedException $e) {
+            self::assertSame(EmailSendBlockedException::CODE_SENDING_PAUSED, $e->errorCode);
+            self::assertSame(403, $e->httpStatus);
+            self::assertTrue($e->isOrganizationWide());
+        }
+
+        // Its own SMTP server is its own reputation
+        $this->send($this->makeGuard(ownSmtp: true), org: $org);
+
+        $org->resumeEmailSending();
+        $this->send($this->makeGuard(plan: LicenseManager::PLAN_BUSINESS), org: $org);
+        self::assertNotNull($org->getEmailSendingResumedAt());
+    }
+
+    public function testAdministratorRaisesTheDailyCap(): void
+    {
+        $org = (new Organization())->setEmailDailyLimitOverride(4000);
+        $guard = $this->makeGuard(plan: LicenseManager::PLAN_STARTER, sentLast24h: 3500);
+        $this->send($guard, org: $org);
+        self::assertSame(4000, $guard->getDailyLimit($org));
+        self::assertSame(300, $guard->getPlanDailyLimit($org));
+
+        $org->setEmailDailyLimitOverride(null);
+        $this->expectException(EmailSendBlockedException::class);
+        $this->send($guard, org: $org);
+    }
+
+    public function testPlatformSenderNeverGoesAboveItsCeiling(): void
+    {
+        $org = (new Organization())->setEmailDailyLimitOverride(20000);
+        $guard = $this->makeGuard(plan: LicenseManager::PLAN_BUSINESS, sentLast24h: OutboundEmailGuard::PLATFORM_SENDER_CEILING);
+        self::assertSame(OutboundEmailGuard::PLATFORM_SENDER_CEILING, $guard->getDailyLimit($org));
+
+        try {
+            $this->send($guard, org: $org);
+            self::fail('expected block');
+        } catch (EmailSendBlockedException $e) {
+            self::assertSame(EmailSendBlockedException::CODE_DAILY_LIMIT, $e->errorCode);
+            self::assertStringContainsString('own domain', $e->getMessage());
+        }
+
+        // The same override holds in full once the organization has its own SMTP server
+        self::assertSame(20000, $this->makeGuard(ownSmtp: true)->getDailyLimit($org));
+    }
+
+    public function testQueuedEmailSkipsTheBurstLimiterAndKeepsTheDailyCap(): void
+    {
+        $this->send($this->makeGuard(burstAccepted: false), queued: true);
+        $this->addToAssertionCount(1);
+
+        $this->expectException(EmailSendBlockedException::class);
+        $this->send($this->makeGuard(burstAccepted: false, sentLast24h: 30), queued: true);
+    }
+
+    public function testQueuedEmailIsCheckedAgainBeforeItLeaves(): void
+    {
+        $company = (new Company())->setOrganization(new Organization());
+        $this->makeGuard()->assertStillAllowed($company, 'invoice', 'client@example.com', null, null);
+
+        $paused = (new Company())->setOrganization((new Organization())->pauseEmailSending('complaints'));
+        try {
+            $this->makeGuard()->assertStillAllowed($paused, 'invoice', 'client@example.com', null, null);
+            self::fail('expected block');
+        } catch (EmailSendBlockedException $e) {
+            self::assertSame(EmailSendBlockedException::CODE_SENDING_PAUSED, $e->errorCode);
+        }
+
+        $this->expectException(EmailSendBlockedException::class);
+        $this->makeGuard(suppressed: ['client@example.com'])->assertStillAllowed($company, 'invoice', 'client@example.com', null, null);
     }
 
     public function testTooManyRecipients(): void

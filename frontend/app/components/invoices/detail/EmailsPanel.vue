@@ -15,7 +15,7 @@ const selectedId = ref<string | null>(null)
 const selected = computed(() => props.logs.find(l => l.id === selectedId.value) ?? props.logs[0] ?? null)
 
 function statusColor(status: string): 'info' | 'success' | 'warning' | 'error' | 'neutral' {
-  const map: Record<string, 'info' | 'success' | 'warning' | 'error' | 'neutral'> = { sent: 'info', delivered: 'success', bounced: 'warning', failed: 'error' }
+  const map: Record<string, 'info' | 'success' | 'warning' | 'error' | 'neutral'> = { queued: 'neutral', sent: 'info', delivered: 'success', bounced: 'warning', failed: 'error' }
   return map[status] || 'neutral'
 }
 

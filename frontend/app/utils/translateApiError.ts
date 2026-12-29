@@ -36,6 +36,7 @@ const exactMap: Record<string, string> = {
   'The email content was rejected by our abuse filter. Document emails must describe the attached document.': 'Continutul emailului a fost respins de filtrul anti-abuz. Emailurile trebuie sa descrie documentul atasat.',
   'The email body contains HTML that is not allowed.': 'Corpul emailului contine cod HTML nepermis.',
   'The email subject contains characters that are not allowed.': 'Subiectul emailului contine caractere nepermise.',
+  'Email sending is paused for this organization: too many emails were rejected or reported as spam. Contact support to resume it.': 'Trimiterea emailurilor este oprită pentru organizația ta, pentru că prea multe au fost respinse sau raportate ca spam. Scrie-ne ca să o reluăm.',
 
   // ── Security hardening (Sept 2026) ──────────────────────────────
   'PDF generation is not available on your plan.': 'Generarea PDF nu este disponibila pe planul dvs.',
@@ -249,10 +250,15 @@ const patternMap: [RegExp, string | ((match: RegExpMatchArray) => string)][] = [
     /^A document email can have at most (\d+) recipients \(to, cc and bcc combined\)\.$/,
     (m) => `Un email poate avea cel mult ${m[1]} destinatari (to, cc si bcc la un loc).`,
   ],
-  // Daily email limit reached (30 document emails per 24 hours on your plan).
+  // Daily email limit reached (30 document emails per 24 hours). Optionally followed by the own SMTP hint.
   [
-    /^Daily email limit reached \((\d+) document emails per 24 hours on your plan\)\.$/,
-    (m) => `Limita zilnica de emailuri a fost atinsa (${m[1]} emailuri de documente la 24 de ore pe planul dvs.).`,
+    /^Daily email limit reached \((\d+) document emails per 24 hours\)\.( Above this volume.*)?$/,
+    (m) => `Limita zilnica de emailuri a fost atinsa (${m[1]} emailuri de documente la 24 de ore).${m[2] ? ' Peste acest volum, emailurile se trimit de pe domeniul tau: configureaza serverul SMTP in setarile de email.' : ''}`,
+  ],
+  // victim@example.com rejected an earlier email: the mailbox does not exist. ...
+  [
+    /^(.+) rejected an earlier email: the mailbox does not exist\. Correct the address on the client before sending again\.$/,
+    () => 'Un email anterior către această adresă a fost respins: căsuța nu există. Corectează adresa clientului.',
   ],
   // Payment amount cannot exceed the remaining balance of 1500.00
   [

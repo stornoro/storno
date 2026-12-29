@@ -789,6 +789,9 @@ const cancelConfirmOpen = ref(false)
 const stornoConfirmOpen = ref(false)
 const markPaidConfirmOpen = ref(false)
 const markUnpaidConfirmOpen = ref(false)
+const emailConfirmOpen = ref(false)
+const emailResultOpen = ref(false)
+const emailResult = ref<{ queued: number, failed: number, reasons: Array<{ message: string, count: number }> }>({ queued: 0, failed: 0, reasons: [] })
 const qrPayModalOpen = ref(false)
 
 const eligibleForFinalize = computed(() =>
@@ -827,6 +830,15 @@ const eligibleForMarkUnpaid = computed(() =>
     && (i.paidAt || parseFloat(i.amountPaid) > 0)
     && !['draft', 'cancelled'].includes(i.status)
     && Number(i.total) >= 0,
+  ),
+)
+
+// Same rule as the single send: outgoing, neither draft nor cancelled.
+const eligibleForEmail = computed(() =>
+  invoicesStore.items.filter(i =>
+    selectedIds.value.includes(i.id)
+    && i.direction === 'outgoing'
+    && !['draft', 'cancelled'].includes(i.status),
   ),
 )
 
@@ -1047,6 +1059,38 @@ async function handleBulkMarkUnpaid() {
     toast.add({ title: invoicesStore.error || $t('common.error'), color: 'error' })
   }
   bulkLoading.value = false
+}
+
+const BULK_EMAIL_TRANSLATED_CODES = ['EMAIL_NO_RECIPIENT', 'EMAIL_RECIPIENT_SUPPRESSED', 'EMAIL_DAILY_LIMIT', 'EMAIL_SENDING_PAUSED', 'PLAN_LIMIT']
+
+function groupEmailErrors(errors: Array<{ error: string, code?: string }>) {
+  const counts = new Map<string, number>()
+  for (const e of errors) {
+    const message = e.code && BULK_EMAIL_TRANSLATED_CODES.includes(e.code)
+      ? $t(`invoices.list.bulkEmail.errors.${e.code}`)
+      : translateApiError(e.error)
+    counts.set(message, (counts.get(message) ?? 0) + 1)
+  }
+  return [...counts].map(([message, count]) => ({ message, count })).sort((a, b) => b.count - a.count)
+}
+
+async function handleBulkEmail() {
+  emailConfirmOpen.value = false
+  if (!eligibleForEmail.value.length) {
+    toast.add({ title: $t('bulk.noneEligible'), color: 'warning' })
+    return
+  }
+  bulkLoading.value = true
+  const { queued, errors } = await invoicesStore.bulkEmail(eligibleForEmail.value.map(i => i.id))
+  bulkLoading.value = false
+  if (errors.length) {
+    emailResult.value = { queued, failed: errors.length, reasons: groupEmailErrors(errors) }
+    emailResultOpen.value = true
+  }
+  else {
+    toast.add({ title: $t('invoices.list.bulkEmail.queued', { count: queued }, queued), color: 'success', icon: 'i-lucide-mail-check' })
+  }
+  if (queued > 0) clearSelection()
 }
 
 // ── Table ──────────────────────────────────────────────────────────
@@ -1550,6 +1594,7 @@ onUnmounted(() => {
               />
             </UTooltip>
             <UButton :label="$t('bulk.export')" icon="i-lucide-archive" variant="soft" size="sm" :loading="bulkLoading" @click="handleBulkExportZip" />
+            <UButton v-if="can(P.INVOICE_SEND) && eligibleForEmail.length > 0" :label="`${$t('invoices.list.bulkEmail.action')} (${eligibleForEmail.length})`" icon="i-lucide-mail" variant="soft" size="sm" :loading="bulkLoading" @click="emailConfirmOpen = true" />
             <UButton v-if="can(P.PAYMENT_CREATE) && eligibleForMarkPaid.length > 0" :label="`${$t('bulk.markPaid')} (${eligibleForMarkPaid.length})`" icon="i-lucide-banknote" color="success" variant="soft" size="sm" @click="markPaidConfirmOpen = true" />
             <UButton v-if="can(P.PAYMENT_DELETE) && eligibleForMarkUnpaid.length > 0" :label="`${$t('bulk.markUnpaid')} (${eligibleForMarkUnpaid.length})`" icon="i-lucide-banknote-x" color="warning" variant="soft" size="sm" @click="markUnpaidConfirmOpen = true" />
             <UButton v-if="can(P.INVOICE_DELETE) && eligibleForDelete.length > 0" :label="`${$t('bulk.delete')} (${eligibleForDelete.length})`" icon="i-lucide-trash-2" color="error" variant="soft" size="sm" @click="deleteConfirmOpen = true" />
@@ -1840,6 +1885,41 @@ onUnmounted(() => {
           <div class="flex justify-end gap-2">
             <UButton :label="$t('common.cancel')" variant="ghost" @click="markPaidConfirmOpen = false" />
             <UButton :label="$t('bulk.markPaid')" color="success" :loading="bulkLoading" @click="handleBulkMarkPaid" />
+          </div>
+        </template>
+      </UModal>
+
+      <!-- Bulk Email Confirm -->
+      <UModal v-model:open="emailConfirmOpen">
+        <template #header>
+          <h3 class="text-lg font-semibold">{{ $t('invoices.list.bulkEmail.confirmTitle') }}</h3>
+        </template>
+        <template #body>
+          <p class="text-sm">{{ $t('invoices.list.bulkEmail.confirmDescription', { count: eligibleForEmail.length }, eligibleForEmail.length) }}</p>
+        </template>
+        <template #footer>
+          <div class="flex justify-end gap-2">
+            <UButton :label="$t('common.cancel')" variant="ghost" @click="emailConfirmOpen = false" />
+            <UButton :label="$t('invoices.list.bulkEmail.action')" icon="i-lucide-send" :loading="bulkLoading" @click="handleBulkEmail" />
+          </div>
+        </template>
+      </UModal>
+
+      <!-- Bulk Email Result, shown when some invoices were not queued -->
+      <UModal v-model:open="emailResultOpen">
+        <template #header>
+          <h3 class="text-lg font-semibold">{{ $t('invoices.list.bulkEmail.resultTitle') }}</h3>
+        </template>
+        <template #body>
+          <p class="text-sm">{{ $t('invoices.list.bulkEmail.queued', { count: emailResult.queued }, emailResult.queued) }}</p>
+          <p class="mt-3 text-sm font-medium">{{ $t('invoices.list.bulkEmail.notSent', { count: emailResult.failed }) }}</p>
+          <ul class="mt-1 max-h-64 list-disc overflow-y-auto pl-5 text-sm text-muted">
+            <li v-for="reason in emailResult.reasons" :key="reason.message">{{ reason.message }} ({{ reason.count }})</li>
+          </ul>
+        </template>
+        <template #footer>
+          <div class="flex justify-end">
+            <UButton :label="$t('common.close')" variant="ghost" @click="emailResultOpen = false" />
           </div>
         </template>
       </UModal>

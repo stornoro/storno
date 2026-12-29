@@ -14,13 +14,14 @@ const emit = defineEmits<{
 <template>
   <div
     v-if="count > 0"
-    class="flex items-center justify-between p-3 rounded-lg bg-primary/5 border border-primary/20"
+    class="flex items-center justify-between gap-3 p-3 rounded-lg bg-primary/5 border border-primary/20"
   >
-    <span class="text-sm font-medium">
+    <span class="shrink-0 whitespace-nowrap text-sm font-medium">
       {{ $t('bulk.selectedCount', { count }) }}
     </span>
 
-    <div class="flex items-center gap-2">
+    <!-- Wraps: a list with many actions must not push the last ones out of view -->
+    <div class="flex flex-wrap items-center justify-end gap-2">
       <slot name="actions" />
 
       <UButton

@@ -48,6 +48,7 @@ const categoryOptions = computed(() => [
 
 const statusOptions = computed(() => [
   { label: $t('admin.emailAllStatuses'), value: 'all' },
+  { label: $t('emailStatus.queued'), value: 'queued' },
   { label: $t('emailStatus.sent'), value: 'sent' },
   { label: $t('emailStatus.delivered'), value: 'delivered' },
   { label: $t('emailStatus.bounced'), value: 'bounced' },
@@ -56,6 +57,7 @@ const statusOptions = computed(() => [
 
 function statusColor(status: string): BadgeColor {
   switch (status) {
+    case 'queued': return 'neutral'
     case 'sent': return 'info'
     case 'delivered': return 'success'
     case 'bounced': return 'warning'

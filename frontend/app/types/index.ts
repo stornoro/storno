@@ -514,6 +514,13 @@ export interface EmailLog {
   templateUsed: string | null
   sentByEmail: string | null
   errorMessage: string | null
+  /** Set on emails queued by a bulk send. */
+  batchId: string | null
+}
+
+export interface BulkEmailResult {
+  queued: number
+  errors: Array<{ id: string, error: string, code?: string }>
 }
 
 // ── VAT Rate ────────────────────────────────────────────────────────

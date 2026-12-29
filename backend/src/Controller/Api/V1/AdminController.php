@@ -47,6 +47,8 @@ class AdminController extends AbstractController
         private readonly AdminMetricsService $adminMetricsService,
         private readonly JWTTokenManagerInterface $jwtManager,
         private readonly SerializerInterface $serializer,
+        private readonly \App\Service\OutboundEmailGuard $emailGuard,
+        private readonly \App\Service\EmailReputationMonitor $reputationMonitor,
     ) {}
 
     #[Route('/stats', methods: ['GET'])]
@@ -275,6 +277,7 @@ class AdminController extends AbstractController
             ),
             'earlyAdopterDiscount' => $org->hasEarlyAdopterDiscount(),
             'dunning' => \App\Service\Admin\AdminOrganizationDirectory::dunningState($org),
+            'email' => $this->emailState($org),
             'licenseKeys' => $directory->licenseKeys($org),
             'trialEndsAt' => $org->getTrialEndsAt()?->format('c'),
             'createdAt' => $org->getCreatedAt()?->format('c'),
@@ -312,10 +315,32 @@ class AdminController extends AbstractController
             }
         }
 
+        // Daily cap on document emails: null goes back to the plan default
+        $setEmailLimit = \array_key_exists('emailDailyLimit', $data);
+        $emailLimit = null;
+        if ($setEmailLimit && $data['emailDailyLimit'] !== null) {
+            $emailLimit = filter_var($data['emailDailyLimit'], FILTER_VALIDATE_INT);
+            $ceiling = $this->emailGuard->getDailyLimitCeiling($org);
+            if ($emailLimit === false || $emailLimit < 1) {
+                return $this->json(['error' => 'emailDailyLimit must be a positive integer or null.'], Response::HTTP_BAD_REQUEST);
+            }
+            if ($emailLimit > $ceiling) {
+                return $this->json([
+                    'error' => $this->emailGuard->usesOwnSender($org)
+                        ? sprintf('emailDailyLimit cannot exceed %d.', $ceiling)
+                        : sprintf('The platform sender carries at most %d emails a day per organization. Above that, the organization sends through its own SMTP server (Business plan, email settings).', $ceiling),
+                    'code' => 'EMAIL_OWN_SENDER_REQUIRED',
+                    'ceiling' => $ceiling,
+                ], Response::HTTP_BAD_REQUEST);
+            }
+        }
+
         $before = [
             'plan' => $org->getPlan(),
             'isActive' => $org->isActive(),
             'trialEndsAt' => $org->getTrialEndsAt()?->format('c'),
+            'emailDailyLimit' => $org->getEmailDailyLimitOverride(),
+            'emailSendingPaused' => $org->isEmailSendingPaused(),
         ];
 
         if (isset($data['plan'])) {
@@ -328,10 +353,26 @@ class AdminController extends AbstractController
 
         $org->setTrialEndsAt($trialEndsAt);
 
+        if ($setEmailLimit) {
+            $org->setEmailDailyLimitOverride($emailLimit === null ? null : (int) $emailLimit);
+        }
+
+        if (isset($data['emailSendingPaused'])) {
+            $pause = (bool) $data['emailSendingPaused'];
+            if ($pause && !$org->isEmailSendingPaused()) {
+                $org->pauseEmailSending('Paused by an administrator.');
+            } elseif (!$pause && $org->isEmailSendingPaused()) {
+                // Resuming also restarts the bounce and complaint count from now
+                $org->resumeEmailSending();
+            }
+        }
+
         $after = [
             'plan' => $org->getPlan(),
             'isActive' => $org->isActive(),
             'trialEndsAt' => $org->getTrialEndsAt()?->format('c'),
+            'emailDailyLimit' => $org->getEmailDailyLimitOverride(),
+            'emailSendingPaused' => $org->isEmailSendingPaused(),
         ];
 
         $changes = [];
@@ -380,9 +421,30 @@ class AdminController extends AbstractController
             'maxCompanies' => $this->licenseManager->getMaxCompanies($org),
             'isActive' => $org->isActive(),
             'trialEndsAt' => $org->getTrialEndsAt()?->format('c'),
+            'email' => $this->emailState($org),
             'changes' => $changes,
             'warnings' => $warnings,
         ]);
+    }
+
+    /** Document email limits and standing of an organization, for the admin page. */
+    private function emailState(\App\Entity\Organization $org): array
+    {
+        $counts = $this->emailLogRepository->reputationCounts($org, $this->reputationMonitor->windowStart($org));
+
+        return [
+            'dailyLimit' => $this->emailGuard->getDailyLimit($org),
+            'dailyLimitOverride' => $org->getEmailDailyLimitOverride(),
+            'planDailyLimit' => $this->emailGuard->getPlanDailyLimit($org),
+            'dailyLimitCeiling' => $this->emailGuard->getDailyLimitCeiling($org),
+            'sentLast24h' => $this->emailGuard->countSentLast24h($org),
+            'ownSender' => $this->emailGuard->usesOwnSender($org),
+            'paused' => $org->isEmailSendingPaused(),
+            'pausedAt' => $org->getEmailSendingPausedAt()?->format('c'),
+            'pausedReason' => $org->getEmailSendingPausedReason(),
+            'resumedAt' => $org->getEmailSendingResumedAt()?->format('c'),
+            'reputation' => $counts + ['windowDays' => \App\Service\EmailReputationMonitor::WINDOW_DAYS],
+        ];
     }
 
     #[Route('/organizations/{id}/toggle-active', methods: ['POST'], requirements: ['id' => '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'])]

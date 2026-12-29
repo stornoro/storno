@@ -4,10 +4,12 @@ namespace App\Repository;
 
 use App\Entity\Company;
 use App\Entity\DeliveryNote;
+use App\Entity\EmailEvent;
 use App\Entity\EmailLog;
 use App\Entity\Invoice;
 use App\Entity\Organization;
 use App\Entity\Receipt;
+use App\Enum\EmailEventType;
 use App\Enum\EmailStatus;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
@@ -132,5 +134,96 @@ class EmailLogRepository extends ServiceEntityRepository
             ->setParameter('categories', $categories)
             ->getQuery()
             ->getSingleScalarResult();
+    }
+
+    /**
+     * What the mail servers said about an organization's emails through the platform sender:
+     * how many went out, how many hit a mailbox that does not exist, how many were reported as spam.
+     *
+     * @return array{sent: int, bounced: int, complaints: int}
+     */
+    public function reputationCounts(Organization $organization, \DateTimeInterface $since): array
+    {
+        $sent = (int) $this->createQueryBuilder('el')
+            ->select('COUNT(el.id)')
+            ->join('el.company', 'c')
+            ->where('c.organization = :org')
+            ->andWhere('el.sentAt >= :since')
+            ->andWhere('el.sesMessageId IS NOT NULL')
+            ->setParameter('org', $organization)
+            ->setParameter('since', $since)
+            ->getQuery()
+            ->getSingleScalarResult();
+
+        $events = fn (EmailEventType $type, bool $permanentOnly) => (int) $this->getEntityManager()->createQueryBuilder()
+            ->select('COUNT(DISTINCT el.id)')
+            ->from(EmailEvent::class, 'ev')
+            ->join('ev.emailLog', 'el')
+            ->join('el.company', 'c')
+            ->where('c.organization = :org')
+            ->andWhere('el.sentAt >= :since')
+            ->andWhere('ev.eventType = :type')
+            ->andWhere($permanentOnly ? "ev.bounceType = 'Permanent'" : '1 = 1')
+            ->setParameter('org', $organization)
+            ->setParameter('since', $since)
+            ->setParameter('type', $type)
+            ->getQuery()
+            ->getSingleScalarResult();
+
+        return [
+            'sent' => $sent,
+            'bounced' => $events(EmailEventType::BOUNCE, true),
+            'complaints' => $events(EmailEventType::COMPLAINT, false),
+        ];
+    }
+
+    /**
+     * @return array<string, int> status value => number of emails
+     */
+    public function countByBatch(string $batchId): array
+    {
+        $rows = $this->createQueryBuilder('el')
+            ->select('el.status AS status', 'COUNT(el.id) AS total')
+            ->where('el.batchId = :batch')
+            ->setParameter('batch', $batchId)
+            ->groupBy('el.status')
+            ->getQuery()
+            ->getArrayResult();
+
+        $counts = [];
+        foreach ($rows as $row) {
+            $status = $row['status'] instanceof EmailStatus ? $row['status']->value : (string) $row['status'];
+            $counts[$status] = (int) $row['total'];
+        }
+
+        return $counts;
+    }
+
+    public function findOneByBatch(string $batchId): ?EmailLog
+    {
+        return $this->createQueryBuilder('el')
+            ->where('el.batchId = :batch')
+            ->setParameter('batch', $batchId)
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult();
+    }
+
+    /**
+     * Emails of a batch that did not go out, with the reason.
+     *
+     * @return EmailLog[]
+     */
+    public function findFailedByBatch(string $batchId, int $limit = 100): array
+    {
+        return $this->createQueryBuilder('el')
+            ->where('el.batchId = :batch')
+            ->andWhere('el.status IN (:statuses)')
+            ->setParameter('batch', $batchId)
+            ->setParameter('statuses', [EmailStatus::FAILED, EmailStatus::BOUNCED])
+            ->orderBy('el.sentAt', 'ASC')
+            ->setMaxResults($limit)
+            ->getQuery()
+            ->getResult();
     }
 }

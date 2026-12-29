@@ -1072,9 +1072,9 @@ class InvoiceRepository extends ServiceEntityRepository
      *
      * @return Invoice[]
      */
-    public function findScheduledForEmail(\DateTimeImmutable $now, int $limit = 100): array
+    public function findScheduledForEmail(\DateTimeImmutable $now, int $limit = 100, array $excludeOrganizationIds = []): array
     {
-        return $this->createQueryBuilder('i')
+        $qb = $this->createQueryBuilder('i')
             ->join('i.company', 'c')->addSelect('c')
             ->leftJoin('i.client', 'cl')->addSelect('cl')
             ->where('i.scheduledEmailAt <= :now')
@@ -1083,9 +1083,15 @@ class InvoiceRepository extends ServiceEntityRepository
             ->setParameter('now', $now)
             ->setParameter('validated', DocumentStatus::VALIDATED)
             ->orderBy('i.scheduledEmailAt', 'ASC')
-            ->setMaxResults($limit)
-            ->getQuery()
-            ->getResult();
+            ->setMaxResults($limit);
+
+        // Organizations that cannot send right now (daily cap, pause) must not fill the batch
+        if ($excludeOrganizationIds !== []) {
+            $qb->andWhere('IDENTITY(c.organization) NOT IN (:excludedOrgs)')
+                ->setParameter('excludedOrgs', $excludeOrganizationIds);
+        }
+
+        return $qb->getQuery()->getResult();
     }
 
     /**

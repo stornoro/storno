@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import type { Invoice, Payment, EmailLog, CreateInvoicePayload, UpdateInvoicePayload, ValidationResponse } from '~/types'
+import type { BulkEmailResult, Invoice, Payment, EmailLog, CreateInvoicePayload, UpdateInvoicePayload, ValidationResponse } from '~/types'
 import type { InvoiceDirection, DocumentStatus, DocumentType } from '~/types/enums'
 import { PAGINATION } from '~/utils/constants'
 
@@ -436,6 +436,29 @@ export const useInvoiceStore = defineStore('invoices', () => {
     }
   }
 
+  /** Queues one email per invoice, to its client. The server takes at most 500 ids per call. */
+  async function bulkEmail(ids: string[]): Promise<BulkEmailResult> {
+    const { post } = useApi()
+    const total: BulkEmailResult = { queued: 0, errors: [] }
+    error.value = null
+    for (let i = 0; i < ids.length; i += 500) {
+      const chunk = ids.slice(i, i + 500)
+      try {
+        const result = await post<BulkEmailResult>('/v1/invoices/bulk-email', { ids: chunk })
+        total.queued += result.queued
+        total.errors.push(...result.errors)
+      }
+      catch (err: any) {
+        error.value = err?.data?.error ? translateApiError(err.data.error) : 'Nu s-au putut trimite facturile pe email.'
+        // Keep what earlier chunks queued; the rest was not sent.
+        const message = err?.data?.error || 'Nu s-au putut trimite facturile pe email.'
+        total.errors.push(...ids.slice(i).map(id => ({ id, error: message })))
+        break
+      }
+    }
+    return total
+  }
+
   async function fetchEmailLogs(uuid: string): Promise<EmailLog[]> {
     const { get } = useApi()
     try {
@@ -692,6 +715,7 @@ export const useInvoiceStore = defineStore('invoices', () => {
     bulkMarkPaid,
     bulkMarkUnpaid,
     bulkDelete,
+    bulkEmail,
     bulkCancel,
     bulkStorno,
     $reset,

@@ -7,6 +7,7 @@ use App\Entity\DocumentEvent;
 use App\Entity\Invoice;
 use App\Entity\InvoiceLine;
 use App\Enum\DocumentStatus;
+use App\Enum\EmailStatus;
 use App\Enum\MessageKey;
 use App\Exception\EmailSendBlockedException;
 use App\Manager\InvoiceManager;
@@ -32,6 +33,7 @@ use App\Service\InvoiceEmailService;
 use App\Service\InvoiceShareService;
 use App\Service\Centrifugo\CentrifugoService;
 use App\Service\PaymentService;
+use App\Service\DocumentEmailQueue;
 use App\Service\DocumentPdfService;
 use App\Service\PdfGeneratorService;
 use App\Service\LicenseManager;
@@ -53,6 +55,9 @@ use Symfony\Component\Uid\Uuid;
 #[Route('/api/v1')]
 class InvoiceController extends AbstractController
 {
+    /** Most invoices one bulk email request may name. */
+    public const BULK_EMAIL_MAX = 500;
+
     public function __construct(
         private readonly InvoiceManager $invoiceManager,
         private readonly InvoiceRepository $invoiceRepository,
@@ -1746,6 +1751,139 @@ class InvoiceController extends AbstractController
         }
 
         return $this->json($emailLog, context: ['groups' => ['email_log:detail']]);
+    }
+
+    /**
+     * Queues the email of many invoices in one call. Each invoice goes to the email of its
+     * client, with the template or the default text. The emails leave in the background;
+     * GET /invoices/bulk-email/{batchId} follows them.
+     */
+    #[Route('/invoices/bulk-email', methods: ['POST'])]
+    public function bulkEmail(Request $request, DocumentEmailQueue $emailQueue): JsonResponse
+    {
+        $data = json_decode($request->getContent(), true);
+        $ids = \is_array($data) ? ($data['ids'] ?? []) : [];
+
+        if (!\is_array($ids) || \count($ids) === 0 || \count($ids) > self::BULK_EMAIL_MAX) {
+            return $this->json(['error' => sprintf('Provide between 1 and %d IDs.', self::BULK_EMAIL_MAX)], Response::HTTP_BAD_REQUEST);
+        }
+
+        $subject = isset($data['subject']) && \is_string($data['subject']) && $data['subject'] !== '' ? $data['subject'] : null;
+        $body = isset($data['body']) && \is_string($data['body']) && $data['body'] !== '' ? $data['body'] : null;
+        $templateId = $data['templateId'] ?? null;
+        $template = null;
+        if ($templateId) {
+            $template = \is_string($templateId) && Uuid::isValid($templateId) ? $this->emailTemplateRepository->find($templateId) : null;
+            if (!$template) {
+                return $this->json(['error' => 'Email template not found.'], Response::HTTP_BAD_REQUEST);
+            }
+        }
+
+        /** @var \App\Entity\User|null $user */
+        $user = $this->getUser();
+        $batchId = Uuid::v7()->toRfc4122();
+        $queued = 0;
+        $errors = [];
+        // An organization-wide block (daily cap, pause, plan) holds for the rest of the list
+        $stopped = [];
+
+        foreach (array_values(array_unique(array_map('strval', $ids))) as $id) {
+            $invoice = $this->findInvoice($id);
+            if (!$invoice) {
+                $errors[] = ['id' => $id, 'error' => 'Invoice not found.'];
+                continue;
+            }
+
+            try {
+                $this->denyAccessUnlessGranted('INVOICE_SEND', $invoice);
+            } catch (\Throwable) {
+                $errors[] = ['id' => $id, 'error' => 'Access denied.'];
+                continue;
+            }
+
+            $orgId = (string) $invoice->getCompany()?->getOrganization()?->getId();
+            if (isset($stopped[$orgId])) {
+                $errors[] = ['id' => $id] + $stopped[$orgId];
+                continue;
+            }
+
+            if ($invoice->getDirection() !== InvoiceDirection::OUTGOING) {
+                $errors[] = ['id' => $id, 'error' => 'Only outgoing invoices can be sent by email.'];
+                continue;
+            }
+            if (\in_array($invoice->getStatus(), [DocumentStatus::DRAFT, DocumentStatus::CANCELLED], true)) {
+                $errors[] = ['id' => $id, 'error' => 'Draft or cancelled invoices cannot be sent by email.'];
+                continue;
+            }
+            if ($template && !$template->getCompany()?->getId()?->equals($invoice->getCompany()?->getId())) {
+                $errors[] = ['id' => $id, 'error' => 'The email template belongs to another company.'];
+                continue;
+            }
+
+            $to = $invoice->getClient()?->getEmail();
+            if (!$to || !filter_var($to, FILTER_VALIDATE_EMAIL)) {
+                $errors[] = ['id' => $id, 'error' => 'The client has no email address.', 'code' => 'EMAIL_NO_RECIPIENT'];
+                continue;
+            }
+
+            try {
+                $emailQueue->enqueueInvoice($invoice, $to, $subject, $body, $template, $user, $batchId);
+                $queued++;
+            } catch (EmailSendBlockedException $e) {
+                $error = ['error' => $e->getMessage(), 'code' => $e->errorCode];
+                $errors[] = ['id' => $id] + $error;
+                if ($e->isOrganizationWide()) {
+                    $stopped[$orgId] = $error;
+                }
+            } catch (\Throwable $e) {
+                $errors[] = ['id' => $id, 'error' => SafeError::message($e)];
+            }
+        }
+
+        return $this->json([
+            'batchId' => $queued > 0 ? $batchId : null,
+            'queued' => $queued,
+            'errors' => $errors,
+        ], $queued > 0 ? Response::HTTP_ACCEPTED : Response::HTTP_OK);
+    }
+
+    #[Route('/invoices/bulk-email/{batchId}', methods: ['GET'], requirements: ['batchId' => '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'])]
+    public function bulkEmailStatus(string $batchId): JsonResponse
+    {
+        $first = $this->emailLogRepository->findOneByBatch($batchId);
+        $invoice = $first?->getInvoice();
+        if (!$first || !$invoice) {
+            return $this->json(['error' => 'Batch not found.'], Response::HTTP_NOT_FOUND);
+        }
+
+        $this->denyAccessUnlessGranted('INVOICE_VIEW', $invoice);
+
+        $counts = $this->emailLogRepository->countByBatch($batchId);
+        $total = array_sum($counts);
+        $queued = $counts[EmailStatus::QUEUED->value] ?? 0;
+
+        $failures = [];
+        foreach ($this->emailLogRepository->findFailedByBatch($batchId) as $log) {
+            $failures[] = [
+                'invoiceId' => $log->getInvoice() ? (string) $log->getInvoice()->getId() : null,
+                'invoiceNumber' => $log->getInvoice()?->getNumber(),
+                'to' => $log->getToEmail(),
+                'status' => $log->getStatus()->value,
+                'error' => $log->getErrorMessage(),
+            ];
+        }
+
+        return $this->json([
+            'batchId' => $batchId,
+            'total' => $total,
+            'queued' => $queued,
+            'sent' => ($counts[EmailStatus::SENT->value] ?? 0) + ($counts[EmailStatus::DELIVERED->value] ?? 0),
+            'delivered' => $counts[EmailStatus::DELIVERED->value] ?? 0,
+            'bounced' => $counts[EmailStatus::BOUNCED->value] ?? 0,
+            'failed' => $counts[EmailStatus::FAILED->value] ?? 0,
+            'done' => $queued === 0,
+            'failures' => $failures,
+        ]);
     }
 
     #[Route('/invoices/{uuid}/email-defaults', methods: ['GET'])]

@@ -4,6 +4,8 @@ framework:
 
         transports:
             async: 'doctrine://default?queue_name=async'
+            # queued document emails (bulk sends, scheduled invoice emails)
+            email: 'doctrine://default?queue_name=email'
             failed: 'doctrine://default?queue_name=failed'
             sync: 'sync://'
 
@@ -12,6 +14,12 @@ when@prod:
         messenger:
             transports:
                 async: '%env(MESSENGER_TRANSPORT_DSN)%'
+                # Own stream and own worker, so a batch of thousands never delays e-Factura jobs.
+                # Without MESSENGER_EMAIL_TRANSPORT_DSN the name comes from the main DSN plus "_email".
+                email:
+                    dsn: '%env(default:messenger_email_dsn_default:MESSENGER_EMAIL_TRANSPORT_DSN)%'
+                    retry_strategy:
+                        max_retries: 0
 
             routing:
                 'App\Message\EInvoice\SubmitEInvoiceMessage': async
@@ -44,3 +52,4 @@ when@prod:
                 'App\Message\SendReEngagementEmailMessage': async
                 'App\Message\SendTrialExpirationMessage': async
                 'App\Message\SendDunningEmailMessage': async
+                'App\Message\SendDocumentEmailMessage': email

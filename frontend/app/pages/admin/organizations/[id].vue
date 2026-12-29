@@ -195,6 +195,78 @@
         <p class="text-xs text-muted mt-2">{{ $t('admin.orgDetail.trialHint') }}</p>
       </UCard>
 
+      <!-- Document emails -->
+      <UCard v-if="org.email" class="shrink-0">
+        <template #header>
+          <div class="flex items-center justify-between gap-3">
+            <h3 class="font-semibold">{{ $t('admin.orgEmail.title') }}</h3>
+            <div class="flex items-center gap-2">
+              <UBadge :color="org.email.paused ? 'error' : 'success'" variant="subtle">
+                {{ org.email.paused ? $t('admin.orgEmail.paused') : $t('admin.orgEmail.sending') }}
+              </UBadge>
+              <UButton
+                :color="org.email.paused ? 'success' : 'error'"
+                variant="soft"
+                size="sm"
+                :loading="savingEmailPause"
+                @click="setEmailPaused(!org.email.paused)"
+              >
+                {{ org.email.paused ? $t('admin.orgEmail.resume') : $t('admin.orgEmail.pause') }}
+              </UButton>
+            </div>
+          </div>
+        </template>
+        <UAlert
+          v-if="org.email.paused"
+          color="error"
+          variant="subtle"
+          icon="i-lucide-mail-x"
+          :title="$t('admin.orgEmail.pausedSince', { date: D.dateTime(org.email.pausedAt) })"
+          :description="org.email.pausedReason || undefined"
+          class="mb-4"
+        />
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-sm">
+          <div>
+            <span class="text-muted">{{ $t('admin.orgEmail.sentLast24h') }}</span>
+            <p class="font-medium tabular-nums">{{ org.email.sentLast24h }} / {{ org.email.dailyLimit }}</p>
+          </div>
+          <div>
+            <span class="text-muted">{{ $t('admin.orgEmail.planDefault') }}</span>
+            <p class="font-medium tabular-nums">{{ org.email.planDailyLimit }}</p>
+          </div>
+          <div>
+            <span class="text-muted">{{ $t('admin.orgEmail.ownSender') }}</span>
+            <p class="font-medium">{{ org.email.ownSender ? $t('common.yes') : $t('common.no') }}</p>
+          </div>
+          <div>
+            <span class="text-muted">{{ $t('admin.orgEmail.sentWindow', { days: org.email.reputation.windowDays }) }}</span>
+            <p class="font-medium tabular-nums">{{ org.email.reputation.sent }}</p>
+          </div>
+          <div>
+            <span class="text-muted">{{ $t('admin.orgEmail.bouncedWindow', { days: org.email.reputation.windowDays }) }}</span>
+            <p class="font-medium tabular-nums">{{ org.email.reputation.bounced }}</p>
+          </div>
+          <div>
+            <span class="text-muted">{{ $t('admin.orgEmail.complaintsWindow', { days: org.email.reputation.windowDays }) }}</span>
+            <p class="font-medium tabular-nums">{{ org.email.reputation.complaints }}</p>
+          </div>
+        </div>
+        <div class="mt-4 flex flex-wrap items-end gap-3">
+          <div>
+            <label class="text-sm text-muted mb-1 block" for="email-daily-limit">{{ $t('admin.orgEmail.override') }}</label>
+            <UInput id="email-daily-limit" v-model="form.emailDailyLimit" type="number" min="1" :max="org.email.dailyLimitCeiling" />
+          </div>
+          <UButton :loading="savingEmailLimit" :disabled="!(Number(form.emailDailyLimit) >= 1)" @click="saveEmailLimit(Number(form.emailDailyLimit))">
+            {{ $t('common.save') }}
+          </UButton>
+          <UButton v-if="org.email.dailyLimitOverride !== null" variant="outline" color="neutral" :loading="savingEmailLimit" @click="saveEmailLimit(null)">
+            {{ $t('admin.orgEmail.clearOverride') }}
+          </UButton>
+        </div>
+        <p class="text-xs text-muted mt-2">{{ $t('admin.orgEmail.overrideHint', { ceiling: org.email.dailyLimitCeiling }) }}</p>
+        <p class="text-xs text-muted mt-1">{{ $t('admin.orgEmail.pauseHint') }}</p>
+      </UCard>
+
       <!-- Members Table -->
       <UCard>
         <template #header>
@@ -283,10 +355,13 @@ const loadError = ref('')
 const saving = ref(false)
 const savingTrial = ref(false)
 const toggling = ref(false)
+const savingEmailLimit = ref(false)
+const savingEmailPause = ref(false)
 
 const form = reactive({
   plan: undefined as string | undefined,
   trialEndsAt: '',
+  emailDailyLimit: '' as string | number,
 })
 
 const planOptions = [
@@ -380,6 +455,7 @@ async function load() {
     org.value = await get<any>(`/v1/admin/organizations/${route.params.id}`)
     form.plan = org.value.plan
     form.trialEndsAt = org.value.trialEndsAt ? toDateInput(new Date(org.value.trialEndsAt)) : ''
+    form.emailDailyLimit = org.value.email?.dailyLimitOverride ?? ''
   } catch (e) {
     org.value = null
     loadError.value = adminApiError(e, $t('common.noData'))
@@ -415,6 +491,35 @@ async function saveTrial(value: string | null) {
     toast.add({ title: adminApiError(e, $t('error.generic')), color: 'error' })
   } finally {
     savingTrial.value = false
+  }
+}
+
+async function saveEmailLimit(value: number | null) {
+  savingEmailLimit.value = true
+  const { patch } = useApi()
+  try {
+    await patch<any>(`/v1/admin/organizations/${route.params.id}`, { emailDailyLimit: value })
+    toast.add({ title: $t('admin.orgEmail.limitSaved'), color: 'success' })
+    await load()
+  } catch (e) {
+    // Above the ceiling the server answers 400 EMAIL_OWN_SENDER_REQUIRED and explains why.
+    toast.add({ title: adminApiError(e, $t('error.generic')), color: 'error' })
+  } finally {
+    savingEmailLimit.value = false
+  }
+}
+
+async function setEmailPaused(paused: boolean) {
+  savingEmailPause.value = true
+  const { patch } = useApi()
+  try {
+    await patch<any>(`/v1/admin/organizations/${route.params.id}`, { emailSendingPaused: paused })
+    toast.add({ title: paused ? $t('admin.orgEmail.pausedToast') : $t('admin.orgEmail.resumedToast'), color: 'success' })
+    await load()
+  } catch (e) {
+    toast.add({ title: adminApiError(e, $t('error.generic')), color: 'error' })
+  } finally {
+    savingEmailPause.value = false
   }
 }
 

@@ -306,6 +306,81 @@ class Organization
         return $this;
     }
 
+    /** Daily cap on document emails set by an administrator; null means the plan default. */
+    public function getEmailDailyLimitOverride(): ?int
+    {
+        $value = $this->settings['email']['dailyLimit'] ?? null;
+
+        return \is_int($value) && $value > 0 ? $value : null;
+    }
+
+    public function setEmailDailyLimitOverride(?int $limit): static
+    {
+        $email = $this->settings['email'] ?? [];
+        if ($limit === null) {
+            unset($email['dailyLimit']);
+        } else {
+            $email['dailyLimit'] = $limit;
+        }
+        $this->settings['email'] = $email;
+
+        return $this;
+    }
+
+    /** True while document emails through the platform sender are stopped for this organization. */
+    public function isEmailSendingPaused(): bool
+    {
+        return isset($this->settings['email']['pausedAt']);
+    }
+
+    public function getEmailSendingPausedAt(): ?\DateTimeImmutable
+    {
+        return self::emailDate($this->settings['email']['pausedAt'] ?? null);
+    }
+
+    public function getEmailSendingPausedReason(): ?string
+    {
+        return $this->settings['email']['pausedReason'] ?? null;
+    }
+
+    /** Bounces and complaints older than this no longer count against the organization. */
+    public function getEmailSendingResumedAt(): ?\DateTimeImmutable
+    {
+        return self::emailDate($this->settings['email']['resumedAt'] ?? null);
+    }
+
+    public function pauseEmailSending(string $reason, ?\DateTimeImmutable $at = null): static
+    {
+        $email = $this->settings['email'] ?? [];
+        $email['pausedAt'] = ($at ?? new \DateTimeImmutable())->format(\DATE_ATOM);
+        $email['pausedReason'] = mb_substr($reason, 0, 255);
+        $this->settings['email'] = $email;
+
+        return $this;
+    }
+
+    public function resumeEmailSending(?\DateTimeImmutable $at = null): static
+    {
+        $email = $this->settings['email'] ?? [];
+        unset($email['pausedAt'], $email['pausedReason']);
+        $email['resumedAt'] = ($at ?? new \DateTimeImmutable())->format(\DATE_ATOM);
+        $this->settings['email'] = $email;
+
+        return $this;
+    }
+
+    private static function emailDate(mixed $value): ?\DateTimeImmutable
+    {
+        if (!\is_string($value) || $value === '') {
+            return null;
+        }
+        try {
+            return new \DateTimeImmutable($value);
+        } catch (\Exception) {
+            return null;
+        }
+    }
+
     /**
      * @return Collection<int, OrganizationMembership>
      */

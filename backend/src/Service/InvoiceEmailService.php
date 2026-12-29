@@ -9,6 +9,7 @@ use App\Entity\Invoice;
 use App\Entity\User;
 use App\Enum\EmailEventType;
 use App\Enum\EmailStatus;
+use App\Exception\EmailDeliveryFailedException;
 use App\EventListener\SesMessageIdListener;
 use App\Repository\EmailUnsubscribeRepository;
 use App\Repository\InvoiceRepository;
@@ -53,45 +54,37 @@ class InvoiceEmailService
         ?User $sentBy = null,
         string $category = 'invoice',
         ?string $templateName = null,
+        ?EmailLog $queuedLog = null,
     ): EmailLog {
         $invoiceNumber = $invoice->getNumber() ?? 'N/A';
         $companyName = $invoice->getCompany()?->getName() ?? '';
 
-        // Use template values if no explicit subject/body provided
-        if ($template) {
-            if (!$subject) {
-                $subject = $template->getSubject();
-            }
-            if (!$body) {
-                $body = $template->getBody();
-            }
+        ['subject' => $subject, 'body' => $body] = $this->resolveContent($invoice, $subject, $body, $template);
+
+        if ($queuedLog !== null) {
+            // The queue ran the full guard when it accepted the email. Only what can have
+            // changed since then is checked again.
+            $this->outboundEmailGuard->assertStillAllowed($invoice->getCompany(), $category, $to, $cc, $bcc);
+        } else {
+            $this->outboundEmailGuard->assertCanSend(
+                $invoice->getCompany(),
+                $sentBy,
+                $category,
+                $to,
+                $cc,
+                $bcc,
+                $subject,
+                $body,
+            );
         }
-
-        $subject = $subject ?? sprintf('Factura %s - %s', $invoiceNumber, $companyName);
-        $body = $body ?? sprintf(
-            "Buna ziua,\n\nVa trimitem atasat factura %s.\n\nCu stima,\n%s",
-            $invoiceNumber,
-            $companyName,
-        );
-
-        // Always substitute template variables (handles both raw template text and user-edited text)
-        $subject = $this->substituteVariables($subject, $invoice);
-        $body = $this->substituteVariables($body, $invoice);
-
-        $this->outboundEmailGuard->assertCanSend(
-            $invoice->getCompany(),
-            $sentBy,
-            $category,
-            $to,
-            $cc,
-            $bcc,
-            $subject,
-            $body,
-        );
 
         // Build email log entry
         $fromName = $companyName ?: 'Storno.ro';
-        $emailLog = new EmailLog();
+        $emailLog = $queuedLog ?? new EmailLog();
+        if ($queuedLog !== null) {
+            $emailLog->setSentAt(new \DateTimeImmutable());
+            $emailLog->setErrorMessage(null);
+        }
         $emailLog->setInvoice($invoice);
         $emailLog->setCompany($invoice->getCompany());
         $emailLog->setToEmail($to);
@@ -215,10 +208,44 @@ class InvoiceEmailService
         $this->entityManager->flush();
 
         if ($emailLog->getStatus() === EmailStatus::FAILED) {
-            throw new \RuntimeException('Failed to send email: ' . $emailLog->getErrorMessage());
+            throw new EmailDeliveryFailedException('Failed to send email: ' . $emailLog->getErrorMessage());
         }
 
         return $emailLog;
+    }
+
+    /**
+     * Subject and body as they leave: the explicit text, else the template, else the
+     * default wording, with the [[variables]] filled in.
+     *
+     * @return array{subject: string, body: string}
+     */
+    public function resolveContent(Invoice $invoice, ?string $subject, ?string $body, ?EmailTemplate $template): array
+    {
+        $invoiceNumber = $invoice->getNumber() ?? 'N/A';
+        $companyName = $invoice->getCompany()?->getName() ?? '';
+
+        if ($template) {
+            if (!$subject) {
+                $subject = $template->getSubject();
+            }
+            if (!$body) {
+                $body = $template->getBody();
+            }
+        }
+
+        $subject = $subject ?? sprintf('Factura %s - %s', $invoiceNumber, $companyName);
+        $body = $body ?? sprintf(
+            "Buna ziua,\n\nVa trimitem atasat factura %s.\n\nCu stima,\n%s",
+            $invoiceNumber,
+            $companyName,
+        );
+
+        // Always substitute template variables (handles both raw template text and user-edited text)
+        return [
+            'subject' => $this->substituteVariables($subject, $invoice),
+            'body' => $this->substituteVariables($body, $invoice),
+        ];
     }
 
     public function substituteVariables(string $text, Invoice $invoice): string

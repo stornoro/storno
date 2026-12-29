@@ -4,6 +4,7 @@ namespace App\Service;
 
 use App\Entity\EmailEvent;
 use App\Entity\EmailLog;
+use App\Entity\EmailSuppression;
 use App\Enum\EmailEventType;
 use App\Enum\EmailStatus;
 use App\Repository\EmailLogRepository;
@@ -16,6 +17,8 @@ class SesEventProcessor
         private readonly EmailLogRepository $emailLogRepository,
         private readonly EntityManagerInterface $entityManager,
         private readonly LoggerInterface $logger,
+        private readonly EmailSuppressionService $suppressionService,
+        private readonly EmailReputationMonitor $reputationMonitor,
     ) {}
 
     public function process(array $snsMessage): void
@@ -75,9 +78,17 @@ class SesEventProcessor
 
         // Update EmailLog status based on event type
         $this->updateEmailLogStatus($emailLog, $eventType, $sesNotification);
+        $this->protectSender($emailLog, $eventType, $sesNotification);
 
         $this->entityManager->persist($event);
         $this->entityManager->flush();
+
+        if ($eventType === EmailEventType::BOUNCE || $eventType === EmailEventType::COMPLAINT) {
+            $org = $emailLog->getCompany()?->getOrganization();
+            if ($org) {
+                $this->reputationMonitor->evaluate($org);
+            }
+        }
 
         $this->logger->info(sprintf('SES webhook: processed %s event for EmailLog %s', $eventType->value, $emailLog->getId()));
     }
@@ -180,5 +191,35 @@ class SesEventProcessor
             })(),
             default => null,
         };
+    }
+
+    /**
+     * A mailbox that does not exist is never written to again. A recipient who reported
+     * the email as spam no longer hears from that company.
+     */
+    private function protectSender(EmailLog $emailLog, EmailEventType $eventType, array $notification): void
+    {
+        if ($eventType === EmailEventType::BOUNCE) {
+            $bounce = $notification['bounce'] ?? [];
+            if (($bounce['bounceType'] ?? null) !== 'Permanent') {
+                return;
+            }
+            foreach ($bounce['bouncedRecipients'] ?? [] as $recipient) {
+                $this->suppressionService->suppress(
+                    (string) ($recipient['emailAddress'] ?? ''),
+                    EmailSuppression::REASON_HARD_BOUNCE,
+                    $emailLog,
+                    $recipient['diagnosticCode'] ?? ($bounce['bounceSubType'] ?? null),
+                );
+            }
+
+            return;
+        }
+
+        if ($eventType === EmailEventType::COMPLAINT) {
+            foreach ($notification['complaint']['complainedRecipients'] ?? [] as $recipient) {
+                $this->suppressionService->recordComplaint((string) ($recipient['emailAddress'] ?? ''), $emailLog->getCompany());
+            }
+        }
     }
 }
