@@ -37,6 +37,7 @@ class SpvDocumentController extends AbstractController
     public function __construct(
         private readonly SpvDocumentRepository $repository,
         private readonly SpvDocumentIngestionService $ingestion,
+        private readonly \App\Service\Declaration\RecipisaDeclarationReconciler $recipisaReconciler,
         private readonly OrganizationContext $organizationContext,
         private readonly EntityManagerInterface $entityManager,
         private readonly \App\Repository\SpvRequestRepository $requestRepository,
@@ -279,10 +280,20 @@ class SpvDocumentController extends AbstractController
             ], Response::HTTP_BAD_GATEWAY);
         }
 
-        $result = $this->ingestion->ingest($company, is_array($parsed['mesaje'] ?? null) ? $parsed['mesaje'] : []);
+        $messages = is_array($parsed['mesaje'] ?? null) ? $parsed['mesaje'] : [];
+        $result = $this->ingestion->ingest($company, $messages);
+        // A recipisa marks its declaration as filed, so the agent monitor keeps the fiscal
+        // calendar and the deadline reminders right without anyone opening the declarations page.
+        $declarations = $this->recipisaReconciler->reconcile($company, $messages);
 
         return $this->json([
-            'stats' => ['created' => $result['created'], 'skipped' => $result['skipped'], 'received' => count($parsed['mesaje'] ?? [])],
+            'stats' => [
+                'created' => $result['created'],
+                'skipped' => $result['skipped'],
+                'received' => count($messages),
+                'declarationsCreated' => $declarations['created'],
+                'declarationsUpdated' => $declarations['updated'],
+            ],
             'documents' => $result['documents'],
         ]);
     }

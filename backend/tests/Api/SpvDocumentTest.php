@@ -48,6 +48,51 @@ class SpvDocumentTest extends ApiTestCase
         }
     }
 
+    public function testSyncAgentResultMarksTheDeclarationOfARecipisaAsFiled(): void
+    {
+        $this->login();
+        $companyId = $this->getFirstCompanyId();
+        $h = ['X-Company' => $companyId];
+        $suffix = substr(md5(uniqid('', true)), 0, 6);
+        $cif = $this->apiPost('/api/v1/spv/sync-prepare', ['days' => 30], $h)['cif'];
+
+        // a period no other test files for
+        $year = 2001 + hexdec(substr($suffix, 0, 2)) % 15;
+        $month = 1 + hexdec(substr($suffix, 2, 2)) % 12;
+        $listUrl = "/api/v1/declarations?type=d390&year=$year&month=$month";
+        $before = count($this->apiGet($listUrl, $h)['items']);
+
+        $body = json_encode(['mesaje' => [
+            ['id' => "9101$suffix", 'tip' => 'RECIPISA', 'cif' => $cif, 'data_creare' => '202609020900',
+                'detalii' => "recipisa pentru CIF $cif, tip D390, numar_inregistrare INTERNT-77$month$year-2026/02-09-2026, perioada raportare $month.$year"],
+            // the same period twice in one listing, another company's recipisa, a type Storno does not know
+            ['id' => "9102$suffix", 'tip' => 'RECIPISA', 'cif' => $cif, 'data_creare' => '202609020901',
+                'detalii' => "recipisa pentru CIF $cif, tip D390, numar_inregistrare INTERNT-78$month$year-2026/02-09-2026, perioada raportare $month.$year"],
+            ['id' => "9103$suffix", 'tip' => 'RECIPISA', 'cif' => '99999999', 'data_creare' => '202609020902',
+                'detalii' => "recipisa pentru CIF 99999999, tip D390, numar_inregistrare INTERNT-79-2026/02-09-2026, perioada raportare $month.$year"],
+            ['id' => "9104$suffix", 'tip' => 'RECIPISA', 'cif' => $cif, 'data_creare' => '202609020903',
+                'detalii' => "recipisa pentru CIF $cif, tip S1005, numar_inregistrare INTERNT-80-2026/02-09-2026, perioada raportare $month.$year"],
+        ]]);
+
+        $result = $this->apiPost('/api/v1/spv/sync-agent-result', ['statusCode' => 200, 'body' => $body], $h);
+        $this->assertResponseStatusCodeSame(200);
+        $this->assertSame($before === 0 ? 1 : 0, $result['stats']['declarationsCreated']);
+
+        $items = $this->apiGet($listUrl, $h)['items'];
+        $this->assertCount(max(1, $before), $items);
+        $this->assertSame('accepted', $items[0]['status']);
+        if ($before === 0) {
+            $this->assertSame('anaf_sync', $items[0]['metadata']['source']);
+            $this->assertSame("9101$suffix", $items[0]['metadata']['anafMessageId']);
+        }
+
+        // the monitor sends the same listing every few hours: nothing new the second time
+        $again = $this->apiPost('/api/v1/spv/sync-agent-result', ['statusCode' => 200, 'body' => $body], $h);
+        $this->assertSame(0, $again['stats']['declarationsCreated']);
+        $this->assertSame(0, $again['stats']['declarationsUpdated']);
+        $this->assertCount(max(1, $before), $this->apiGet($listUrl, $h)['items']);
+    }
+
     public function testSyncAgentResultArchivesEveryMessageAndReturnsPendingDownloads(): void
     {
         $this->login();

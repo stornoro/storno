@@ -51,6 +51,7 @@ class TaxDeclarationController extends AbstractController
         private readonly DukIntegratorService $dukIntegrator,
         private readonly LicenseManager $licenseManager,
         private readonly \App\Service\Spv\SpvDocumentIngestionService $spvIngestion,
+        private readonly \App\Service\Declaration\RecipisaDeclarationReconciler $recipisaReconciler,
         private readonly DeclarationValidator $declarationValidator,
         private readonly \App\Service\Declaration\DeclarationFilingQueue $filingQueue,
     ) {}
@@ -1108,138 +1109,25 @@ class TaxDeclarationController extends AbstractController
             }
         }
 
-        $messages = $parsed['mesaje'] ?? [];
-        $stats = ['created' => 0, 'updated' => 0];
-        $recipisas = [];
+        $messages = is_array($parsed['mesaje'] ?? null) ? $parsed['mesaje'] : [];
 
         // Archive every SPV message (somatii, decizii, notificari...), not only recipise.
         // Returns the PDFs the agent still has to fetch; the frontend downloads them.
-        $spv = $this->spvIngestion->ingest($company, is_array($messages) ? $messages : []);
-        $seen = []; // Track type+period combos processed in this sync to prevent duplicates
-        $cif = (string) $company->getCif();
-        $baseUrl = 'https://webserviced.anaf.ro/SPVWS2/rest';
+        $spv = $this->spvIngestion->ingest($company, $messages);
 
-        $anafToken = $this->anafTokenResolver->resolveEntity($company);
-        $token = $anafToken?->getToken();
+        $reconciled = $this->recipisaReconciler->reconcile($company, $messages, (int) $year);
+        $stats = ['created' => $reconciled['created'], 'updated' => $reconciled['updated']];
 
-        foreach ($messages as $msg) {
-            $tip = $msg['tip'] ?? '';
-
-            if (stripos($tip, 'RECIPISA') === false && stripos($tip, 'recipisa') === false) {
-                continue;
-            }
-
-            // Only process messages belonging to this company's CIF
-            $msgCif = (string) ($msg['cif'] ?? '');
-            if ($msgCif !== '' && $msgCif !== $cif) {
-                continue;
-            }
-
-            $detalii = $msg['detalii'] ?? '';
-            $parsedDetails = $this->parseRecipisaDetails($detalii);
-            if ($parsedDetails === null) {
-                continue;
-            }
-
-            $declType = $this->resolveDeclarationType($parsedDetails['type']);
-            if ($declType === null) {
-                continue;
-            }
-
-            if ($parsedDetails['year'] !== $year) {
-                continue;
-            }
-
-            $month = $parsedDetails['month'] ?? 1;
-
-            // Deduplicate: skip if we already processed this type+period in this sync
-            $dedupKey = sprintf('%s_%d_%d', $declType->value, $parsedDetails['year'], $month);
-            if (isset($seen[$dedupKey])) {
-                // Still queue recipisa download for the existing declaration
-                $downloadId = $msg['id_descarcare'] ?? $msg['id'] ?? null;
-                if ($downloadId && $token && $seen[$dedupKey] !== null) {
-                    $recipisas[] = [
-                        'declarationId' => $seen[$dedupKey],
-                        'downloadId' => (string) $downloadId,
-                        'anafUrl' => $baseUrl . '/descarcare?id=' . $downloadId,
-                        'anafToken' => $token,
-                    ];
-                }
-                continue;
-            }
-
-            $existing = $this->declarationRepository->findByPeriod($company, $declType, $parsedDetails['year'], $month);
-
-            if (empty($existing)) {
-                $declaration = new \App\Entity\TaxDeclaration();
-                $declaration->setCompany($company);
-                $declaration->setType($declType);
-                $declaration->setYear($parsedDetails['year']);
-                $declaration->setMonth($month);
-                $declaration->setPeriodType($declType->periodType());
-                $declaration->setStatus(DeclarationStatus::ACCEPTED);
-                $declaration->setMetadata([
-                    'source' => 'anaf_sync',
-                    'anafMessageId' => $msg['id'] ?? null,
-                    'registrationNumber' => $parsedDetails['registrationNumber'] ?? null,
-                    'anafCreatedAt' => $msg['data_creare'] ?? null,
-                    'anafIdSolicitare' => $msg['id_solicitare'] ?? null,
-                ]);
-
-                $this->entityManager->persist($declaration);
-                $this->entityManager->flush();
-                $stats['created']++;
-                $seen[$dedupKey] = (string) $declaration->getId();
-
-                // Queue recipisa download
-                $downloadId = $msg['id_descarcare'] ?? $msg['id'] ?? null;
-                if ($downloadId && $token) {
-                    $recipisas[] = [
-                        'declarationId' => (string) $declaration->getId(),
-                        'downloadId' => (string) $downloadId,
-                        'anafUrl' => $baseUrl . '/descarcare?id=' . $downloadId,
-                        'anafToken' => $token,
-                    ];
-                }
-            } else {
-                $seen[$dedupKey] = (string) $existing[0]->getId();
-                foreach ($existing as $declaration) {
-                    $updated = false;
-
-                    if (in_array($declaration->getStatus(), [DeclarationStatus::SUBMITTED, DeclarationStatus::PROCESSING], true)) {
-                        $declaration->setStatus(DeclarationStatus::ACCEPTED);
-                        $declaration->setMetadata(array_merge($declaration->getMetadata() ?? [], [
-                            'syncedFromAnaf' => true,
-                            'anafMessageId' => $msg['id'] ?? null,
-                            'registrationNumber' => $parsedDetails['registrationNumber'] ?? null,
-                            'anafCreatedAt' => $msg['data_creare'] ?? null,
-                            'anafIdSolicitare' => $msg['id_solicitare'] ?? null,
-                        ]));
-                        $updated = true;
-                        $stats['updated']++;
-                    }
-
-                    if ($declaration->getRecipisaPath() === null) {
-                        $downloadId = $msg['id_descarcare'] ?? $msg['id'] ?? null;
-                        if ($downloadId && $token) {
-                            $recipisas[] = [
-                                'declarationId' => (string) $declaration->getId(),
-                                'downloadId' => (string) $downloadId,
-                                'anafUrl' => $baseUrl . '/descarcare?id=' . $downloadId,
-                                'anafToken' => $token,
-                            ];
-                        }
-                        $updated = true;
-                    }
-
-                    if ($updated) {
-                        break;
-                    }
-                }
+        $token = $this->anafTokenResolver->resolveEntity($company)?->getToken();
+        $recipisas = [];
+        if ($token) {
+            foreach ($reconciled['recipisas'] as $rec) {
+                $recipisas[] = $rec + [
+                    'anafUrl' => 'https://webserviced.anaf.ro/SPVWS2/rest/descarcare?id=' . $rec['downloadId'],
+                    'anafToken' => $token,
+                ];
             }
         }
-
-        $this->entityManager->flush();
 
         // Download recipisas server-side (descarcare only needs Bearer token, not mTLS)
         $this->downloadRecipisasServerSide($recipisas);
@@ -1481,46 +1369,5 @@ class TaxDeclarationController extends AbstractController
     private function resolveCompany(Request $request): ?\App\Entity\Company
     {
         return $this->organizationContext->resolveCompany($request);
-    }
-
-    private function parseRecipisaDetails(string $detalii): ?array
-    {
-        $result = [];
-
-        // Match declaration types: D300, D390, S1005, etc.
-        if (preg_match('/tip\s+([DS]\d+)/i', $detalii, $m)) {
-            $result['type'] = strtoupper($m[1]);
-        } else {
-            return null;
-        }
-
-        if (preg_match('/perioada\s+raportare\s+(\d{1,2})\.(\d{4})/i', $detalii, $m)) {
-            $result['month'] = (int) $m[1];
-            $result['year'] = (int) $m[2];
-        } elseif (preg_match('/perioada\s+raportare\s+(\d{4})/i', $detalii, $m)) {
-            $result['year'] = (int) $m[1];
-            $result['month'] = 1;
-        } else {
-            return null;
-        }
-
-        // Extract numar_inregistrare (e.g. INTERNT-1045624064-2026/26-01-2026)
-        if (preg_match('/numar_inregistrare\s+([^,]+)/i', $detalii, $m)) {
-            $result['registrationNumber'] = trim($m[1]);
-        }
-
-        // Extract CIF from detalii
-        if (preg_match('/CIF\s+(\d+)/i', $detalii, $m)) {
-            $result['cif'] = $m[1];
-        }
-
-        return $result;
-    }
-
-    private function resolveDeclarationType(string $anafType): ?\App\Enum\DeclarationType
-    {
-        $normalized = strtolower($anafType);
-
-        return \App\Enum\DeclarationType::tryFrom($normalized);
     }
 }
