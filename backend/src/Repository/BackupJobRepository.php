@@ -5,7 +5,11 @@ namespace App\Repository;
 use App\Entity\BackupJob;
 use App\Entity\Company;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\DBAL\ArrayParameterType;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\ParameterType;
 use Doctrine\Persistence\ManagerRegistry;
+use Symfony\Component\Uid\Uuid;
 
 /**
  * @extends ServiceEntityRepository<BackupJob>
@@ -35,36 +39,47 @@ class BackupJobRepository extends ServiceEntityRepository
     /**
      * Marks the company's dead jobs as failed, so the page shows the failure and a new job can
      * start. Called on every read of the company's jobs, the way remote sign requests expire.
-     * The rows are read first and updated one by one, by id: a running restore holds a lock on
-     * its own row, and an UPDATE over the company's rows would wait on it.
+     *
+     * A restore runs inside one transaction and holds a lock on its own row for its whole run.
+     * The rows are picked with FOR UPDATE SKIP LOCKED, so a locked (still running) job is
+     * skipped instead of making the status request wait on it, and a job that finished in the
+     * meantime is never turned back into a failure: the UPDATE repeats the status condition.
      */
     public function expireStale(Company $company, ?\DateTimeImmutable $now = null): int
     {
         $now ??= new \DateTimeImmutable();
-        $before = $now->modify(sprintf('-%d hours', self::STALE_AFTER_HOURS));
+        $before = $now->modify(sprintf('-%d hours', self::STALE_AFTER_HOURS))->format('Y-m-d H:i:s');
+        $conn = $this->getEntityManager()->getConnection();
 
-        /** @var BackupJob[] $jobs */
-        $jobs = $this->createQueryBuilder('bj')
-            ->andWhere('bj.company = :company')
-            ->andWhere('bj.status IN (:statuses)')
-            ->andWhere('COALESCE(bj.updatedAt, bj.createdAt) < :before')
-            ->setParameter('company', $company)
-            ->setParameter('statuses', ['pending', 'processing'])
-            ->setParameter('before', $before)
-            ->getQuery()
-            ->getResult();
+        $ids = $conn->transactional(function (Connection $conn) use ($company, $before, $now): array {
+            $ids = $conn->fetchFirstColumn(
+                "SELECT id FROM backup_job
+                 WHERE company_id = ? AND status IN ('pending', 'processing') AND COALESCE(updated_at, created_at) < ?
+                 FOR UPDATE SKIP LOCKED",
+                [(string) $company->getId(), $before],
+            );
+            if ($ids !== []) {
+                $conn->executeStatement(
+                    "UPDATE backup_job SET status = 'failed', current_step = NULL, error_message = ?, completed_at = ?
+                     WHERE id IN (?) AND status IN ('pending', 'processing')",
+                    [self::STALE_ERROR, $now->format('Y-m-d H:i:s'), $ids],
+                    [ParameterType::STRING, ParameterType::STRING, ArrayParameterType::STRING],
+                );
+            }
 
-        foreach ($jobs as $job) {
-            $job->setStatus('failed');
-            $job->setCurrentStep(null);
-            $job->setErrorMessage(self::STALE_ERROR);
-            $job->setCompletedAt($now);
+            return $ids;
+        });
+
+        // Jobs already loaded in this request would still show their old status.
+        $em = $this->getEntityManager();
+        foreach ($ids as $id) {
+            $job = $em->getUnitOfWork()->tryGetById(Uuid::fromString($id), BackupJob::class);
+            if ($job instanceof BackupJob) {
+                $em->refresh($job);
+            }
         }
-        if ($jobs !== []) {
-            $this->getEntityManager()->flush();
-        }
 
-        return count($jobs);
+        return \count($ids);
     }
 
     /**

@@ -7,6 +7,7 @@ use App\Enum\MessageKey;
 use App\Manager\CompanyManager;
 use App\Message\DeleteCompanyDataMessage;
 use App\Message\ResetCompanyDataMessage;
+use App\Repository\BackupJobRepository;
 use App\Repository\CompanyRepository;
 use App\Repository\OrganizationMembershipRepository;
 use App\Repository\StripeConnectAccountRepository;
@@ -50,6 +51,7 @@ class CompanyController extends AbstractController
         private readonly CompanyReadOnlyService $companyReadOnlyService,
         private readonly StripeConnectAccountRepository $connectAccountRepository,
         private readonly CacheItemPoolInterface $cache,
+        private readonly BackupJobRepository $backupJobRepository,
     ) {}
 
     #[Route('', methods: ['GET'])]
@@ -428,6 +430,12 @@ class CompanyController extends AbstractController
         }
 
         $this->denyAccessUnlessGranted('COMPANY_DELETE', $company);
+
+        // A reset deletes the backup jobs; one running would write its archive for nothing.
+        $this->backupJobRepository->expireStale($company);
+        if ($this->backupJobRepository->hasActiveJob($company)) {
+            return $this->json(['error' => 'A backup or restore is running for this company. Wait for it to finish.'], Response::HTTP_CONFLICT);
+        }
 
         $this->messageBus->dispatch(new ResetCompanyDataMessage((string) $company->getId()));
         $this->broadcastCompanyEvent($company, 'company.reset');

@@ -206,8 +206,9 @@ class CompanyDataPurger
              UNION SELECT xml_path FROM tax_declaration WHERE company_id = ? AND xml_path IS NOT NULL
              UNION SELECT pdf_path FROM tax_declaration WHERE company_id = ? AND pdf_path IS NOT NULL
              UNION SELECT recipisa_path FROM tax_declaration WHERE company_id = ? AND recipisa_path IS NOT NULL
-             UNION SELECT storage_path FROM backup_job WHERE company_id = ? AND storage_path IS NOT NULL',
-            array_fill(0, 5, $companyId),
+             UNION SELECT storage_path FROM backup_job WHERE company_id = ? AND storage_path IS NOT NULL
+             UNION SELECT f.path FROM dosar_file f JOIN dosar d ON d.id = f.dosar_id WHERE d.company_id = ? AND f.path IS NOT NULL',
+            array_fill(0, 6, $companyId),
         );
 
         return array_values(array_filter(

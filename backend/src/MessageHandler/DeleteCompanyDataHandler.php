@@ -48,6 +48,11 @@ class DeleteCompanyDataHandler
 
             $conn = $this->em->getConnection();
             $files = $this->purger->deletionFiles($conn, $message->companyId);
+            // The logo goes with the company row; a reset keeps both.
+            $logo = (string) $company->getLogoPath();
+            if ($logo !== '' && str_contains($logo, $message->companyId)) {
+                $files[] = $logo;
+            }
 
             // One transaction: when the company row cannot go, the purged data comes back.
             $conn->transactional(function (Connection $conn) use ($message): void {

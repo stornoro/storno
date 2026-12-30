@@ -222,6 +222,24 @@ class BackupTest extends ApiTestCase
      * the company's jobs marks one with no change for longer than the limit as failed, and a new
      * job can start.
      */
+    public function testResetIsRefusedWhileABackupRuns(): void
+    {
+        $this->login('admin@localhost.com');
+        $companyId = $this->getFirstCompanyId();
+
+        $conn = static::getContainer()->get(\Doctrine\ORM\EntityManagerInterface::class)->getConnection();
+        $jobId = \Symfony\Component\Uid\Uuid::v7()->toRfc4122();
+        $now = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+        $conn->insert('backup_job', ['id' => $jobId, 'company_id' => $companyId, 'type' => 'backup', 'status' => 'processing', 'progress' => 10, 'created_at' => $now, 'updated_at' => $now]);
+
+        try {
+            $this->apiPost("/api/v1/companies/{$companyId}/reset", [], ['X-Company' => $companyId]);
+            $this->assertResponseStatusCodeSame(409);
+        } finally {
+            $conn->delete('backup_job', ['id' => $jobId]);
+        }
+    }
+
     public function testAJobStuckInTheWorkerIsShownAsFailedAndANewOneCanStart(): void
     {
         $this->login('admin@localhost.com');

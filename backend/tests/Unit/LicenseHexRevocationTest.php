@@ -7,6 +7,7 @@ namespace App\Tests\Unit;
 use App\Entity\Organization;
 use App\Repository\CompanyRepository;
 use App\Repository\OrganizationRepository;
+use App\Command\LicenseSyncCommand;
 use App\Service\JwtLicenseDecoder;
 use App\Service\LicenseManager;
 use App\Service\LicenseValidationService;
@@ -14,6 +15,8 @@ use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 
@@ -47,6 +50,19 @@ class LicenseHexRevocationTest extends TestCase
         $this->assertSame(LicenseManager::PLAN_STARTER, $org->getPlan());
     }
 
+    public function testTheSyncCommandAppliesTheFallbackForARevokedKey(): void
+    {
+        // The scheduled path: app:license:sync, not a direct syncLicense() call.
+        $org = (new Organization())->setPlan(LicenseManager::PLAN_BUSINESS);
+        $rejected = '{"valid":false,"error":"Invalid or revoked license key"}';
+        $service = $this->service($org, new ArrayAdapter(), new MockResponse($rejected, ['http_code' => 401]), new MockResponse($rejected, ['http_code' => 401]));
+
+        $tester = new CommandTester(new LicenseSyncCommand($service));
+
+        $this->assertSame(Command::FAILURE, $tester->execute([]));
+        $this->assertSame(LicenseManager::PLAN_STARTER, $org->getPlan());
+    }
+
     public function testServerErrorKeepsThePlan(): void
     {
         $org = (new Organization())->setPlan(LicenseManager::PLAN_BUSINESS);
@@ -65,7 +81,7 @@ class LicenseHexRevocationTest extends TestCase
         $this->assertSame(LicenseManager::PLAN_BUSINESS, $org->getPlan());
     }
 
-    private function service(Organization $org, ArrayAdapter $cache, MockResponse $response): LicenseValidationService
+    private function service(Organization $org, ArrayAdapter $cache, MockResponse ...$responses): LicenseValidationService
     {
         $orgs = $this->createMock(OrganizationRepository::class);
         $orgs->method('findAll')->willReturn([$org]);
@@ -79,7 +95,7 @@ class LicenseHexRevocationTest extends TestCase
         $em->method('getConnection')->willReturn($conn);
 
         return new LicenseValidationService(
-            new MockHttpClient($response),
+            new MockHttpClient($responses),
             $orgs,
             $this->createMock(CompanyRepository::class),
             $em,

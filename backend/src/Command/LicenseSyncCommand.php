@@ -53,6 +53,10 @@ class LicenseSyncCommand extends Command
         }
 
         if (!($data['valid'] ?? false)) {
+            // A hex key the server rejected: apply the Starter fallback before reporting it.
+            if (!$isJwt && ($data['rejected'] ?? false)) {
+                $this->licenseValidationService->syncLicense();
+            }
             $io->error('License key is invalid or revoked: ' . ($data['error'] ?? 'Unknown error'));
             return Command::FAILURE;
         }
