@@ -48,6 +48,7 @@ const exactMap: Record<string, string> = {
   'Payment links are not available on your plan.': 'Linkurile de plata nu sunt disponibile pe planul dvs.',
   'Webhooks are not available on your plan.': 'Webhook-urile nu sunt disponibile pe planul dvs.',
   'Import is not available on your plan.': 'Importul nu este disponibil pe planul dvs.',
+  'Export is not available on your plan.': 'Exportul nu este disponibil pe planul dvs.',
   'Backup & restore is not available on your plan.': 'Backup & restaurare nu este disponibil pe planul dvs.',
   'Realtime notifications are not available on your plan.': 'Notificarile in timp real nu sunt disponibile pe planul dvs.',
   'Monthly invoice limit reached for your plan.': 'Limita lunara de facturi a planului dvs. a fost atinsa.',

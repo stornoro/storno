@@ -85,7 +85,7 @@ class SupplierController extends AbstractController
     }
 
     #[Route('/suppliers/export/csv', methods: ['GET'])]
-    public function exportCsv(Request $request, \App\Repository\Export\PartyExportQueries $exportQueries, \App\Service\Export\StreamedExportFactory $streamedExport): Response
+    public function exportCsv(Request $request, \App\Repository\Export\PartyExportQueries $exportQueries, \App\Service\Export\StreamedExportFactory $streamedExport, \App\Service\Export\ExportPlanGate $exportPlanGate): Response
     {
         $company = $this->organizationContext->resolveCompany($request);
         if (!$company) {
@@ -94,6 +94,10 @@ class SupplierController extends AbstractController
 
         if (!$this->organizationContext->hasPermission(Permission::CLIENT_VIEW)) {
             return $this->json(['error' => 'Permission denied.'], Response::HTTP_FORBIDDEN);
+        }
+
+        if ($planRefusal = $exportPlanGate->refusal($company)) {
+            return $planRefusal;
         }
 
         // Read in batches and streamed, so the number of suppliers does not bound the export.
@@ -126,7 +130,7 @@ class SupplierController extends AbstractController
     }
 
     #[Route('/suppliers/export/saga-xml', methods: ['GET'])]
-    public function exportSagaXml(Request $request, \App\Repository\Export\PartyExportQueries $exportQueries, \App\Service\Export\StreamedExportFactory $streamedExport): Response
+    public function exportSagaXml(Request $request, \App\Repository\Export\PartyExportQueries $exportQueries, \App\Service\Export\StreamedExportFactory $streamedExport, \App\Service\Export\ExportPlanGate $exportPlanGate): Response
     {
         $company = $this->organizationContext->resolveCompany($request);
         if (!$company) {
@@ -135,6 +139,10 @@ class SupplierController extends AbstractController
 
         if (!$this->organizationContext->hasPermission(Permission::CLIENT_VIEW)) {
             return $this->json(['error' => 'Permission denied.'], Response::HTTP_FORBIDDEN);
+        }
+
+        if ($planRefusal = $exportPlanGate->refusal($company)) {
+            return $planRefusal;
         }
 
         $suppliers = \App\Service\Export\StreamedExportFactory::prime($exportQueries->iterateSuppliers($company));

@@ -182,8 +182,10 @@ async function handleExport() {
     toast.add({ title: $t('accountingExport.exportSuccess'), color: 'success', icon: 'i-lucide-check-circle' })
     open.value = false
   }
-  catch {
-    toast.add({ title: $t('accountingExport.title'), description: $t('accountingExport.exportError'), color: 'error' })
+  catch (err: any) {
+    // A blob response type also turns the error body into a Blob; a plan refusal says so in its message.
+    const data = err?.data instanceof Blob ? await err.data.text().then((t: string) => { try { return JSON.parse(t) } catch { return null } }) : err?.data
+    toast.add({ title: $t('accountingExport.title'), description: data?.error ? translateApiError(data.error) : $t('accountingExport.exportError'), color: 'error' })
   }
   finally {
     exporting.value = false

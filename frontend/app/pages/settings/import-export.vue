@@ -185,6 +185,13 @@ async function handleRevert(jobId: string) {
 // ── Accounting Export Modal ────────────────────────────────────────
 const accountingExportOpen = ref(false)
 
+// Export comes with Starter and up: on other plans the buttons open the upgrade modal.
+const { canExport, upgradeOpen: exportUpgradeOpen, requireExport, handlePlanRefusal } = useExportGate()
+
+function openAccountingExport() {
+  if (requireExport()) accountingExportOpen.value = true
+}
+
 // ── e-Factura Export ──────────────────────────────────────────────
 // Same period picker and default (last month) as the accounting export.
 const {
@@ -203,6 +210,7 @@ const efacturaRangeLabel = computed(() => {
 const efacturaExportingKey = ref<string | null>(null)
 
 async function runEfacturaExport(direction: 'outgoing' | 'incoming') {
+  if (!requireExport()) return
   const { dateFrom, dateTo } = efacturaRange.value
   if (!dateFrom || !dateTo || dateFrom > dateTo) {
     toast.add({ title: $t('accountingExport.efacturaTitle'), description: $t('accountingExport.invalidDateRange'), color: 'error' })
@@ -230,6 +238,7 @@ async function runEfacturaExport(direction: 'outgoing' | 'incoming') {
     downloadBlob(blob, filenameFromContentDisposition(meta.disposition, `efactura-${label}_${dateFrom}_${dateTo}.zip`))
   }
   catch (err: any) {
+    if (handlePlanRefusal(err)) return
     // A blob response type also turns the error body into a Blob.
     const data = err?.data instanceof Blob ? await err.data.text().then((t: string) => { try { return JSON.parse(t) } catch { return null } }) : err?.data
     const key = data?.messageKey ? `backendMessages.${data.messageKey}` : null
@@ -322,6 +331,7 @@ const exportCategories = computed<ExportCategory[]>(() => [
 const exportingKey = ref<string | null>(null)
 
 async function runExport(categoryKey: string, format: ExportFormat) {
+  if (!requireExport()) return
   const { apiFetch } = useApi()
   const key = `${categoryKey}-${format.label}`
   const dated = DATED_EXPORT_CATEGORIES.includes(categoryKey)
@@ -338,7 +348,8 @@ async function runExport(categoryKey: string, format: ExportFormat) {
     })
     downloadBlob(blob, format.filename())
   }
-  catch {
+  catch (err: any) {
+    if (handlePlanRefusal(err)) return
     toast.add({ title: $t('importExport.exportTitle'), description: $t('importExport.exportError'), color: 'error' })
   }
   finally {
@@ -540,6 +551,16 @@ onUnmounted(() => {
 
     <!-- Export -->
     <div v-else-if="activeTab === 'export'">
+      <UAlert
+        v-if="!canExport"
+        class="mb-6"
+        color="warning"
+        variant="subtle"
+        icon="i-lucide-lock"
+        :title="$t('importExport.exportPlanLockedTitle')"
+        :description="$t('importExport.exportPlanLockedDescription')"
+        :actions="[{ label: $t('upgrade.seePlans'), icon: 'i-lucide-sparkles', to: '/settings/billing' }]"
+      />
       <SettingsSection
         :title="$t('accountingExport.title')"
         :description="$t('accountingExport.description')"
@@ -553,7 +574,7 @@ onUnmounted(() => {
               :label="$t('accountingExport.exportButton')"
               icon="i-lucide-download"
               type="button"
-              @click="accountingExportOpen = true"
+              @click="openAccountingExport"
             />
           </SettingsRow>
         </SettingsCard>
@@ -746,6 +767,7 @@ onUnmounted(() => {
     </div>
 
     <ExportAccountingExportModal v-model:open="accountingExportOpen" />
+    <SharedUpgradeModal v-model:open="exportUpgradeOpen" :description="$t('upgrade.exportUnavailable')" />
 
     <ImportWizard
       :open="wizardOpen"

@@ -1453,6 +1453,7 @@ class InvoiceController extends AbstractController
         Request $request,
         \App\Repository\Export\InvoiceExportQueries $exportQueries,
         \App\Service\Export\StreamedExportFactory $streamedExport,
+        \App\Service\Export\ExportPlanGate $exportPlanGate,
     ): Response {
         $company = $this->resolveCompany($request);
         if (!$company) {
@@ -1461,6 +1462,10 @@ class InvoiceController extends AbstractController
 
         if (!$this->organizationContext->hasPermission(Permission::INVOICE_VIEW)) {
             return $this->json(['error' => 'Permission denied.'], Response::HTTP_FORBIDDEN);
+        }
+
+        if ($planRefusal = $exportPlanGate->refusal($company)) {
+            return $planRefusal;
         }
 
         $filters = $this->normalizeDateFilters($request->query->all());
@@ -1482,6 +1487,7 @@ class InvoiceController extends AbstractController
         Request $request,
         \App\Repository\Export\InvoiceExportQueries $exportQueries,
         \App\Service\Export\StreamedExportFactory $streamedExport,
+        \App\Service\Export\ExportPlanGate $exportPlanGate,
     ): Response {
         $company = $this->resolveCompany($request);
         if (!$company) {
@@ -1490,6 +1496,10 @@ class InvoiceController extends AbstractController
 
         if (!$this->organizationContext->hasPermission(Permission::INVOICE_VIEW)) {
             return $this->json(['error' => 'Permission denied.'], Response::HTTP_FORBIDDEN);
+        }
+
+        if ($planRefusal = $exportPlanGate->refusal($company)) {
+            return $planRefusal;
         }
 
         $filters = $this->normalizeDateFilters($request->query->all());
@@ -1509,6 +1519,7 @@ class InvoiceController extends AbstractController
         Request $request,
         \App\Repository\Export\PaymentExportQueries $paymentExportQueries,
         \App\Service\Export\StreamedExportFactory $streamedExport,
+        \App\Service\Export\ExportPlanGate $exportPlanGate,
     ): Response {
         $company = $this->resolveCompany($request);
         if (!$company) {
@@ -1517,6 +1528,10 @@ class InvoiceController extends AbstractController
 
         if (!$this->organizationContext->hasPermission(Permission::INVOICE_VIEW)) {
             return $this->json(['error' => 'Permission denied.'], Response::HTTP_FORBIDDEN);
+        }
+
+        if ($planRefusal = $exportPlanGate->refusal($company)) {
+            return $planRefusal;
         }
 
         [$dateFrom, $dateTo] = $this->exportDateRange($request);
@@ -1533,6 +1548,7 @@ class InvoiceController extends AbstractController
         Request $request,
         \App\Repository\Export\PaymentExportQueries $paymentExportQueries,
         \App\Service\Export\StreamedExportFactory $streamedExport,
+        \App\Service\Export\ExportPlanGate $exportPlanGate,
     ): Response {
         $company = $this->resolveCompany($request);
         if (!$company) {
@@ -1541,6 +1557,10 @@ class InvoiceController extends AbstractController
 
         if (!$this->organizationContext->hasPermission(Permission::INVOICE_VIEW)) {
             return $this->json(['error' => 'Permission denied.'], Response::HTTP_FORBIDDEN);
+        }
+
+        if ($planRefusal = $exportPlanGate->refusal($company)) {
+            return $planRefusal;
         }
 
         [$dateFrom, $dateTo] = $this->exportDateRange($request);
@@ -1553,7 +1573,7 @@ class InvoiceController extends AbstractController
     }
 
     #[Route('/invoices/export/zip', methods: ['POST'])]
-    public function exportZip(Request $request): JsonResponse
+    public function exportZip(Request $request, \App\Service\Export\ExportPlanGate $exportPlanGate): JsonResponse
     {
         $company = $this->resolveCompany($request);
         if (!$company) {
@@ -1562,6 +1582,10 @@ class InvoiceController extends AbstractController
 
         if (!$this->organizationContext->hasPermission(Permission::INVOICE_VIEW)) {
             return $this->json(['error' => 'Permission denied.'], Response::HTTP_FORBIDDEN);
+        }
+
+        if ($planRefusal = $exportPlanGate->refusal($company)) {
+            return $planRefusal;
         }
 
         $user = $this->getUser();
@@ -1592,7 +1616,7 @@ class InvoiceController extends AbstractController
     }
 
     #[Route('/invoices/export/efactura-zip', methods: ['POST'])]
-    public function exportEfacturaZip(Request $request, \App\Repository\Export\InvoiceExportQueries $exportQueries): Response
+    public function exportEfacturaZip(Request $request, \App\Repository\Export\InvoiceExportQueries $exportQueries, \App\Service\Export\ExportPlanGate $exportPlanGate): Response
     {
         $company = $this->resolveCompany($request);
         if (!$company) {
@@ -1601,6 +1625,10 @@ class InvoiceController extends AbstractController
 
         if (!$this->organizationContext->hasPermission(Permission::INVOICE_VIEW)) {
             return $this->json(['error' => 'Permission denied.'], Response::HTTP_FORBIDDEN);
+        }
+
+        if ($planRefusal = $exportPlanGate->refusal($company)) {
+            return $planRefusal;
         }
 
         $data = json_decode($request->getContent(), true);

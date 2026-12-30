@@ -92,7 +92,7 @@ class ProductController extends AbstractController
     }
 
     #[Route('/export/csv', methods: ['GET'])]
-    public function exportCsv(Request $request, \App\Repository\Export\PartyExportQueries $exportQueries, \App\Service\Export\StreamedExportFactory $streamedExport): Response
+    public function exportCsv(Request $request, \App\Repository\Export\PartyExportQueries $exportQueries, \App\Service\Export\StreamedExportFactory $streamedExport, \App\Service\Export\ExportPlanGate $exportPlanGate): Response
     {
         $company = $this->resolveCompany($request);
         if (!$company) {
@@ -101,6 +101,10 @@ class ProductController extends AbstractController
 
         if (!$this->organizationContext->hasPermission(Permission::PRODUCT_VIEW)) {
             return $this->json(['error' => 'Permission denied.'], Response::HTTP_FORBIDDEN);
+        }
+
+        if ($planRefusal = $exportPlanGate->refusal($company)) {
+            return $planRefusal;
         }
 
         // Read in batches and streamed, so the number of products does not bound the export.
@@ -133,7 +137,7 @@ class ProductController extends AbstractController
     }
 
     #[Route('/export/saga-xml', methods: ['GET'])]
-    public function exportSagaXml(Request $request, \App\Repository\Export\PartyExportQueries $exportQueries, \App\Service\Export\StreamedExportFactory $streamedExport): Response
+    public function exportSagaXml(Request $request, \App\Repository\Export\PartyExportQueries $exportQueries, \App\Service\Export\StreamedExportFactory $streamedExport, \App\Service\Export\ExportPlanGate $exportPlanGate): Response
     {
         $company = $this->resolveCompany($request);
         if (!$company) {
@@ -142,6 +146,10 @@ class ProductController extends AbstractController
 
         if (!$this->organizationContext->hasPermission(Permission::PRODUCT_VIEW)) {
             return $this->json(['error' => 'Permission denied.'], Response::HTTP_FORBIDDEN);
+        }
+
+        if ($planRefusal = $exportPlanGate->refusal($company)) {
+            return $planRefusal;
         }
 
         $products = \App\Service\Export\StreamedExportFactory::prime($exportQueries->iterateProducts($company));

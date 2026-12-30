@@ -78,7 +78,7 @@ class AccountingExportController extends AbstractController
     }
 
     #[Route('/zip', methods: ['POST'])]
-    public function exportZip(Request $request): Response
+    public function exportZip(Request $request, \App\Service\Export\ExportPlanGate $exportPlanGate): Response
     {
         $company = $this->organizationContext->resolveCompany($request);
         if (!$company) {
@@ -87,6 +87,10 @@ class AccountingExportController extends AbstractController
 
         if (!$this->organizationContext->hasPermission(Permission::EXPORT_DATA)) {
             return $this->json(['error' => 'Permission denied.'], Response::HTTP_FORBIDDEN);
+        }
+
+        if ($planRefusal = $exportPlanGate->refusal($company)) {
+            return $planRefusal;
         }
 
         $data = json_decode($request->getContent(), true) ?? [];

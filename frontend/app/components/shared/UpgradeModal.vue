@@ -4,6 +4,8 @@ const props = withDefaults(defineProps<{
   feature?: string
   /** Current limit value, e.g. 1 */
   currentLimit?: string | number
+  /** Replaces the subtitle, for a feature the plan lacks rather than a limit reached */
+  description?: string
 }>(), {
   feature: '',
 })
@@ -65,6 +67,9 @@ const upgradeFeatures = computed(() => {
   if (!features.realtimeNotifications) {
     items.push({ icon: 'i-lucide-bell-ring', text: $t('plan.realtimeNotifications') })
   }
+  if (!features.importExport) {
+    items.push({ icon: 'i-lucide-download', text: $t('plan.feature.importExport') })
+  }
 
   return items
 })
@@ -83,7 +88,7 @@ const upgradeFeatures = computed(() => {
         <div>
           <h2 class="text-xl font-bold">{{ $t('plan.planLimitReached') }}</h2>
           <p class="text-sm text-(--ui-text-muted) mt-1">
-            {{ feature ? $t('upgrade.featureLimit', { feature }) : $t('plan.upgradeToContinue') }}
+            {{ description || (feature ? $t('upgrade.featureLimit', { feature }) : $t('plan.upgradeToContinue')) }}
           </p>
         </div>
 

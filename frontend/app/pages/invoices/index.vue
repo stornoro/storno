@@ -980,7 +980,7 @@ async function handleBulkCancel() {
 }
 
 async function handleBulkExportZip() {
-  if (!selectedIds.value.length) return
+  if (!selectedIds.value.length || !requireExport()) return
   bulkLoading.value = true
   const success = await invoicesStore.exportZip(selectedIds.value)
   bulkLoading.value = false
@@ -1224,14 +1224,22 @@ function onRowClick(_e: Event, row: any) {
   router.push(`/invoices/${row.original.id}`)
 }
 
+// Export comes with Starter and up: on other plans the menu opens the upgrade modal.
+const { upgradeOpen: exportUpgradeOpen, requireExport } = useExportGate()
+
 async function exportCsv() {
+  if (!requireExport()) return
   const blob = await invoicesStore.exportCsv()
   if (blob) {
     downloadBlob(blob, 'facturi.csv')
   }
+  else if (invoicesStore.error) {
+    toast.add({ title: invoicesStore.error, color: 'error' })
+  }
 }
 
 async function exportZip() {
+  if (!requireExport()) return
   const ids = invoices.value.map(i => i.id)
   if (!ids.length) return
   const success = await invoicesStore.exportZip(ids)
@@ -1964,6 +1972,8 @@ onUnmounted(() => {
           />
         </template>
       </USlideover>
+
+      <SharedUpgradeModal v-model:open="exportUpgradeOpen" :description="$t('upgrade.exportUnavailable')" />
     </template>
   </UDashboardPanel>
 </template>
