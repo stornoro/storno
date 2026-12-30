@@ -2,9 +2,11 @@
 
 namespace App\MessageHandler;
 
+use App\Entity\Company;
 use App\Message\DeleteCompanyDataMessage;
 use App\Repository\CompanyRepository;
 use App\Service\CompanyDataPurger;
+use App\Service\CompanyFileCleaner;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
@@ -18,6 +20,7 @@ class DeleteCompanyDataHandler
         private readonly EntityManagerInterface $em,
         private readonly CompanyRepository $companyRepository,
         private readonly CompanyDataPurger $purger,
+        private readonly CompanyFileCleaner $fileCleaner,
         private readonly LoggerInterface $logger,
     ) {}
 
@@ -44,16 +47,24 @@ class DeleteCompanyDataHandler
             }
 
             $conn = $this->em->getConnection();
+            $files = $this->purger->deletionFiles($conn, $message->companyId);
 
             // One transaction: when the company row cannot go, the purged data comes back.
             $conn->transactional(function (Connection $conn) use ($message): void {
-                $this->purger->purge($conn, $message->companyId);
+                $this->purger->purgeForDeletion($conn, $message->companyId);
 
                 // Finally delete the company itself
                 $conn->executeStatement('DELETE FROM company WHERE id = ?', [$message->companyId]);
             });
 
-            $this->logger->info('DeleteCompanyData: Deletion completed.', ['companyId' => $message->companyId]);
+            // Files go only once the rows are gone for good: a rollback above keeps them.
+            $removedFiles = $this->fileCleaner->delete($company, $files);
+
+            $this->logger->info('DeleteCompanyData: Deletion completed.', [
+                'companyId' => $message->companyId,
+                'files' => count($files),
+                'filesRemoved' => $removedFiles,
+            ]);
         } finally {
             if ($filterWasEnabled) {
                 $filters->enable('soft_delete');

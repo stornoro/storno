@@ -29,8 +29,14 @@ interface BackupProgress {
 const POLL_INTERVAL_MS = 4000
 /** Polling gives up after this many failed status calls in a row. */
 const POLL_MAX_FAILURES = 5
-/** Polling gives up when the job shows no change (status, progress, step) for this long. */
+/**
+ * After this long with no change (status, progress, step), polling slows down instead of stopping.
+ * Backup and restore run in the queue worker: a job can wait behind others, and a restore shows
+ * no stored progress until its transaction ends. The server marks a job with no change for three
+ * hours as failed, which ends the polling.
+ */
 const POLL_STALL_MS = 10 * 60 * 1000
+const POLL_SLOW_INTERVAL_MS = 30 * 1000
 
 function isActive(job: BackupJob | null): boolean {
   return !!job && (job.status === 'pending' || job.status === 'processing')
@@ -163,8 +169,9 @@ export const useBackupStore = defineStore('backup', () => {
         lastSignature = signature(updated)
         lastChangeAt = Date.now()
       }
-      if (pollFailures < POLL_MAX_FAILURES && Date.now() - lastChangeAt < POLL_STALL_MS) {
-        pollTimer = setTimeout(tick, POLL_INTERVAL_MS)
+      if (pollFailures < POLL_MAX_FAILURES) {
+        const stalled = Date.now() - lastChangeAt >= POLL_STALL_MS
+        pollTimer = setTimeout(tick, stalled ? POLL_SLOW_INTERVAL_MS : POLL_INTERVAL_MS)
       }
     }
 

@@ -46,6 +46,13 @@ class RestoreBackupHandler
             return;
         }
 
+        // The queue can hand the same message over twice (a worker that died mid-job, a redelivery).
+        // Only a pending job starts; one that ran already keeps its outcome.
+        if ($job->getStatus() !== 'pending') {
+            $this->logger->warning('BackupJob already handled, message skipped', ['jobId' => $message->backupJobId, 'status' => $job->getStatus()]);
+            return;
+        }
+
         $user = $this->userRepository->find($message->userId);
 
         $job->setStatus('processing');
@@ -83,6 +90,7 @@ class RestoreBackupHandler
                     ]);
                 },
                 purgeExisting: $message->purgeExisting,
+                storage: $storage,
             );
 
             $job->setStatus('completed');

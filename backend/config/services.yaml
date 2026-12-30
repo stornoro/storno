@@ -457,6 +457,12 @@ services:
         arguments:
             $platformStorage: '@App\Service\Storage\OrganizationAwareFilesystem.inner'
 
+    # Hard delete and reset run in the worker, with no organization in context: they delete the
+    # company's files from the organization's own storage and from the platform storage.
+    App\Service\CompanyFileCleaner:
+        arguments:
+            $platformStorage: '@App\Service\Storage\OrganizationAwareFilesystem.inner'
+
     App\Controller\Api\V1\WhiteLabelConfigController:
         arguments:
             $platformStorage: '@App\Service\Storage\OrganizationAwareFilesystem.inner'

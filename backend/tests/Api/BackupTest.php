@@ -170,6 +170,119 @@ class BackupTest extends ApiTestCase
         $this->assertResponseStatusCodeSame(403);
     }
 
+    /**
+     * The restore endpoint stores the upload, queues the job and answers 202 with it. In prod the
+     * message goes to the `async` worker; in the test env nothing is routed, so the bus runs
+     * RestoreBackupHandler before the answer and the job is already done. The handler reads the
+     * archive from the storage the controller wrote it to.
+     */
+    public function testRestoreAnswers202WithTheJobAndTheHandlerCompletesIt(): void
+    {
+        $this->login('admin@localhost.com');
+        $companyId = $this->getFirstCompanyId();
+
+        // A backup of the fixture company is larger than the 2 MB upload limit of the CLI, so the
+        // upload is an archive that lists no rows: the restore runs every step and writes nothing.
+        $tmp = tempnam(sys_get_temp_dir(), 'restore_test_');
+        $archive = new \ZipArchive();
+        $this->assertTrue($archive->open($tmp, \ZipArchive::OVERWRITE));
+        $archive->addFromString('manifest.json', \App\Service\Backup\BackupManifest::create(
+            companyName: 'Backup Test SRL',
+            companyCui: '98000001',
+            entityCounts: [],
+            checksum: '',
+            includesFiles: false,
+        )->toJson());
+        $archive->close();
+
+        $headers = $this->buildHeaders(['X-Company' => $companyId]);
+        unset($headers['CONTENT_TYPE']);
+        $this->client->request(
+            'POST',
+            '/api/v1/backup/restore',
+            ['purgeExisting' => 'false'],
+            ['file' => new \Symfony\Component\HttpFoundation\File\UploadedFile($tmp, 'backup.zip', 'application/zip', null, true)],
+            $headers,
+        );
+        @unlink($tmp);
+
+        $this->assertResponseStatusCodeSame(202);
+        $data = $this->decodeResponse();
+        $this->assertSame('restore', $data['job']['type']);
+        $this->assertSame('completed', $data['job']['status'], (string) ($data['job']['errorMessage'] ?? ''));
+
+        $status = $this->apiGet("/api/v1/backup/restore/{$data['job']['id']}/status", ['X-Company' => $companyId]);
+        $this->assertResponseStatusCodeSame(200);
+        $this->assertSame('completed', $status['job']['status']);
+        $this->assertSame(100, $status['job']['progress']);
+    }
+
+    /**
+     * A job whose worker died stays "processing" forever unless something closes it. Reading
+     * the company's jobs marks one with no change for longer than the limit as failed, and a new
+     * job can start.
+     */
+    public function testAJobStuckInTheWorkerIsShownAsFailedAndANewOneCanStart(): void
+    {
+        $this->login('admin@localhost.com');
+        $companyId = $this->getFirstCompanyId();
+
+        $conn = static::getContainer()->get(\Doctrine\ORM\EntityManagerInterface::class)->getConnection();
+        $jobId = \Symfony\Component\Uid\Uuid::v7()->toRfc4122();
+        $longAgo = (new \DateTimeImmutable(sprintf('-%d hours', \App\Repository\BackupJobRepository::STALE_AFTER_HOURS + 1)))->format('Y-m-d H:i:s');
+        $conn->insert('backup_job', [
+            'id' => $jobId,
+            'company_id' => $companyId,
+            'type' => 'restore',
+            'status' => 'processing',
+            'progress' => 40,
+            'current_step' => 'Restoring invoice',
+            'created_at' => $longAgo,
+            'updated_at' => $longAgo,
+        ]);
+
+        $status = $this->apiGet("/api/v1/backup/restore/{$jobId}/status", ['X-Company' => $companyId]);
+        $this->assertResponseStatusCodeSame(200);
+        $this->assertSame('failed', $status['job']['status']);
+        $this->assertSame(\App\Repository\BackupJobRepository::STALE_ERROR, $status['job']['errorMessage']);
+        $this->assertNull($status['job']['currentStep']);
+
+        $this->apiPost('/api/v1/backup', ['includeFiles' => false], ['X-Company' => $companyId]);
+        $this->assertResponseStatusCodeSame(202);
+    }
+
+    /**
+     * A recent job is not touched: the limit is what separates a slow job from a dead one.
+     */
+    public function testARecentRunningJobStaysRunningAndBlocksANewOne(): void
+    {
+        $this->login('admin@localhost.com');
+        $companyId = $this->getFirstCompanyId();
+
+        $conn = static::getContainer()->get(\Doctrine\ORM\EntityManagerInterface::class)->getConnection();
+        $jobId = \Symfony\Component\Uid\Uuid::v7()->toRfc4122();
+        $recent = (new \DateTimeImmutable('-10 minutes'))->format('Y-m-d H:i:s');
+        $conn->insert('backup_job', [
+            'id' => $jobId,
+            'company_id' => $companyId,
+            'type' => 'backup',
+            'status' => 'processing',
+            'progress' => 10,
+            'created_at' => $recent,
+            'updated_at' => $recent,
+        ]);
+
+        try {
+            $status = $this->apiGet("/api/v1/backup/{$jobId}/status", ['X-Company' => $companyId]);
+            $this->assertSame('processing', $status['job']['status']);
+
+            $this->apiPost('/api/v1/backup', ['includeFiles' => false], ['X-Company' => $companyId]);
+            $this->assertResponseStatusCodeSame(409);
+        } finally {
+            $conn->executeStatement('DELETE FROM backup_job WHERE id = ?', [$jobId]);
+        }
+    }
+
     // ─────────────────────────────────────────────────────────────────
     // Rate limiting: only 1 active job per company
     // ─────────────────────────────────────────────────────────────────

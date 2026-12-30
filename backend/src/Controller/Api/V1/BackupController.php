@@ -9,8 +9,8 @@ use App\Repository\BackupJobRepository;
 use App\Security\OrganizationContext;
 use App\Security\Permission;
 use App\Service\LicenseManager;
+use App\Service\Storage\OrganizationStorageResolver;
 use Doctrine\ORM\EntityManagerInterface;
-use League\Flysystem\FilesystemOperator;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -27,7 +27,7 @@ class BackupController extends AbstractController
         private readonly BackupJobRepository $backupJobRepository,
         private readonly OrganizationContext $organizationContext,
         private readonly EntityManagerInterface $entityManager,
-        private readonly FilesystemOperator $defaultStorage,
+        private readonly OrganizationStorageResolver $storageResolver,
         private readonly MessageBusInterface $messageBus,
         private readonly SerializerInterface $serializer,
         private readonly LicenseManager $licenseManager,
@@ -54,6 +54,7 @@ class BackupController extends AbstractController
             ], Response::HTTP_PAYMENT_REQUIRED);
         }
 
+        $this->backupJobRepository->expireStale($company);
         if ($this->backupJobRepository->hasActiveJob($company)) {
             return $this->json(['error' => 'A backup or restore job is already in progress.'], Response::HTTP_CONFLICT);
         }
@@ -98,6 +99,7 @@ class BackupController extends AbstractController
             return $this->json(['error' => 'Permission denied.'], Response::HTTP_FORBIDDEN);
         }
 
+        $this->backupJobRepository->expireStale($company);
         $job = $this->backupJobRepository->find($id);
         if (!$job || (string) $job->getCompany()->getId() !== (string) $company->getId()) {
             return $this->json(['error' => 'Backup job not found.'], Response::HTTP_NOT_FOUND);
@@ -138,12 +140,14 @@ class BackupController extends AbstractController
             return $this->json(['error' => 'Backup is not ready for download.'], Response::HTTP_BAD_REQUEST);
         }
 
+        // The worker wrote the archive to the company's storage, resolved without a request.
         $storagePath = $job->getStoragePath();
-        if (!$this->defaultStorage->fileExists($storagePath)) {
+        $storage = $this->storageResolver->resolveForCompany($company);
+        if (!$storage->fileExists($storagePath)) {
             return $this->json(['error' => 'Backup file not found.'], Response::HTTP_NOT_FOUND);
         }
 
-        $stream = $this->defaultStorage->readStream($storagePath);
+        $stream = $storage->readStream($storagePath);
 
         $response = new StreamedResponse(function () use ($stream) {
             fpassthru($stream);
@@ -173,6 +177,7 @@ class BackupController extends AbstractController
             return $this->json(['error' => 'Permission denied.'], Response::HTTP_FORBIDDEN);
         }
 
+        $this->backupJobRepository->expireStale($company);
         $limit = min((int) ($request->query->get('limit', 20)), 50);
         $jobs = $this->backupJobRepository->findByCompany($company, $limit);
 
@@ -202,6 +207,7 @@ class BackupController extends AbstractController
             ], Response::HTTP_PAYMENT_REQUIRED);
         }
 
+        $this->backupJobRepository->expireStale($company);
         if ($this->backupJobRepository->hasActiveJob($company)) {
             return $this->json(['error' => 'A backup or restore job is already in progress.'], Response::HTTP_CONFLICT);
         }
@@ -231,12 +237,17 @@ class BackupController extends AbstractController
         $this->entityManager->persist($job);
         $this->entityManager->flush();
 
-        // Store the uploaded ZIP
+        // The restore runs in the queue worker, which has no request and no organization in
+        // context: the archive goes to the company's storage (the organization's own bucket, or
+        // the platform storage), the same one RestoreBackupHandler reads it from.
         $storagePath = sprintf('backups/%s/restore-%s.zip', $company->getId(), $job->getId());
-        $this->defaultStorage->write($storagePath, file_get_contents($file->getPathname()));
+        $this->storageResolver->resolveForCompany($company)->write($storagePath, file_get_contents($file->getPathname()));
         $job->setStoragePath($storagePath);
         $this->entityManager->flush();
 
+        // Queued on `async`: the answer is 202 with the pending job, the client polls
+        // GET /api/v1/backup/restore/{id}/status. Outside prod nothing is routed and the bus
+        // runs the handler before answering.
         $this->messageBus->dispatch(new RestoreBackupMessage(
             backupJobId: (string) $job->getId(),
             companyId: (string) $company->getId(),

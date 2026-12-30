@@ -4,15 +4,19 @@ namespace App\Tests\Api;
 
 use App\Entity\Company;
 use App\Message\DeleteCompanyDataMessage;
+use App\Message\ResetCompanyDataMessage;
 use App\Message\RestoreBackupMessage;
 use App\MessageHandler\DeleteCompanyDataHandler;
+use App\MessageHandler\ResetCompanyDataHandler;
 use App\MessageHandler\RestoreBackupHandler;
 use App\Service\Backup\CompanyBackupService;
 use App\Service\Backup\CompanyRestoreService;
+use App\Service\Backup\ForeignKeyMap;
 use App\Service\CompanyDataPurger;
 use App\Service\Storage\OrganizationStorageResolver;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
+use League\Flysystem\FilesystemOperator;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Uid\Uuid;
 
@@ -263,25 +267,124 @@ class CompanyBackupRestoreTest extends KernelTestCase
 
     public function testDeletingACompanyRollsBackThePurgeWhenTheCompanyRowCannotGo(): void
     {
-        // A backup job row is not purged and its foreign key to the company does not cascade, so
-        // the final DELETE of the company fails. Nothing the purge deleted may stay deleted.
+        // Every row that points at the company is purged now, so a trigger stands in for whatever
+        // could still stop the final DELETE. Nothing the purge deleted may stay deleted, and the
+        // files stay too.
         $companyId = $this->seedCompany();
-        $this->insert('backup_job', ['company_id' => $companyId, 'type' => 'backup', 'status' => 'completed', 'progress' => 100]);
-        $before = $this->counts($companyId);
+        $files = $this->seedCompanyBound($companyId);
+        $before = $this->companyRows($companyId);
         $this->conn->executeStatement('UPDATE company SET deleted_at = NOW() WHERE id = ?', [$companyId]);
         $this->em->clear();
+
+        $this->conn->executeStatement('DROP TRIGGER IF EXISTS test_block_company_delete');
+        $this->conn->executeStatement(sprintf(
+            "CREATE TRIGGER test_block_company_delete BEFORE DELETE ON company FOR EACH ROW
+             BEGIN IF OLD.id = %s THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'company row blocked by the test'; END IF; END",
+            $this->conn->quote($companyId),
+        ));
 
         $thrown = null;
         try {
             self::getContainer()->get(DeleteCompanyDataHandler::class)(new DeleteCompanyDataMessage($companyId));
         } catch (\Doctrine\DBAL\Exception $e) {
             $thrown = $e;
+        } finally {
+            $this->conn->executeStatement('DROP TRIGGER IF EXISTS test_block_company_delete');
         }
 
         self::assertNotNull($thrown, 'the deletion should have failed');
-        self::assertStringContainsString('foreign key', strtolower($thrown->getMessage()));
+        self::assertStringContainsString('company row blocked by the test', $thrown->getMessage());
 
         self::assertFalse($this->conn->isTransactionActive());
+        self::assertSame($before, $this->companyRows($companyId));
+        foreach ($files as $path) {
+            self::assertTrue($this->storage($companyId)->fileExists($path), $path);
+        }
+    }
+
+    public function testDeletingACompanyRemovesEveryRowThatPointsAtItAndItsFiles(): void
+    {
+        $companyId = $this->seedCompany();
+        $files = $this->seedCompanyBound($companyId);
+        $otherId = $this->seedCompany();
+        $otherFiles = $this->seedCompanyBound($otherId);
+        $otherBefore = $this->companyRows($otherId);
+        self::assertSame([], array_keys($otherBefore, 0, true), 'every table that points at a company needs a seeded row');
+
+        // A remote sign request belongs to its user: its key sets NULL, and the request stays.
+        $userId = (string) $this->conn->fetchOne('SELECT id FROM `user` ORDER BY created_at LIMIT 1');
+        $organizationId = (string) $this->conn->fetchOne('SELECT organization_id FROM company WHERE id = ?', [$companyId]);
+        $agentId = $this->insert('remote_signing_agent', ['user_id' => $userId, 'organization_id' => $organizationId, 'name' => 'Agent test', 'platform' => 'macos', 'public_key' => bin2hex(random_bytes(16)), 'locked' => 0, 'token_present' => 0, 'certificates' => '[]', 'created_at' => '2026-11-10 10:00:00']);
+        $signRequestId = $this->insert('remote_sign_request', ['agent_id' => $agentId, 'user_id' => $userId, 'company_id' => $companyId, 'certificate_id' => 'cert-1', 'visible' => 0, 'state' => 'done', 'created_at' => '2026-11-10 10:00:00', 'expires_at' => '2026-11-10 10:05:00']);
+
+        $this->conn->executeStatement('UPDATE company SET deleted_at = NOW() WHERE id = ?', [$companyId]);
+        $this->em->clear();
+
+        try {
+            self::getContainer()->get(DeleteCompanyDataHandler::class)(new DeleteCompanyDataMessage($companyId));
+            self::assertSame([null], $this->conn->fetchFirstColumn('SELECT company_id FROM remote_sign_request WHERE id = ?', [$signRequestId]));
+        } finally {
+            $this->conn->executeStatement('DELETE FROM remote_sign_request WHERE id = ?', [$signRequestId]);
+            $this->conn->executeStatement('DELETE FROM remote_signing_agent WHERE id = ?', [$agentId]);
+        }
+
+        self::assertFalse($this->conn->fetchOne('SELECT 1 FROM company WHERE id = ?', [$companyId]));
+        self::assertSame([], array_filter($this->companyRows($companyId)));
+        foreach ($files as $path) {
+            self::assertFalse($this->storage($otherId)->fileExists($path), "$path should be deleted");
+        }
+
+        // The other company keeps every row and every file.
+        self::assertSame($otherBefore, $this->companyRows($otherId));
+        foreach ($otherFiles as $path) {
+            self::assertTrue($this->storage($otherId)->fileExists($path), "$path should stay");
+        }
+    }
+
+    public function testResettingACompanyEmptiesEveryTableButKeepsAccessAndOptOuts(): void
+    {
+        $companyId = $this->seedCompany();
+        $files = $this->seedCompanyBound($companyId);
+        $otherId = $this->seedCompany();
+        $otherFiles = $this->seedCompanyBound($otherId);
+        $otherBefore = $this->companyRows($otherId);
+        $before = $this->companyRows($companyId);
+        $this->em->clear();
+
+        self::getContainer()->get(ResetCompanyDataHandler::class)(new ResetCompanyDataMessage($companyId));
+
+        self::assertSame('1', (string) $this->conn->fetchOne('SELECT 1 FROM company WHERE id = ?', [$companyId]));
+        // Recreated after the purge, like on a new company.
+        $defaults = ['document_series', 'email_template', 'vat_rate'];
+        foreach ($this->companyRows($companyId) as $key => $count) {
+            $table = explode('.', $key)[0];
+            if (\in_array($table, CompanyDataPurger::RESET_KEEPS, true)) {
+                self::assertSame($before[$key], $count, "$key should stay");
+            } elseif (!\in_array($table, $defaults, true)) {
+                self::assertSame(0, $count, "$key should be empty");
+            }
+        }
+        foreach ($files as $path) {
+            self::assertFalse($this->storage($otherId)->fileExists($path), "$path should be deleted");
+        }
+
+        self::assertSame($otherBefore, $this->companyRows($otherId));
+        foreach ($otherFiles as $path) {
+            self::assertTrue($this->storage($otherId)->fileExists($path), "$path should stay");
+        }
+    }
+
+    public function testTheRestoreHandlerSkipsAJobThatAlreadyRan(): void
+    {
+        // A message handed over a second time (a redelivery after a worker died) restores nothing.
+        $companyId = $this->seedCompany();
+        $zip = $this->backup($companyId);
+        $before = $this->counts($companyId);
+
+        $row = $this->runRestore($companyId, $zip, true, 'processing');
+
+        self::assertSame('processing', $row['status']);
+        self::assertSame(0, (int) $row['progress']);
         self::assertSame($before, $this->counts($companyId));
     }
 
@@ -328,13 +431,13 @@ class CompanyBackupRestoreTest extends KernelTestCase
      *
      * @return array<string, mixed> the backup_job row afterwards
      */
-    private function runRestore(string $companyId, string $zip, bool $purge): array
+    private function runRestore(string $companyId, string $zip, bool $purge, string $status = 'pending'): array
     {
         $jobId = Uuid::v7()->toRfc4122();
         $storagePath = sprintf('backups/%s/restore-%s.zip', $companyId, $jobId);
         $company = $this->em->find(Company::class, $companyId);
         self::getContainer()->get(OrganizationStorageResolver::class)->resolveForCompany($company)->write($storagePath, $zip);
-        $this->insert('backup_job', ['id' => $jobId, 'company_id' => $companyId, 'type' => 'restore', 'status' => 'pending', 'progress' => 0, 'storage_path' => $storagePath]);
+        $this->insert('backup_job', ['id' => $jobId, 'company_id' => $companyId, 'type' => 'restore', 'status' => $status, 'progress' => 0, 'storage_path' => $storagePath]);
 
         $handler = self::getContainer()->get(RestoreBackupHandler::class);
         // No such user: the handler skips the notification.
@@ -476,11 +579,114 @@ class CompanyBackupRestoreTest extends KernelTestCase
         if ($conn->isTransactionActive()) {
             $conn->rollBack();
         }
-        $conn->executeStatement('DELETE s FROM einvoice_submission s JOIN invoice i ON i.id = s.invoice_id WHERE i.company_id = ?', [$companyId]);
-        foreach (['dosar', 'product_alias', 'supplier_product_mapping', 'backup_job'] as $table) {
-            $conn->executeStatement("DELETE FROM `$table` WHERE company_id = ?", [$companyId]);
+        if ($conn->fetchOne('SELECT 1 FROM company WHERE id = ?', [$companyId]) === false) {
+            return;
         }
-        self::getContainer()->get(CompanyDataPurger::class)->purge($conn, $companyId);
+        $purger = self::getContainer()->get(CompanyDataPurger::class);
+        $storage = $this->storage($companyId);
+        foreach ($purger->deletionFiles($conn, $companyId) as $path) {
+            if ($storage->fileExists($path)) {
+                $storage->delete($path);
+            }
+        }
+        $purger->purgeForDeletion($conn, $companyId);
         $conn->executeStatement('DELETE FROM company WHERE id = ?', [$companyId]);
+    }
+
+    private function storage(string $companyId): FilesystemOperator
+    {
+        return self::getContainer()->get(OrganizationStorageResolver::class)->resolveForCompany($this->em->find(Company::class, $companyId));
+    }
+
+    /**
+     * Rows of the company in every table with a foreign key to company, read from the schema,
+     * and in the children of those tables that a deletion has to clear first.
+     *
+     * @return array<string, int>
+     */
+    private function companyRows(string $companyId): array
+    {
+        $rows = [];
+        foreach (ForeignKeyMap::load($this->conn)->to('company') as $key) {
+            if ($key['table'] !== 'company' && $key['onDelete'] !== 'SET NULL') {
+                $rows[$key['table'] . '.' . $key['column']] = (int) $this->conn->fetchOne(sprintf('SELECT COUNT(*) FROM `%s` WHERE `%s` = ?', $key['table'], $key['column']), [$companyId]);
+            }
+        }
+        $children = [
+            'webhook_delivery' => 'SELECT COUNT(*) FROM webhook_delivery d JOIN webhook_endpoint e ON e.id = d.endpoint_id WHERE e.company_id = ?',
+            'dosar_file' => 'SELECT COUNT(*) FROM dosar_file f JOIN dosar d ON d.id = f.dosar_id WHERE d.company_id = ?',
+            'einvoice_submission' => 'SELECT COUNT(*) FROM einvoice_submission s JOIN invoice i ON i.id = s.invoice_id WHERE i.company_id = ?',
+            'invoice_line' => 'SELECT COUNT(*) FROM invoice_line l JOIN invoice i ON i.id = l.invoice_id WHERE i.company_id = ?',
+            'receipt_line' => 'SELECT COUNT(*) FROM receipt_line l JOIN receipt r ON r.id = l.receipt_id WHERE r.company_id = ?',
+            'trial_balance_row' => 'SELECT COUNT(*) FROM trial_balance_row r JOIN trial_balance b ON b.id = r.trial_balance_id WHERE b.company_id = ?',
+        ];
+        foreach ($children as $table => $sql) {
+            $rows[$table] = (int) $this->conn->fetchOne($sql, [$companyId]);
+        }
+        ksort($rows);
+
+        return $rows;
+    }
+
+    /**
+     * Rows that only a deletion clears, one in each table with a foreign key to company that
+     * seedCompany() leaves empty, plus the files of the SPV document, the declaration and the
+     * backup archive. Returns the storage keys of those files.
+     *
+     * @return list<string>
+     */
+    private function seedCompanyBound(string $companyId): array
+    {
+        $c = ['company_id' => $companyId];
+        $userId = (string) $this->conn->fetchOne('SELECT id FROM `user` ORDER BY created_at LIMIT 1');
+        $membershipId = (string) $this->conn->fetchOne('SELECT id FROM organization_membership ORDER BY id LIMIT 1');
+        self::assertNotSame('', $userId, 'fixtures must provide a user');
+        self::assertNotSame('', $membershipId, 'fixtures must provide a membership');
+        $unique = static fn (string $prefix): string => $prefix . bin2hex(random_bytes(6));
+
+        $storage = $this->storage($companyId);
+        $files = [
+            'spv' => sprintf('spv/%s/notificari/%s.pdf', $companyId, Uuid::v7()->toRfc4122()),
+            'xml' => sprintf('declarations/%s/d300/%s.xml', $companyId, Uuid::v7()->toRfc4122()),
+            'pdf' => sprintf('declarations/%s/d300/%s.pdf', $companyId, Uuid::v7()->toRfc4122()),
+            'recipisa' => sprintf('declarations/%s/d300/%s_recipisa.pdf', $companyId, Uuid::v7()->toRfc4122()),
+            'backup' => sprintf('backups/%s/%s.zip', $companyId, Uuid::v7()->toRfc4122()),
+        ];
+        foreach ($files as $path) {
+            $storage->write($path, 'test file');
+        }
+
+        $this->insert('backup_job', $c + ['type' => 'backup', 'status' => 'completed', 'progress' => 100, 'storage_path' => $files['backup'], 'initiated_by_id' => $userId]);
+        $this->insert('spv_document', $c + ['anaf_message_id' => $unique('spv'), 'message_type' => 'notificare', 'category' => 'notificari', 'severity' => 'info', 'pdf_path' => $files['spv']]);
+        $this->insert('spv_request', $c + ['request_type' => 'fisa_platitor', 'params' => '{}', 'status' => 'pending']);
+        $this->insert('tax_declaration', $c + ['type' => 'd300', 'status' => 'draft', 'year' => 2026, 'month' => 10, 'period_type' => 'monthly', 'xml_path' => $files['xml'], 'pdf_path' => $files['pdf'], 'recipisa_path' => $files['recipisa']]);
+        $this->insert('cash_movement', $c + ['movement_date' => '2026-11-10', 'kind' => 'deposit', 'direction' => 'in', 'amount' => '50.00', 'currency' => 'RON']);
+        $endpoint = $this->insert('webhook_endpoint', $c + ['url' => 'https://hooks.example.test/storno', 'events' => '[]', 'secret' => $unique('whsec_'), 'is_active' => 1]);
+        $this->insert('webhook_delivery', ['endpoint_id' => $endpoint, 'event_type' => 'invoice.created', 'payload' => '{}', 'attempt' => 1, 'status' => 'success', 'triggered_at' => '2026-11-10 10:00:00']);
+        $this->insert('company_einvoice_config', $c + ['provider' => 'anaf', 'enabled' => 1, 'updated_at' => '2026-11-10 10:00:00']);
+        $this->insert('email_unsubscribe', $c + ['email' => $unique('client') . '@example.test', 'unsubscribed_at' => '2026-11-10 10:00:00', 'category' => 'invoices']);
+        $this->insert('stripe_app_token', $c + ['user_id' => $userId, 'stripe_account_id' => $unique('acct_'), 'access_token' => $unique('at_'), 'refresh_token' => $unique('rt_'), 'expires_at' => '2026-12-10 10:00:00']);
+        $this->insert('stripe_app_device_code', $c + ['device_code' => $unique('dc_'), 'user_code' => strtoupper(bin2hex(random_bytes(4))), 'stripe_account_id' => $unique('acct_'), 'expires_at' => '2026-12-10 10:00:00']);
+        $this->insert('stripe_connect_account', $c + ['stripe_account_id' => $unique('acct_'), 'charges_enabled' => 0, 'payouts_enabled' => 0, 'details_submitted' => 0, 'onboarding_complete' => 0, 'payment_enabled_by_default' => 0, 'allow_partial_payments' => 0, 'notify_on_payment' => 0]);
+        $this->insert('invoice_share_token', $c + ['invoice_id' => $this->ids['invoice'], 'token' => $unique('share'), 'status' => 'active', 'expires_at' => '2026-12-10 10:00:00', 'payment_enabled' => 0]);
+        $vehicle = $this->insert('vehicle', $c + ['plate' => 'B-00-TST', 'ownership' => 'owned', 'active' => 1, 'updated_at' => '2026-11-10 10:00:00']);
+        $this->insert('expiry_item', $c + ['vehicle_id' => $vehicle, 'kind' => 'itp', 'label' => 'ITP', 'expires_at' => '2027-01-10', 'remind_days_before' => 30, 'notified' => '[]', 'updated_at' => '2026-11-10 10:00:00']);
+        $this->insert('dosar_file', ['dosar_id' => $this->ids['dosar'], 'kind' => 'contract', 'name' => 'contract.pdf', 'path' => 'dosare/x.pdf', 'size' => 10, 'mime' => 'application/pdf']);
+        $this->insert('membership_allowed_companies', $c + ['organization_membership_id' => $membershipId]);
+        $this->insert('user_dashboard_config', $c + ['user_id' => $userId, 'widgets' => '[]']);
+        $this->insert('pdf_template_config', $c + ['template_slug' => 'classic', 'show_logo' => 1, 'show_bank_info' => 1, 'bank_display_section' => 'footer', 'bank_display_mode' => 'all']);
+        $this->insert('product_category', $c + ['name' => 'Servicii', 'sort_order' => 1]);
+        $this->insert('email_log', $c + ['to_email' => $unique('client') . '@example.test', 'subject' => 'Factura', 'status' => 'sent']);
+        $this->insert('anaf_token_link', $c + ['user_id' => $userId, 'token' => $unique('link'), 'expires_at' => '2026-12-10 10:00:00']);
+        $this->insert('product_grouping_suggestion', $c);
+        $this->insert('email_template', $c + ['name' => 'Implicit', 'subject' => 'Factura', 'body' => 'Corp']);
+        $this->insert('vat_rate', $c + ['rate' => '19.00', 'label' => '19%', 'category_code' => 'S']);
+        $this->insert('bank_account', $c + ['iban' => 'RO49AAAA1B31007593840000', 'currency' => 'RON']);
+        $this->insert('borderou_transaction', $c);
+        $this->insert('efactura_message', $c + ['anaf_message_id' => $unique('ef')]);
+        $this->insert('recurring_invoice', $c + ['currency' => 'RON']);
+        $this->insert('delivery_note', $c + ['currency' => 'RON']);
+
+        return array_values($files);
     }
 }

@@ -46,6 +46,13 @@ class GenerateBackupHandler
             return;
         }
 
+        // The queue can hand the same message over twice (a worker that died mid-job, a redelivery).
+        // Only a pending job starts; one that ran already keeps its outcome.
+        if ($job->getStatus() !== 'pending') {
+            $this->logger->warning('BackupJob already handled, message skipped', ['jobId' => $message->backupJobId, 'status' => $job->getStatus()]);
+            return;
+        }
+
         $user = $this->userRepository->find($message->userId);
 
         $job->setStatus('processing');
@@ -56,6 +63,7 @@ class GenerateBackupHandler
 
         try {
             $conn = $this->entityManager->getConnection();
+            $storage = $this->storageResolver->resolveForCompany($company);
 
             $zipContent = $this->backupService->generate(
                 conn: $conn,
@@ -75,10 +83,10 @@ class GenerateBackupHandler
                         'step' => $step,
                     ]);
                 },
+                storage: $storage,
             );
 
             $storagePath = sprintf('backups/%s/%s.zip', $message->companyId, $job->getId());
-            $storage = $this->storageResolver->resolveForCompany($company);
             $storage->write($storagePath, $zipContent);
 
             $companyName = $this->sanitizeFilename($company->getName() ?? 'company');

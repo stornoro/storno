@@ -7,6 +7,7 @@ use App\Manager\DocumentSeriesManager;
 use App\Message\ResetCompanyDataMessage;
 use App\Repository\CompanyRepository;
 use App\Service\CompanyDataPurger;
+use App\Service\CompanyFileCleaner;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
@@ -21,6 +22,7 @@ class ResetCompanyDataHandler
         private readonly CompanyDataPurger $purger,
         private readonly CompanyManager $companyManager,
         private readonly DocumentSeriesManager $documentSeriesManager,
+        private readonly CompanyFileCleaner $fileCleaner,
         private readonly LoggerInterface $logger,
     ) {}
 
@@ -32,9 +34,14 @@ class ResetCompanyDataHandler
             return;
         }
 
+        $files = $this->purger->deletionFiles($this->em->getConnection(), $message->companyId);
+
         // One transaction: a failure while recreating the defaults brings the purged data back.
+        // Everything of the company goes (documents, SPV, declarations, cash register, webhooks,
+        // Stripe links, e-invoice settings, case files, vehicles); the company row, member access
+        // and email opt-outs stay.
         $this->em->wrapInTransaction(function () use ($company, $message): void {
-            $this->purger->purge($this->em->getConnection(), $message->companyId);
+            $this->purger->purgeForReset($this->em->getConnection(), $message->companyId);
 
             // Reset sync timestamp so next sync re-fetches everything
             $company->setLastSyncedAt(null);
@@ -48,6 +55,9 @@ class ResetCompanyDataHandler
             $this->em->flush();
         });
 
-        $this->logger->info('ResetCompanyData: Reset completed.', ['companyId' => $message->companyId]);
+        // Files go only once the rows are gone for good: a rollback above keeps them.
+        $removedFiles = $this->fileCleaner->delete($company, $files);
+
+        $this->logger->info('ResetCompanyData: Reset completed.', ['companyId' => $message->companyId, 'filesRemoved' => $removedFiles]);
     }
 }

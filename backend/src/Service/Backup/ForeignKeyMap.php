@@ -12,8 +12,8 @@ use Doctrine\DBAL\Connection;
 final class ForeignKeyMap
 {
     /**
-     * @param list<array{table: string, column: string, refTable: string, nullable: bool}> $keys
-     * @param array<string, array<string, true>>                                           $columns table => [column => true], only id and company_id
+     * @param list<array{table: string, column: string, refTable: string, nullable: bool, onDelete: string}> $keys    onDelete is the rule as MySQL names it: RESTRICT, CASCADE, SET NULL, NO ACTION
+     * @param array<string, array<string, true>>                                                             $columns table => [column => true], only id and company_id
      */
     private function __construct(
         private readonly array $keys,
@@ -25,10 +25,12 @@ final class ForeignKeyMap
     {
         $keys = [];
         $rows = $conn->fetchAllAssociative(
-            "SELECT k.TABLE_NAME AS tbl, k.COLUMN_NAME AS col, k.REFERENCED_TABLE_NAME AS ref, c.IS_NULLABLE AS nullable
+            "SELECT k.TABLE_NAME AS tbl, k.COLUMN_NAME AS col, k.REFERENCED_TABLE_NAME AS ref, c.IS_NULLABLE AS nullable, r.DELETE_RULE AS on_delete
              FROM information_schema.KEY_COLUMN_USAGE k
              INNER JOIN information_schema.COLUMNS c
                 ON c.TABLE_SCHEMA = k.TABLE_SCHEMA AND c.TABLE_NAME = k.TABLE_NAME AND c.COLUMN_NAME = k.COLUMN_NAME
+             INNER JOIN information_schema.REFERENTIAL_CONSTRAINTS r
+                ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME AND r.TABLE_NAME = k.TABLE_NAME
              WHERE k.TABLE_SCHEMA = DATABASE() AND k.REFERENCED_TABLE_NAME IS NOT NULL AND k.REFERENCED_COLUMN_NAME = 'id'
              ORDER BY k.TABLE_NAME, k.COLUMN_NAME",
         );
@@ -38,6 +40,7 @@ final class ForeignKeyMap
                 'column' => (string) $row['col'],
                 'refTable' => (string) $row['ref'],
                 'nullable' => $row['nullable'] === 'YES',
+                'onDelete' => (string) $row['on_delete'],
             ];
         }
 
@@ -53,7 +56,7 @@ final class ForeignKeyMap
     }
 
     /**
-     * @return list<array{table: string, column: string, refTable: string, nullable: bool}> keys declared on $table
+     * @return list<array{table: string, column: string, refTable: string, nullable: bool, onDelete: string}> keys declared on $table
      */
     public function from(string $table): array
     {
@@ -61,7 +64,7 @@ final class ForeignKeyMap
     }
 
     /**
-     * @return list<array{table: string, column: string, refTable: string, nullable: bool}> keys pointing at $table
+     * @return list<array{table: string, column: string, refTable: string, nullable: bool, onDelete: string}> keys pointing at $table
      */
     public function to(string $table): array
     {

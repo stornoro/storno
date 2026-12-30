@@ -9,10 +9,14 @@ use Doctrine\DBAL\Connection;
 use Psr\Log\LoggerInterface;
 
 /**
- * Purges data belonging to a company, in two scopes:
+ * Purges data belonging to a company, in three scopes:
  *
- *  - purge(): everything listed below, for a company reset or a company deletion. When adding a
- *    new entity with a company_id column, add it here.
+ *  - purge(): the company's documents, partners and catalogue, listed below, for a company
+ *    reset. Settings and integrations stay (SPV documents, declarations, the cash register,
+ *    webhooks, Stripe links, backup jobs). When adding a new entity with a company_id column
+ *    that a reset should clear, add it here.
+ *  - purgeForDeletion(): purge() and then every other row that points at the company through a
+ *    foreign key, found from the schema, for a hard delete of the company.
  *  - purgeBackupScope(): only the tables a company backup holds (BackupScope), for a restore
  *    that replaces the existing data. Receipts, trial balances, declarations and the rest stay.
  *
@@ -73,7 +77,7 @@ class CompanyDataPurger
     /**
      * Delete all company-scoped data. Does NOT delete the company row itself.
      */
-    public function purge(Connection $conn, string $companyId): void
+    public function purge(Connection $conn, string $companyId, ?ForeignKeyMap $keys = null): void
     {
         $this->logger->info('CompanyDataPurger: Starting purge.', ['companyId' => $companyId]);
         // ── 1. Deep children (joined through parent) ──────────────
@@ -126,7 +130,7 @@ class CompanyDataPurger
 
         // Rows of other tables that point at rows deleted below (case files, e-invoice
         // submissions, product aliases, supplier product mappings) are detached first.
-        $keys = ForeignKeyMap::load($conn);
+        $keys ??= ForeignKeyMap::load($conn);
         $idsSql = [];
         foreach ($joinDeletes as [$child, $fk, $parent]) {
             if ($keys->hasId($child)) {
@@ -182,6 +186,147 @@ class CompanyDataPurger
         $this->statsCache->invalidate($companyId);
 
         $this->logger->info('CompanyDataPurger: Purge completed.', ['companyId' => $companyId]);
+    }
+
+    /**
+     * Storage keys of the files held by rows that only a deletion removes: SPV documents,
+     * declarations (XML, PDF, receipt) and backup archives. Read them before purgeForDeletion()
+     * and delete the files once its transaction has committed, so a rollback keeps them.
+     *
+     * Every one of these keys starts with a folder named after the company; a key that does not
+     * contain the company id is left out, so a wrong row can never point the cleanup at another
+     * company's file.
+     *
+     * @return list<string>
+     */
+    public function deletionFiles(Connection $conn, string $companyId): array
+    {
+        $paths = $conn->fetchFirstColumn(
+            'SELECT pdf_path FROM spv_document WHERE company_id = ? AND pdf_path IS NOT NULL
+             UNION SELECT xml_path FROM tax_declaration WHERE company_id = ? AND xml_path IS NOT NULL
+             UNION SELECT pdf_path FROM tax_declaration WHERE company_id = ? AND pdf_path IS NOT NULL
+             UNION SELECT recipisa_path FROM tax_declaration WHERE company_id = ? AND recipisa_path IS NOT NULL
+             UNION SELECT storage_path FROM backup_job WHERE company_id = ? AND storage_path IS NOT NULL',
+            array_fill(0, 5, $companyId),
+        );
+
+        return array_values(array_filter(
+            array_map('strval', $paths),
+            static fn (string $path): bool => $path !== '' && str_contains($path, $companyId),
+        ));
+    }
+
+    /**
+     * Deletes everything that points at the company, so the company row itself can go next:
+     * purge() first, then the rows of every table with a foreign key to company (SPV documents
+     * and requests, declarations, the cash register, webhooks, Stripe links, e-invoice settings,
+     * backup jobs, unsubscribes, and the tables whose key cascades). The tables come from the
+     * schema, so one added later is covered without a change here. Rows of other tables that
+     * point at the deleted rows are detached the same way purge() detaches them.
+     *
+     * Opens no transaction: the caller deletes the company row in the same one.
+     */
+    public function purgeForDeletion(Connection $conn, string $companyId): void
+    {
+        $this->purgeEveryTable($conn, $companyId, [], 'Deletion');
+    }
+
+    /**
+     * Tables a reset keeps: who may open the company, and the recipients who asked to receive no
+     * more emails (their opt-out must outlive the data).
+     */
+    public const RESET_KEEPS = ['membership_allowed_companies', 'email_unsubscribe'];
+
+    /**
+     * Empties the company for a reset: the same tables as a deletion, minus RESET_KEEPS, and the
+     * company row stays. Opens no transaction: the caller recreates the defaults in the same one.
+     */
+    public function purgeForReset(Connection $conn, string $companyId): void
+    {
+        $this->purgeEveryTable($conn, $companyId, self::RESET_KEEPS, 'Reset');
+    }
+
+    /**
+     * @param list<string> $keep tables pointing at company that are left alone
+     */
+    private function purgeEveryTable(Connection $conn, string $companyId, array $keep, string $label): void
+    {
+        $keys = ForeignKeyMap::load($conn);
+        $this->purge($conn, $companyId, $keys);
+
+        // table => its columns that point at company. A key that sets NULL on delete is left to
+        // the database: those rows (remote sign requests) belong to a user, not to the company.
+        $columns = [];
+        foreach ($keys->to('company') as $key) {
+            if ($key['table'] !== 'company' && $key['onDelete'] !== 'SET NULL' && !\in_array($key['table'], $keep, true)) {
+                $columns[$key['table']][] = $key['column'];
+            }
+        }
+        $where = static fn (string $table): string => sprintf(
+            '? IN (%s)',
+            implode(', ', array_map(static fn (string $c): string => "t.`$c`", $columns[$table])),
+        );
+
+        $idsSql = [];
+        foreach (array_keys($columns) as $table) {
+            if ($keys->hasId($table)) {
+                $idsSql[$table] = sprintf('SELECT t.id FROM `%s` t WHERE %s', $table, $where($table));
+            }
+        }
+        $this->detachOutsideReferences($conn, $keys, $companyId, $idsSql, null);
+        $this->clearSelfReferences($conn, $keys, $companyId, array_values(array_filter(array_keys($columns), $keys->hasCompanyId(...))));
+
+        $deleted = [];
+        foreach ($this->childrenFirst($keys, array_keys($columns)) as $table) {
+            $deleted[$table] = $conn->executeStatement(sprintf('DELETE t FROM `%s` t WHERE %s', $table, $where($table)), [$companyId]);
+        }
+
+        $this->logger->info(sprintf('CompanyDataPurger: %s purge completed.', $label), [
+            'companyId' => $companyId,
+            'deleted' => array_filter($deleted),
+        ]);
+    }
+
+    /**
+     * Orders tables so that a table comes before every table it points at. References of a table
+     * to itself are left out, clearSelfReferences() handles them.
+     *
+     * @param list<string> $tables
+     *
+     * @return list<string>
+     */
+    private function childrenFirst(ForeignKeyMap $keys, array $tables): array
+    {
+        $inSet = array_fill_keys($tables, true);
+        // table => tables of the set that point at it and are not deleted yet
+        $pointedAtBy = array_fill_keys($tables, []);
+        foreach ($tables as $table) {
+            foreach ($keys->from($table) as $key) {
+                if ($key['refTable'] !== $table && isset($inSet[$key['refTable']])) {
+                    $pointedAtBy[$key['refTable']][$table] = true;
+                }
+            }
+        }
+
+        $ordered = [];
+        while ($pointedAtBy !== []) {
+            $free = array_keys(array_filter($pointedAtBy, static fn (array $by): bool => $by === []));
+            if ($free === []) {
+                // A cycle. purge() has emptied the document tables where cycles live; whatever is
+                // left goes in schema order, and a key that still blocks fails the transaction.
+                return [...$ordered, ...array_keys($pointedAtBy)];
+            }
+            foreach ($free as $table) {
+                $ordered[] = $table;
+                unset($pointedAtBy[$table]);
+                foreach ($pointedAtBy as &$by) {
+                    unset($by[$table]);
+                }
+                unset($by);
+            }
+        }
+
+        return $ordered;
     }
 
     /**

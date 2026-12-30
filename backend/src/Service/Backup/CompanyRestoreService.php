@@ -86,8 +86,10 @@ class CompanyRestoreService
     /**
      * Restore company data from a backup ZIP.
      *
-     * @param callable|null $progressCallback fn(int $percent, string $step)
-     * @param bool          $purgeExisting    delete the company's rows of the backed-up tables first, in the same transaction
+     * @param callable|null           $progressCallback fn(int $percent, string $step)
+     * @param bool                    $purgeExisting    delete the company's rows of the backed-up tables first, in the same transaction
+     * @param FilesystemOperator|null $storage          where the restored files go, the default storage when null. The queue
+     *                                                  worker has no organization in context, so it passes the organization's.
      *
      * @return array<string, int> rows written per table
      */
@@ -98,6 +100,7 @@ class CompanyRestoreService
         bool $includeFiles = true,
         ?callable $progressCallback = null,
         bool $purgeExisting = false,
+        ?FilesystemOperator $storage = null,
     ): array {
         $tmpFile = tempnam(sys_get_temp_dir(), 'restore_') . '.zip';
         file_put_contents($tmpFile, $zipContent);
@@ -157,7 +160,7 @@ class CompanyRestoreService
 
             if ($withFiles) {
                 $this->reportProgress($progressCallback, $currentStep, $totalSteps, 'Restoring files');
-                $this->restoreFiles($conn, $zip, $state->map, $targetCompanyId, $state->inserted);
+                $this->restoreFiles($conn, $zip, $state->map, $targetCompanyId, $state->inserted, $storage ?? $this->defaultStorage);
                 $currentStep++;
             }
 
@@ -620,7 +623,7 @@ class CompanyRestoreService
      * @param array<string, array<string, string>> $uuidMap  table => [backup id => restored id]
      * @param array<string, array<string, true>>   $inserted table => [restored id => true], rows written by this restore
      */
-    private function restoreFiles(Connection $conn, \ZipArchive $zip, array $uuidMap, string $targetCompanyId, array $inserted): void
+    private function restoreFiles(Connection $conn, \ZipArchive $zip, array $uuidMap, string $targetCompanyId, array $inserted, FilesystemOperator $storage): void
     {
         // Restore invoice files and UPDATE database paths. A kept invoice keeps its own files.
         $invoiceMap = $uuidMap['invoice'] ?? [];
@@ -649,7 +652,7 @@ class CompanyRestoreService
                 $content = $zip->getFromName($paths['zipPath']);
                 if ($content !== false) {
                     try {
-                        $this->defaultStorage->write($paths['storagePath'], $content);
+                        $storage->write($paths['storagePath'], $content);
                         $dbUpdates[$dbColumn] = $paths['storagePath'];
                     } catch (\Throwable $e) {
                         $this->logger->warning('Failed to restore invoice file', [
@@ -694,7 +697,7 @@ class CompanyRestoreService
                         if ($content !== false) {
                             try {
                                 $storagePath = "attachments/{$targetCompanyId}/{$newId}/{$filename}";
-                                $this->defaultStorage->write($storagePath, $content);
+                                $storage->write($storagePath, $content);
 
                                 // Update the attachment row with new storage path
                                 $conn->executeStatement(

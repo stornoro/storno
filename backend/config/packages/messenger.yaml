@@ -33,6 +33,10 @@ when@prod:
                 'App\Message\DeleteUserAccountMessage': async
                 'App\Message\DeleteCompanyDataMessage': async
                 'App\Message\ResetCompanyDataMessage': async
+                # A large company takes longer than the 60 s nginx and php-fpm give a request.
+                # The endpoints answer 202 with the job, clients poll its status.
+                'App\Message\GenerateBackupMessage': async
+                'App\Message\RestoreBackupMessage': async
                 'App\Message\SendInvitationEmailMessage': async
                 'App\Message\SendEmailConfirmationMessage': async
                 'App\Message\SendMetaConversionMessage': async

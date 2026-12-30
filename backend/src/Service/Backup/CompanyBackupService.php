@@ -20,7 +20,9 @@ class CompanyBackupService
     /**
      * Generate a full company backup as ZIP content.
      *
-     * @param callable|null $progressCallback fn(int $percent, string $step)
+     * @param callable|null           $progressCallback fn(int $percent, string $step)
+     * @param FilesystemOperator|null $storage          the organization's storage, read before the default one. The
+     *                                                  queue worker has no organization in context, so it passes it.
      */
     public function generate(
         Connection $conn,
@@ -29,6 +31,7 @@ class CompanyBackupService
         string $companyCui,
         bool $includeFiles = true,
         ?callable $progressCallback = null,
+        ?FilesystemOperator $storage = null,
     ): string {
         $tmpFile = tempnam(sys_get_temp_dir(), 'backup_') . '.zip';
         $zip = new \ZipArchive();
@@ -84,7 +87,8 @@ class CompanyBackupService
         // ── Export files from storage ───────────────────────────────
         if ($includeFiles) {
             $this->reportProgress($progressCallback, $currentStepIndex, $totalSteps, 'Exporting files');
-            $this->exportFiles($conn, $companyId, $zip);
+            $storages = $storage !== null && $storage !== $this->defaultStorage ? [$storage, $this->defaultStorage] : [$this->defaultStorage];
+            $this->exportFiles($conn, $companyId, $zip, $storages);
             $currentStepIndex++;
         }
 
@@ -119,7 +123,10 @@ class CompanyBackupService
         return $content;
     }
 
-    private function exportFiles(Connection $conn, string $companyId, \ZipArchive $zip): void
+    /**
+     * @param list<FilesystemOperator> $storages searched in order; the first that has a file serves it
+     */
+    private function exportFiles(Connection $conn, string $companyId, \ZipArchive $zip, array $storages): void
     {
         // Invoice files (xml, pdf, signature)
         $invoices = $conn->fetchAllAssociative(
@@ -136,9 +143,10 @@ class CompanyBackupService
             ];
 
             foreach ($filePaths as $zipName => $storagePath) {
-                if ($storagePath && $this->defaultStorage->fileExists($storagePath)) {
+                $source = $storagePath ? $this->locate($storages, $storagePath) : null;
+                if ($source !== null) {
                     try {
-                        $content = $this->defaultStorage->read($storagePath);
+                        $content = $source->read($storagePath);
                         $zip->addFromString("files/invoices/{$id}/{$zipName}", $content);
                     } catch (\Throwable $e) {
                         $this->logger->warning('Failed to read invoice file for backup', [
@@ -159,9 +167,10 @@ class CompanyBackupService
 
         foreach ($attachments as $attachment) {
             $storagePath = $attachment['storage_path'];
-            if ($storagePath && $this->defaultStorage->fileExists($storagePath)) {
+            $source = $storagePath ? $this->locate($storages, $storagePath) : null;
+            if ($source !== null) {
                 try {
-                    $content = $this->defaultStorage->read($storagePath);
+                    $content = $source->read($storagePath);
                     $zip->addFromString("files/attachments/{$attachment['id']}/{$attachment['filename']}", $content);
                 } catch (\Throwable $e) {
                     $this->logger->warning('Failed to read attachment file for backup', [
@@ -172,6 +181,24 @@ class CompanyBackupService
                 }
             }
         }
+    }
+
+    /**
+     * @param list<FilesystemOperator> $storages
+     */
+    private function locate(array $storages, string $path): ?FilesystemOperator
+    {
+        foreach ($storages as $storage) {
+            try {
+                if ($storage->fileExists($path)) {
+                    return $storage;
+                }
+            } catch (\Throwable $e) {
+                $this->logger->warning('Backup: storage did not answer', ['path' => $path, 'error' => $e->getMessage()]);
+            }
+        }
+
+        return null;
     }
 
     /**
