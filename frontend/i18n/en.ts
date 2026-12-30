@@ -3949,6 +3949,7 @@ export default defineI18nLocale(async () => {
       user: 'User',
       companies: 'Companies',
       allCompanies: 'All companies',
+      noCompanies: 'No company',
       restrictedCompanies: '{count} company | {count} companies',
       joinedAt: 'Member since',
       lastConnected: 'Last connected',

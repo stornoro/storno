@@ -209,4 +209,82 @@ class CompanyAccessTest extends ApiTestCase
             'allowedCompanies' => [],
         ]);
     }
+
+    public function testMemberKeepsNoAccessWhenTheirOnlyCompanyIsDeleted(): void
+    {
+        $this->login(); // admin
+        $accountant = null;
+        foreach ($this->apiGet('/api/v1/members')['data'] as $m) {
+            if ($m['user']['email'] === 'contabil@localhost.com') {
+                $accountant = $m;
+                break;
+            }
+        }
+        $this->assertNotNull($accountant);
+
+        $companies = $this->apiGet('/api/v1/companies')['data'];
+        $onlyCompanyId = $companies[0]['id'];
+        $otherCompanyId = $companies[1]['id'];
+
+        $patched = $this->apiPatch('/api/v1/members/' . $accountant['id'], [
+            'allowedCompanies' => [$onlyCompanyId],
+        ]);
+        $this->assertResponseStatusCodeSame(200);
+        $this->assertTrue($patched['companyAccessRestricted']);
+
+        // Deleting a company purges its join rows with raw SQL, like the delete handler does.
+        $conn = self::getContainer()->get('doctrine.dbal.default_connection');
+        $conn->executeStatement(
+            'DELETE FROM membership_allowed_companies WHERE organization_membership_id = ?',
+            [$accountant['id']],
+        );
+        self::getContainer()->get('doctrine.orm.entity_manager')->clear();
+
+        try {
+            $this->login('contabil@localhost.com');
+            $this->assertCount(0, $this->apiGet('/api/v1/companies')['data']);
+            $this->apiGet('/api/v1/companies/' . $otherCompanyId);
+            $this->assertNotSame(200, $this->client->getResponse()->getStatusCode());
+
+            /** @var CompanyRepository $companyRepo */
+            $companyRepo = self::getContainer()->get(CompanyRepository::class);
+            /** @var OrganizationMembershipRepository $membershipRepo */
+            $membershipRepo = self::getContainer()->get(OrganizationMembershipRepository::class);
+            $recipients = array_map(
+                fn (User $u) => $u->getEmail(),
+                $membershipRepo->findActiveUsersByCompany($companyRepo->find($otherCompanyId)),
+            );
+            $this->assertNotContains('contabil@localhost.com', $recipients);
+        } finally {
+            $this->login();
+            $this->apiPatch('/api/v1/members/' . $accountant['id'], ['allowedCompanies' => []]);
+            $this->assertResponseStatusCodeSame(200);
+        }
+    }
+
+    public function testUnknownCompanyIdsDoNotOpenEveryCompany(): void
+    {
+        $this->login();
+        $accountant = null;
+        foreach ($this->apiGet('/api/v1/members')['data'] as $m) {
+            if ($m['user']['email'] === 'contabil@localhost.com') {
+                $accountant = $m;
+                break;
+            }
+        }
+        $this->assertNotNull($accountant);
+
+        $this->apiPatch('/api/v1/members/' . $accountant['id'], [
+            'allowedCompanies' => ['0190a000-0000-7000-8000-000000000999'],
+        ]);
+        $this->assertResponseStatusCodeSame(200);
+
+        try {
+            $this->login('contabil@localhost.com');
+            $this->assertCount(0, $this->apiGet('/api/v1/companies')['data']);
+        } finally {
+            $this->login();
+            $this->apiPatch('/api/v1/members/' . $accountant['id'], ['allowedCompanies' => []]);
+        }
+    }
 }

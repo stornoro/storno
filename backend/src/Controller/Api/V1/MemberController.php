@@ -180,6 +180,9 @@ class MemberController extends AbstractController
             if ($role !== OrganizationRole::OWNER && $role !== OrganizationRole::ADMIN) {
                 $membership->clearAllowedCompanies();
                 $companyIds = $data['allowedCompanies'] ?? [];
+                // Asking for chosen companies restricts the member even when none of the ids
+                // resolve, so a stale or foreign id never opens every company.
+                $membership->setCompanyAccessRestricted(!empty($companyIds));
                 foreach ($companyIds as $companyId) {
                     $company = $this->companyRepository->find(Uuid::fromString($companyId));
                     if ($company && $company->getOrganization() === $org) {
@@ -286,6 +289,7 @@ class MemberController extends AbstractController
             'isActive' => $membership->isActive(),
             'joinedAt' => $membership->getJoinedAt()->format('c'),
             'allowedCompanies' => $allowedCompanies,
+            'companyAccessRestricted' => $membership->isCompanyAccessRestricted(),
             'isCurrentUser' => $currentUser instanceof User && $user->getId()->equals($currentUser->getId()),
             'isSuperAdmin' => in_array(UserRoles::ROLE_SUPER_ADMIN, $user->getRoles(), true),
             'permissions' => $membership->getPermissions(),

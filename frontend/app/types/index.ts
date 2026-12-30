@@ -1303,6 +1303,7 @@ export interface TeamMember {
   isActive: boolean
   joinedAt: string
   allowedCompanies: TeamMemberCompany[]
+  companyAccessRestricted?: boolean
   isCurrentUser: boolean
   isSuperAdmin: boolean
   permissions: string[]

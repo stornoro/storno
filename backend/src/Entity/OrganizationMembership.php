@@ -43,6 +43,13 @@ class OrganizationMembership
     #[ORM\JoinTable(name: 'membership_allowed_companies')]
     private Collection $allowedCompanies;
 
+    /**
+     * True once the member was limited to chosen companies. It stays true when those
+     * companies are deleted, so an emptied list means no company, never every company.
+     */
+    #[ORM\Column(options: ['default' => false])]
+    private bool $companyAccessRestricted = false;
+
     public function __construct()
     {
         $this->id = Uuid::v7();
@@ -145,6 +152,7 @@ class OrganizationMembership
         if (!$this->allowedCompanies->contains($company)) {
             $this->allowedCompanies->add($company);
         }
+        $this->companyAccessRestricted = true;
 
         return $this;
     }
@@ -159,18 +167,31 @@ class OrganizationMembership
     public function clearAllowedCompanies(): static
     {
         $this->allowedCompanies->clear();
+        $this->companyAccessRestricted = false;
+
+        return $this;
+    }
+
+    public function isCompanyAccessRestricted(): bool
+    {
+        return $this->companyAccessRestricted;
+    }
+
+    public function setCompanyAccessRestricted(bool $restricted): static
+    {
+        $this->companyAccessRestricted = $restricted;
 
         return $this;
     }
 
     public function hasAccessToAllCompanies(): bool
     {
-        return $this->allowedCompanies->isEmpty();
+        return !$this->companyAccessRestricted;
     }
 
     public function hasAccessToCompany(Company $company): bool
     {
-        if ($this->allowedCompanies->isEmpty()) {
+        if (!$this->companyAccessRestricted) {
             return true;
         }
 

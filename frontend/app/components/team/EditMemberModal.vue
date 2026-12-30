@@ -30,7 +30,7 @@
           size="xl"
           class="w-full"
           :search-input="{ placeholder: $t('common.search') + '...' }"
-          :placeholder="$t('settings.teamManagement.allCompanies')"
+          :placeholder="noCompanyLeft ? $t('settings.teamManagement.noCompanies') : $t('settings.teamManagement.allCompanies')"
         />
       </UFormField>
 
@@ -127,6 +127,13 @@ const permissionCategories = computed(() =>
   })),
 )
 
+// A member limited to companies that were all deleted has no company left.
+const noCompanyLeft = computed(() => !!props.member?.companyAccessRestricted && form.value.allowedCompanies.length === 0)
+
+function sameCompanies(a: string[], b: string[]): boolean {
+  return a.length === b.length && [...a].sort().join() === [...b].sort().join()
+}
+
 watch(open, (isOpen) => {
   if (isOpen && props.member) {
     form.value = {
@@ -167,7 +174,9 @@ async function onSave() {
     isActive: form.value.isActive,
   }
 
-  if (showCompanyRestriction.value) {
+  // Sent only when changed: an empty list means every company, so re-sending the empty
+  // list of a member whose companies were deleted would open all of them.
+  if (showCompanyRestriction.value && !sameCompanies(form.value.allowedCompanies, props.member.allowedCompanies.map(c => c.id))) {
     data.allowedCompanies = form.value.allowedCompanies
   }
 

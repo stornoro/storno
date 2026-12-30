@@ -303,6 +303,8 @@ class InvitationController extends AbstractController
         // Apply company restrictions from invitation (for accountant/employee)
         $role = $invitation->getRole();
         if ($role !== OrganizationRole::OWNER && $role !== OrganizationRole::ADMIN) {
+            // An invitation limited to companies that were deleted meanwhile gives no company.
+            $membership->setCompanyAccessRestricted([] !== $invitation->getAllowedCompanyIds());
             foreach ($invitation->getAllowedCompanyIds() as $companyId) {
                 $company = $this->companyRepository->find(Uuid::fromString($companyId));
                 if ($company && $company->getOrganization() === $org) {

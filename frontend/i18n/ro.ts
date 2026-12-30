@@ -3948,6 +3948,7 @@ export default defineI18nLocale(async () => {
         user: 'Utilizator',
         companies: 'Companii',
         allCompanies: 'Toate companiile',
+        noCompanies: 'Nicio companie',
         restrictedCompanies: '{count} companie | {count} companii',
         joinedAt: 'Membru din',
         lastConnected: 'Ultima conectare',

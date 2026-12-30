@@ -243,6 +243,9 @@ onMounted(async () => {
           <span v-if="row.original.role === 'owner' || row.original.role === 'admin'" class="text-sm text-muted">
             {{ $t('settings.teamManagement.allCompanies') }}
           </span>
+          <span v-else-if="row.original.allowedCompanies.length === 0 && row.original.companyAccessRestricted" class="text-sm text-muted">
+            {{ $t('settings.teamManagement.noCompanies') }}
+          </span>
           <span v-else-if="row.original.allowedCompanies.length === 0" class="text-sm text-muted">
             {{ $t('settings.teamManagement.allCompanies') }}
           </span>

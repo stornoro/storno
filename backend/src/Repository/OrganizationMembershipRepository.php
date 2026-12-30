@@ -57,7 +57,7 @@ class OrganizationMembershipRepository extends ServiceEntityRepository
                    AND u.active = true
                    AND (
                        om.role IN (:unrestrictedRoles)
-                       OR SIZE(om.allowedCompanies) = 0
+                       OR om.companyAccessRestricted = false
                        OR :company MEMBER OF om.allowedCompanies
                    )'
             )
