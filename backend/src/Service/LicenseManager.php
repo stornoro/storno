@@ -195,13 +195,13 @@ class LicenseManager
         // Self-hosted with JWT license → use plan from JWT claims
         if ($this->licenseValidation->isJwtLicense()) {
             $jwt = $this->licenseValidation->validateJwtLicense();
-            if ($jwt && !($jwt['_expired'] ?? false)) {
+            if ($jwt && !($jwt['_expired'] ?? false) && !($jwt['_revoked'] ?? false)) {
                 $jwtPlan = $jwt['plan'] ?? self::PLAN_STARTER;
                 if (\in_array($jwtPlan, self::ALL_PLANS, true)) {
                     return $jwtPlan;
                 }
             }
-            // Expired or invalid JWT → community fallback
+            // Expired, invalid or revoked JWT → community fallback
             return self::PLAN_STARTER;
         }
 

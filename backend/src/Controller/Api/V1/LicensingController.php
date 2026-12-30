@@ -5,6 +5,7 @@ namespace App\Controller\Api\V1;
 use App\Repository\LicenseKeyRepository;
 use App\Security\OrganizationContext;
 use App\Security\Permission;
+use App\Service\JwtLicenseDecoder;
 use App\Service\LicenseManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
@@ -14,6 +15,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Uid\Uuid;
 
 /**
  * Licensing API — exposed by the SaaS instance for self-hosted Docker instances.
@@ -21,6 +23,9 @@ use Symfony\Component\Routing\Attribute\Route;
  * Self-hosted instances call POST /api/v1/licensing/validate with their license key
  * to get their current plan and features. No authentication needed — the license key
  * is the credential.
+ *
+ * Instances running a JWT licence call POST /api/v1/licensing/jwt-status with the token to
+ * learn whether the licence key behind it (claim `jti`) is still active.
  *
  * License key management (create/list/revoke) requires authentication + owner permission.
  */
@@ -32,6 +37,7 @@ class LicensingController extends AbstractController
         private readonly OrganizationContext $organizationContext,
         private readonly EntityManagerInterface $em,
         private readonly LoggerInterface $logger,
+        private readonly JwtLicenseDecoder $jwtDecoder,
         private readonly string $frontendUrl,
         private readonly string $jwtPrivateKeyPath,
         private readonly string $jwtIssuer,
@@ -148,6 +154,57 @@ class LicensingController extends AbstractController
         ]);
 
         return $this->json($response);
+    }
+
+    /**
+     * Is the licence key behind a JWT licence still active? Called by self-hosted instances
+     * during app:license:sync (no auth required, the token is the credential).
+     *
+     * The answer is only {"active": bool}. A revoked key, an unknown key, an inactive
+     * organization, a token this server did not sign and a token without `jti` all get
+     * {"active": false}, so the endpoint tells a caller nothing it did not already hold.
+     */
+    #[Route('/api/v1/licensing/jwt-status', name: 'licensing_jwt_status', methods: ['POST'])]
+    public function jwtStatus(Request $request, RateLimiterFactory $licenseJwtStatusLimiter): JsonResponse
+    {
+        $limiter = $licenseJwtStatusLimiter->create($request->getClientIp());
+        if (!$limiter->consume()->isAccepted()) {
+            return $this->json(['error' => 'Too many requests.'], Response::HTTP_TOO_MANY_REQUESTS);
+        }
+
+        $data = json_decode($request->getContent(), true);
+        $token = \is_array($data) ? ($data['token'] ?? null) : null;
+        if (!\is_string($token) || $token === '') {
+            return $this->json(['error' => 'token is required'], Response::HTTP_BAD_REQUEST);
+        }
+
+        $privateKey = $this->loadSigningKey();
+        if (!$privateKey) {
+            return $this->json(['error' => 'JWT signing is not configured on this server'], Response::HTTP_SERVICE_UNAVAILABLE);
+        }
+        $publicKeyPem = openssl_pkey_get_details($privateKey)['key'] ?? null;
+
+        $claims = $publicKeyPem ? $this->jwtDecoder->decode($token, $publicKeyPem) : null;
+        $keyId = \is_array($claims) ? ($claims['jti'] ?? null) : null;
+
+        $licenseKey = null;
+        if (\is_string($keyId) && Uuid::isValid($keyId)) {
+            $licenseKey = $this->licenseKeyRepository->find($keyId);
+        }
+
+        $org = $licenseKey?->getOrganization();
+        $active = $licenseKey !== null
+            && $licenseKey->isActive()
+            && $org !== null
+            && $org->isActive()
+            && (string) $org->getId() === ($claims['sub'] ?? null);
+
+        if ($licenseKey !== null && $active) {
+            $licenseKey->setLastValidatedAt(new \DateTimeImmutable());
+            $this->em->flush();
+        }
+
+        return $this->json(['active' => $active]);
     }
 
     /**
@@ -278,8 +335,7 @@ class LicensingController extends AbstractController
             return $this->json(['error' => 'JWT signing is not configured on this server'], Response::HTTP_INTERNAL_SERVER_ERROR);
         }
 
-        $privateKeyPem = file_get_contents($this->jwtPrivateKeyPath);
-        $privateKey = openssl_pkey_get_private($privateKeyPem);
+        $privateKey = $this->loadSigningKey();
         if (!$privateKey) {
             return $this->json(['error' => 'Failed to load signing key'], Response::HTTP_INTERNAL_SERVER_ERROR);
         }
@@ -291,6 +347,9 @@ class LicensingController extends AbstractController
         $claims = [
             'iss' => $this->jwtIssuer,
             'sub' => (string) $org->getId(),
+            // The licence key id. Self-hosted instances send the token back to
+            // /licensing/jwt-status during sync, so revoking the key stops the token.
+            'jti' => (string) $licenseKey->getId(),
             'plan' => $plan,
             'features' => $features,
             'orgName' => $org->getName(),
@@ -310,6 +369,17 @@ class LicensingController extends AbstractController
             'expiresAt' => date('c', $claims['exp']),
             'plan' => $plan,
         ]);
+    }
+
+    private function loadSigningKey(): ?\OpenSSLAsymmetricKey
+    {
+        if (empty($this->jwtPrivateKeyPath) || !is_file($this->jwtPrivateKeyPath)) {
+            return null;
+        }
+
+        $pem = file_get_contents($this->jwtPrivateKeyPath);
+
+        return ($pem !== false ? openssl_pkey_get_private($pem) : false) ?: null;
     }
 
     private function base64UrlEncode(string $data): string

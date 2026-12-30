@@ -12,12 +12,18 @@ namespace App\Service;
  * {
  *   "iss": "<configured issuer>",
  *   "sub": "org-uuid",
+ *   "jti": "license-key-uuid",
  *   "plan": "business",
  *   "features": { ...feature map... },
  *   "orgName": "Acme Corp",
  *   "exp": 1735689600,
  *   "iat": 1704067200
  * }
+ *
+ * `jti` is the id of the licence key the token was issued from. Every token issued from
+ * the same key carries the same `jti`. app:license:sync sends the token to the SaaS, which
+ * answers whether that key is still active, so revoking the key stops the token. Tokens
+ * issued before the claim existed have no `jti` and stay valid offline until they expire.
  */
 class JwtLicenseDecoder
 {
@@ -54,8 +60,11 @@ PEM;
      *
      * Returns the claims array on success, with `_expired: true` appended if past expiry.
      * Returns null if the signature is invalid or the token is malformed.
+     *
+     * $publicKeyPem replaces the embedded key. The SaaS passes the public half of its own
+     * signing key to check tokens sent back to it.
      */
-    public function decode(string $token): ?array
+    public function decode(string $token, ?string $publicKeyPem = null): ?array
     {
         $parts = explode('.', $token);
         if (\count($parts) !== 3) {
@@ -71,7 +80,7 @@ PEM;
             return null;
         }
 
-        $publicKey = openssl_pkey_get_public(self::PUBLIC_KEY);
+        $publicKey = openssl_pkey_get_public($publicKeyPem ?? self::PUBLIC_KEY);
         if (!$publicKey) {
             return null;
         }

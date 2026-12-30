@@ -35,6 +35,11 @@ security:
             pattern: ^/api/v1/licensing/validate$
             security: false
 
+        licensing_jwt_status:
+            # the JWT licence in the body is the credential, checked in the controller
+            pattern: ^/api/v1/licensing/jwt-status$
+            security: false
+
         telemetry_instances:
             pattern: ^/api/v1/telemetry/instances$
             security: false
@@ -122,6 +127,7 @@ security:
         - { path: ^/api/v1/invitations/accept/.+, methods: [GET], roles: PUBLIC_ACCESS }
         - { path: ^/api/v1/integrations/invoicing-activity, roles: PUBLIC_ACCESS }
         - { path: ^/api/v1/licensing/validate, roles: PUBLIC_ACCESS }
+        - { path: ^/api/v1/licensing/jwt-status$, roles: PUBLIC_ACCESS }
         - { path: ^/api/v1/telemetry/instances$, roles: PUBLIC_ACCESS }
         - { path: ^/api/v1/version$, roles: PUBLIC_ACCESS }
         - { path: ^/api/v1/plans$, roles: PUBLIC_ACCESS }

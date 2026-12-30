@@ -38,6 +38,13 @@ class LicenseSyncCommand extends Command
 
         $io->info('Validating license key...');
 
+        // A JWT is checked offline, except for the revocation question that syncLicense()
+        // asks the SaaS. Sync first so the result below reflects a revoked key.
+        $isJwt = $this->licenseValidationService->isJwtLicense();
+        if ($isJwt) {
+            $this->licenseValidationService->syncLicense();
+        }
+
         $data = $this->licenseValidationService->validate();
 
         if (!$data) {
@@ -50,7 +57,9 @@ class LicenseSyncCommand extends Command
             return Command::FAILURE;
         }
 
-        $this->licenseValidationService->syncLicense();
+        if (!$isJwt) {
+            $this->licenseValidationService->syncLicense();
+        }
 
         // Show violations from the server response
         $violations = $data['violations'] ?? [];

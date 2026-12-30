@@ -68,6 +68,10 @@ framework:
             policy: 'sliding_window'
             limit: 999999
             interval: '1 minute'
+        license_jwt_status:
+            policy: 'sliding_window'
+            limit: 999999
+            interval: '1 minute'
         telemetry_instance:
             policy: 'sliding_window'
             limit: 999999
@@ -202,6 +206,10 @@ when@prod:
                 limit: 3
                 interval: '1 hour'
             license_validate:
+                policy: 'sliding_window'
+                limit: 10
+                interval: '1 hour'
+            license_jwt_status:
                 policy: 'sliding_window'
                 limit: 10
                 interval: '1 hour'
